@@ -54,6 +54,7 @@ const char HELP[] =
 #include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>      /* vibeic fork: package-file reordering scan */
 #include <errno.h>
 #include <assert.h>
 
@@ -702,6 +703,87 @@ void process_timescale(const char*ts_string)
  * file. Otherwise, it is a Verilog source file to be written into the
  * file list.
  */
+/*
+ * vibeic fork: comp-unit package-before-import ordering (P5 / roadmap 2.5).
+ *
+ * iverilog resolves `import pkg::*` at LEX time -- the lexer only emits a
+ * PACKAGE_IDENTIFIER once the package is registered -- so a source file that
+ * uses a package DECLARED in a LATER command-line file fails to parse
+ * ("syntax error / Invalid module item"). The driver concatenates all sources,
+ * in command-line order, through ivlpp into ONE compilation unit for ivl, so
+ * file order determines package visibility. IEEE 1800 makes every `package`
+ * declaration visible across the compilation unit regardless of order
+ * (VCS/Xcelium use two-pass resolution). We approximate that -- and remove the
+ * plugin's fragile filename-based "*pkg*.sv hoist" workaround -- by ordering
+ * package-declaring source files ahead of the files that only import them.
+ *
+ * source_file_declares_package() is a minimal SystemVerilog-aware lexical scan
+ * that skips // and block comments, "..." string literals and \escaped-idents,
+ * then matches the whole-word keyword `package` (which in legal SV only ever
+ * introduces a package declaration; `endpackage` is a distinct token and never
+ * matches). Design-AGNOSTIC: no chip/vendor/SKU literal, pure structural scan.
+ * Conservative: on any read error it returns 0 (leaves ordering unchanged).
+ */
+static int source_file_declares_package(const char*name)
+{
+      FILE*fd = fopen(name, "r");
+      if (fd == 0) return 0;
+
+      int found = 0;
+      int c = fgetc(fd);
+      while (c != EOF && !found) {
+	    if (c == '/') {                        /* possible comment */
+		  int n = fgetc(fd);
+		  if (n == '/') {                  /* // line comment */
+			do { c = fgetc(fd); } while (c != EOF && c != '\n');
+			continue;
+		  } else if (n == '*') {           /* block comment */
+			int prev = 0;
+			while ((c = fgetc(fd)) != EOF) {
+			      if (prev == '*' && c == '/') break;
+			      prev = c;
+			}
+			c = fgetc(fd);
+			continue;
+		  } else {
+			c = n;                     /* lone '/', re-examine n */
+			continue;
+		  }
+	    }
+	    if (c == '"') {                        /* "..." string literal */
+		  int esc = 0;
+		  while ((c = fgetc(fd)) != EOF) {
+			if (esc)       { esc = 0; continue; }
+			if (c == '\\') { esc = 1; continue; }
+			if (c == '"')    break;
+		  }
+		  c = fgetc(fd);
+		  continue;
+	    }
+	    if (c == '\\') {                       /* \escaped-identifier */
+		  while ((c = fgetc(fd)) != EOF &&
+			 c != ' ' && c != '\t' && c != '\n' &&
+			 c != '\r' && c != '\f') { }
+		  continue;
+	    }
+	    if (c == '_' || isalpha((unsigned char)c)) {   /* identifier/keyword */
+		  char id[16];
+		  int len = 0;
+		  while (c != EOF &&
+			 (c == '_' || c == '$' || isalnum((unsigned char)c))) {
+			if (len < (int)sizeof(id)-1) id[len++] = (char)c;
+			c = fgetc(fd);
+		  }
+		  id[len] = 0;
+		  if (strcmp(id, "package") == 0) found = 1;
+		  continue;                        /* c already holds next char */
+	    }
+	    c = fgetc(fd);
+      }
+      fclose(fd);
+      return found;
+}
+
 void process_file_name(const char*name, int lib_flag)
 {
       if (strlen(name) > 4 && strcasecmp(".sft", name+strlen(name)-4) == 0) {
@@ -1499,9 +1581,33 @@ int main(int argc, char **argv)
       defparm_size = 0;
 
 	/* Finally, process all the remaining words on the command
-	   line as file names. */
-      for (int idx = optind ;  idx < argc ;  idx += 1)
-	    process_file_name(argv[idx], 0);
+	   line as file names.
+
+	   vibeic fork: process source files that DECLARE a package FIRST, then
+	   the rest, each group keeping its original command-line order, so that
+	   `import pkg::*` resolves regardless of the order the files were named
+	   (comp-unit package-before-use). Non-source args (.vpi/.sft) are only
+	   emitted in the second pass so their relative order is preserved. */
+      {
+	    int nfiles = argc - optind;
+	    if (nfiles > 0) {
+		  char*is_pkg = (char*) calloc(nfiles, 1);
+		  int idx;
+		  for (idx = 0 ; idx < nfiles ; idx += 1) {
+			const char*nm = argv[optind+idx];
+			size_t ln = strlen(nm);
+			int is_vpi = (ln > 4 && strcasecmp(".vpi", nm+ln-4) == 0);
+			int is_sft = (ln > 4 && strcasecmp(".sft", nm+ln-4) == 0);
+			is_pkg[idx] = (!is_vpi && !is_sft &&
+				       source_file_declares_package(nm)) ? 1 : 0;
+		  }
+		  for (idx = 0 ; idx < nfiles ; idx += 1)   /* pass 1: pkg sources */
+			if (is_pkg[idx]) process_file_name(argv[optind+idx], 0);
+		  for (idx = 0 ; idx < nfiles ; idx += 1)   /* pass 2: everything else */
+			if (!is_pkg[idx]) process_file_name(argv[optind+idx], 0);
+		  free(is_pkg);
+	    }
+      }
 
 	/* If the use of a default include directory is not
 	   specifically disabled, then write that directory as the
