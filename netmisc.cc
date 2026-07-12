@@ -1020,6 +1020,17 @@ NetExpr* elab_sys_task_arg(Design*des, NetScope*scope, perm_string name,
       if (!pe)
 	    return nullptr;
 
+	// The arguments of the dump tasks ($dumpvars/$dumpports) name
+	// signals or scopes anywhere in the design, including objects that
+	// are declared textually after the task call. Bind such identifier
+	// arguments against the completed scope (v11 semantics) by lifting
+	// the lexical declaration-order restriction that symbol_search()
+	// would otherwise apply. See vibeic/vibe-ic#125.
+      if (name == "$dumpvars" || name == "$dumpports") {
+	    if (PEIdent*id = dynamic_cast<PEIdent*>(pe))
+		  id->lexical_pos(UINT_MAX);
+      }
+
       PExpr::width_mode_t mode = PExpr::SIZED;
       pe->test_width(des, scope, mode);
 
