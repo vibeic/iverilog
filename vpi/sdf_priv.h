@@ -49,6 +49,11 @@ extern int    sdf_scale_active;
 extern double sdf_scale_mult[3];
 extern int    sdf_scale_type;
 
+/* Set while a (INCREMENT ...) delay definition is being processed, clear
+ * for (ABSOLUTE ...). An absolute delay replaces the delay already on the
+ * path; an increment adds to it. */
+extern int sdf_delay_increment;
+
 /* ****
  * These functions are called by the parser to process the SDF file as
  * it is parsed.

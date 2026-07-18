@@ -32,6 +32,9 @@ int sdf_flag_warning = 0;
 int sdf_flag_inform = 0;
 int sdf_min_typ_max;
 
+  /* Set while an (INCREMENT ...) delay definition is in process. */
+int sdf_delay_increment = 0;
+
   /* SDF delay scaling ($sdf_annotate scale_factors / scale_type). */
 int    sdf_scale_active = 0;
 double sdf_scale_mult[3] = { 1.0, 1.0, 1.0 };
@@ -334,12 +337,17 @@ static void sdf_interconnect_delays_one(struct interconnect_port_s port1,
 		  delays.pulsere_flag = 0;
 		  vpi_get_delays(intermodpath, &delays);
 
+		    /* As for an IOPATH, an increment adds to the delay
+		       vpi_get_delays() just returned. */
 		  for (int idx = 0 ; idx < delval_list->count ; idx += 1) {
 			delay_vals[idx].type = vpiScaledRealTime;
 			if (delval_list->val[idx].defined) {
 			      if (sdf_flag_inform) vpi_printf("SDF INFO: %s:%d: Putting delay: %f for index %d\n",
 			                                      sdf_fname, sdf_lineno, delval_list->val[idx].value, idx);
-			      delay_vals[idx].real = delval_list->val[idx].value;
+			      if (sdf_delay_increment)
+				    delay_vals[idx].real += delval_list->val[idx].value;
+			      else
+				    delay_vals[idx].real = delval_list->val[idx].value;
 			}
 		  }
 
@@ -435,10 +443,15 @@ static void sdf_iopath_delays_one(int vpi_edge, const char*src, const char*dst,
 	    delays.pulsere_flag = 0;
 	    vpi_get_delays(path, &delays);
 
+	      /* vpi_get_delays() above left the delays currently on the
+	         path in delay_vals, which is what an increment adds to. */
 	    for (idx = 0 ; idx < delval_list->count ; idx += 1) {
 		  delay_vals[idx].type = vpiScaledRealTime;
 		  if (delval_list->val[idx].defined) {
-			delay_vals[idx].real = delval_list->val[idx].value;
+			if (sdf_delay_increment)
+			      delay_vals[idx].real += delval_list->val[idx].value;
+			else
+			      delay_vals[idx].real = delval_list->val[idx].value;
 		  }
 	    }
 
@@ -707,6 +720,7 @@ static PLI_INT32 sys_sdf_annotate_calltf(ICARUS_VPI_CONST PLI_BYTE8*name)
 
       sdf_cur_cell = 0;
       sdf_cells_clear();
+      sdf_delay_increment = 0;
       sdf_callh = callh;
       sdf_process_file(sdf_fd, fname);
       sdf_callh = 0;
