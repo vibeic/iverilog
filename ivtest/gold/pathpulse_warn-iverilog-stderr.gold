@@ -1,0 +1,1 @@
+ivltests/pathpulse_warn.v:24: warning: PATHPULSE$ is not supported and is being ignored. Module path pulse control is NOT applied: pulses are filtered using the default limit, which is the path delay.

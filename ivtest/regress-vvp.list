@@ -456,3 +456,5 @@ vvp_quiet_mode			vvp_tests/vvp_quiet_mode.json
 warn_opt_sys_tf			vvp_tests/warn_opt_sys_tf.json
 wreal				vvp_tests/wreal.json
 writemem-invalid		vvp_tests/writemem-invalid.json
+pathpulse_warn			vvp_tests/pathpulse_warn.json
+pathpulse_nowarn		vvp_tests/pathpulse_nowarn.json

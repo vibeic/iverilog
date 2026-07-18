@@ -1,0 +1,6 @@
+{
+    "type"          : "normal",
+    "source"        : "pathpulse_nowarn.v",
+    "iverilog-args" : [ "-gspecify" ],
+    "gold"          : "pathpulse_nowarn"
+}
