@@ -21,6 +21,7 @@
 # include  "sdf_priv.h"
 # include  <stdlib.h>
 # include  <string.h>
+# include  <ctype.h>
 # include  <assert.h>
 
 /*
@@ -422,16 +423,46 @@ static PLI_INT32 sys_sdf_annotate_compiletf(ICARUS_VPI_CONST PLI_BYTE8*name)
 	    vpi_control(vpiFinish, 1);
       }
 
-	/* Warn the user that we only use the first two arguments. */
+	/* We use the module_instance and the mtm_spec (min:typ:max
+	 * selection) arguments; the config_file, log_file, scale_factors and
+	 * scale_type arguments are still ignored. Only note this under
+	 * -sdf-verbose so a plain mtm_spec call stays quiet. */
       if (vpi_scan(argv) != 0) {
-	    vpi_printf("SDF WARNING: %s:%d: ", vpi_get_str(vpiFile, callh),
-	               (int)vpi_get(vpiLineNo, callh));
-	    vpi_printf("%s currently only uses the first two argument.\n",
-	               name);
+	    if (sdf_flag_warning) {
+		  vpi_printf("SDF WARNING: %s:%d: ", vpi_get_str(vpiFile, callh),
+		             (int)vpi_get(vpiLineNo, callh));
+		  vpi_printf("%s ignores the config_file, log_file and scale "
+		             "arguments (mtm_spec is honoured).\n", name);
+	    }
 	    vpi_free_object(argv);
       }
 
       return 0;
+}
+
+/*
+ * Map an $sdf_annotate mtm_spec argument ("MINIMUM"/"TYPICAL"/"MAXIMUM",
+ * matched case-insensitively) to the matching delay selection. Returns -1
+ * for "TOOL_CONTROL" or any unrecognised string, which means "keep the
+ * current (compile-time -T) selection". This lets
+ * $sdf_annotate(file, scope, , , "MAXIMUM") pick the max value of an SDF
+ * (min:typ:max) triple regardless of how the design was compiled, matching
+ * the IEEE 1364 back-annotation flow.
+ */
+static int sdf_mtm_from_string(const char*str)
+{
+      char buf[16];
+      unsigned idx;
+
+      if (str == 0) return -1;
+      for (idx = 0 ; idx < sizeof(buf)-1 && str[idx] ; idx += 1)
+	    buf[idx] = (char) toupper((unsigned char) str[idx]);
+      buf[idx] = 0;
+
+      if (strcmp(buf, "MINIMUM") == 0) return _vpiDelaySelMinimum;
+      if (strcmp(buf, "TYPICAL") == 0) return _vpiDelaySelTypical;
+      if (strcmp(buf, "MAXIMUM") == 0) return _vpiDelaySelMaximum;
+      return -1;
 }
 
 static PLI_INT32 sys_sdf_annotate_calltf(ICARUS_VPI_CONST PLI_BYTE8*name)
@@ -465,13 +496,45 @@ static PLI_INT32 sys_sdf_annotate_calltf(ICARUS_VPI_CONST PLI_BYTE8*name)
       }
       sdf_fname = fname;
 
-	/* The optional second argument is the scope to annotate. */
-      sdf_scope = vpi_scan(argv);
-      if (sdf_scope) vpi_free_object(argv);
-      else sdf_scope = vpi_handle(vpiScope, callh);
-
-	/* Select which delay to use. */
+	/* Select which delay to use. This defaults to the compile-time -T
+	 * selection, but the mtm_spec argument scanned below can override it. */
       sdf_min_typ_max = vpi_get(_vpiDelaySelection, 0);
+
+	/* The optional second argument is the scope to annotate. Any further
+	 * arguments are (per IEEE 1364) config_file, log_file, mtm_spec,
+	 * scale_factors and scale_type. We honour mtm_spec (min:typ:max
+	 * selection); the config_file/log_file/scale_* arguments remain
+	 * unimplemented. The mtm_spec keyword is recognised by its value so it
+	 * is picked up regardless of any empty (skipped) positional arguments
+	 * between the scope and it. */
+      sdf_scope = 0;
+      {
+	    vpiHandle arg;
+	    int argpos = 2;
+	    while ((arg = vpi_scan(argv)) != 0) {
+		  if (argpos == 2 && vpi_get(vpiType, arg) == vpiModule) {
+			sdf_scope = arg;
+		  } else if (is_string_obj(arg)) {
+			s_vpi_value sval;
+			int sel;
+			sval.format = vpiStringVal;
+			vpi_get_value(arg, &sval);
+			sel = sdf_mtm_from_string(sval.value.str);
+			if (sel >= 0) {
+			      sdf_min_typ_max = sel;
+			      if (sdf_flag_inform)
+				    vpi_printf("SDF INFO: %s:%d: Using \"%s\" "
+					       "delays from the mtm_spec "
+					       "argument.\n",
+					       vpi_get_str(vpiFile, callh),
+					       (int)vpi_get(vpiLineNo, callh),
+					       sval.value.str);
+			}
+		  }
+		  argpos += 1;
+	    }
+      }
+      if (sdf_scope == 0) sdf_scope = vpi_handle(vpiScope, callh);
 
       sdf_cur_cell = 0;
       sdf_callh = callh;
