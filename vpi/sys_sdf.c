@@ -32,6 +32,11 @@ int sdf_flag_warning = 0;
 int sdf_flag_inform = 0;
 int sdf_min_typ_max;
 
+  /* SDF delay scaling ($sdf_annotate scale_factors / scale_type). */
+int    sdf_scale_active = 0;
+double sdf_scale_mult[3] = { 1.0, 1.0, 1.0 };
+int    sdf_scale_type = SDF_SCALE_FROM_MTM;
+
   /* Scope of the $sdf_annotate call. Annotation starts here. */
 static vpiHandle sdf_scope;
 static vpiHandle sdf_callh = 0;
@@ -423,16 +428,16 @@ static PLI_INT32 sys_sdf_annotate_compiletf(ICARUS_VPI_CONST PLI_BYTE8*name)
 	    vpi_control(vpiFinish, 1);
       }
 
-	/* We use the module_instance and the mtm_spec (min:typ:max
-	 * selection) arguments; the config_file, log_file, scale_factors and
-	 * scale_type arguments are still ignored. Only note this under
-	 * -sdf-verbose so a plain mtm_spec call stays quiet. */
+	/* We use the module_instance, mtm_spec (min:typ:max selection) and
+	 * scale_factors/scale_type (delay scaling) arguments; the config_file
+	 * and log_file arguments are still ignored. Only note this under
+	 * -sdf-verbose so a normal call stays quiet. */
       if (vpi_scan(argv) != 0) {
 	    if (sdf_flag_warning) {
 		  vpi_printf("SDF WARNING: %s:%d: ", vpi_get_str(vpiFile, callh),
 		             (int)vpi_get(vpiLineNo, callh));
-		  vpi_printf("%s ignores the config_file, log_file and scale "
-		             "arguments (mtm_spec is honoured).\n", name);
+		  vpi_printf("%s ignores the config_file and log_file "
+		             "arguments.\n", name);
 	    }
 	    vpi_free_object(argv);
       }
@@ -463,6 +468,40 @@ static int sdf_mtm_from_string(const char*str)
       if (strcmp(buf, "TYPICAL") == 0) return _vpiDelaySelTypical;
       if (strcmp(buf, "MAXIMUM") == 0) return _vpiDelaySelMaximum;
       return -1;
+}
+
+/*
+ * Map an $sdf_annotate scale_type argument to an sdf_scale_from value.
+ * Returns -1 for anything that is not a scale_type keyword.
+ */
+static int sdf_scale_type_from_string(const char*str)
+{
+      char buf[20];
+      unsigned idx;
+
+      if (str == 0) return -1;
+      for (idx = 0 ; idx < sizeof(buf)-1 && str[idx] ; idx += 1)
+	    buf[idx] = (char) toupper((unsigned char) str[idx]);
+      buf[idx] = 0;
+
+      if (strcmp(buf, "FROM_MTM")     == 0) return SDF_SCALE_FROM_MTM;
+      if (strcmp(buf, "FROM_MINIMUM") == 0) return SDF_SCALE_FROM_MINIMUM;
+      if (strcmp(buf, "FROM_TYPICAL") == 0) return SDF_SCALE_FROM_TYPICAL;
+      if (strcmp(buf, "FROM_MAXIMUM") == 0) return SDF_SCALE_FROM_MAXIMUM;
+      return -1;
+}
+
+/*
+ * Parse an $sdf_annotate scale_factors argument of the form
+ * "min_mult:typ_mult:max_mult" into mult[3]. Returns 1 on success. The
+ * string must contain the two ':' separators (that is what distinguishes it
+ * from an mtm_spec/scale_type keyword or a config/log file name).
+ */
+static int sdf_parse_scale_factors(const char*str, double mult[3])
+{
+      if (str == 0) return 0;
+      if (strchr(str, ':') == 0) return 0;
+      return sscanf(str, "%lf : %lf : %lf", &mult[0], &mult[1], &mult[2]) == 3;
 }
 
 static PLI_INT32 sys_sdf_annotate_calltf(ICARUS_VPI_CONST PLI_BYTE8*name)
@@ -497,16 +536,22 @@ static PLI_INT32 sys_sdf_annotate_calltf(ICARUS_VPI_CONST PLI_BYTE8*name)
       sdf_fname = fname;
 
 	/* Select which delay to use. This defaults to the compile-time -T
-	 * selection, but the mtm_spec argument scanned below can override it. */
+	 * selection, but the mtm_spec argument scanned below can override it.
+	 * Delay scaling starts off inactive for each annotation. */
       sdf_min_typ_max = vpi_get(_vpiDelaySelection, 0);
+      sdf_scale_active = 0;
+      sdf_scale_type = SDF_SCALE_FROM_MTM;
+      sdf_scale_mult[0] = sdf_scale_mult[1] = sdf_scale_mult[2] = 1.0;
 
 	/* The optional second argument is the scope to annotate. Any further
 	 * arguments are (per IEEE 1364) config_file, log_file, mtm_spec,
 	 * scale_factors and scale_type. We honour mtm_spec (min:typ:max
-	 * selection); the config_file/log_file/scale_* arguments remain
-	 * unimplemented. The mtm_spec keyword is recognised by its value so it
-	 * is picked up regardless of any empty (skipped) positional arguments
-	 * between the scope and it. */
+	 * selection) and scale_factors/scale_type (delay scaling); the
+	 * config_file/log_file arguments remain unimplemented. Each of these
+	 * is recognised by its value (mtm_spec keyword, scale_type keyword, or
+	 * a "min:typ:max" scale_factors string) so it is picked up regardless
+	 * of any empty (skipped) positional arguments between the scope and
+	 * it. */
       sdf_scope = 0;
       {
 	    vpiHandle arg;
@@ -516,10 +561,15 @@ static PLI_INT32 sys_sdf_annotate_calltf(ICARUS_VPI_CONST PLI_BYTE8*name)
 			sdf_scope = arg;
 		  } else if (is_string_obj(arg)) {
 			s_vpi_value sval;
+			const char*str;
 			int sel;
+			int styp;
 			sval.format = vpiStringVal;
 			vpi_get_value(arg, &sval);
-			sel = sdf_mtm_from_string(sval.value.str);
+			str = sval.value.str;
+
+			sel = sdf_mtm_from_string(str);
+			styp = sdf_scale_type_from_string(str);
 			if (sel >= 0) {
 			      sdf_min_typ_max = sel;
 			      if (sdf_flag_inform)
@@ -528,7 +578,19 @@ static PLI_INT32 sys_sdf_annotate_calltf(ICARUS_VPI_CONST PLI_BYTE8*name)
 					       "argument.\n",
 					       vpi_get_str(vpiFile, callh),
 					       (int)vpi_get(vpiLineNo, callh),
-					       sval.value.str);
+					       str);
+			} else if (styp >= 0) {
+			      sdf_scale_type = styp;
+			} else if (sdf_parse_scale_factors(str, sdf_scale_mult)) {
+			      sdf_scale_active = 1;
+			      if (sdf_flag_inform)
+				    vpi_printf("SDF INFO: %s:%d: Scaling delays "
+					       "by %g:%g:%g.\n",
+					       vpi_get_str(vpiFile, callh),
+					       (int)vpi_get(vpiLineNo, callh),
+					       sdf_scale_mult[0],
+					       sdf_scale_mult[1],
+					       sdf_scale_mult[2]);
 			}
 		  }
 		  argpos += 1;

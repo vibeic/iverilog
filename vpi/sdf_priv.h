@@ -34,6 +34,21 @@ extern int sdf_flag_inform;
 
 extern int sdf_min_typ_max;
 
+/* SDF delay scaling requested via the $sdf_annotate scale_factors and
+ * scale_type arguments. sdf_scale_active is 0 when no scaling was asked
+ * for. sdf_scale_mult holds the [min, typ, max] multipliers and
+ * sdf_scale_type selects which SDF corner the multipliers are applied to. */
+enum sdf_scale_from {
+      SDF_SCALE_FROM_MTM     = 0,
+      SDF_SCALE_FROM_MINIMUM = 1,
+      SDF_SCALE_FROM_TYPICAL = 2,
+      SDF_SCALE_FROM_MAXIMUM = 3
+};
+
+extern int    sdf_scale_active;
+extern double sdf_scale_mult[3];
+extern int    sdf_scale_type;
+
 /* ****
  * These functions are called by the parser to process the SDF file as
  * it is parsed.

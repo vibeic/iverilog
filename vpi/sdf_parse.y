@@ -577,17 +577,30 @@ hierarchical_identifier
 
 rtriple
   : signed_real_number_opt ':' signed_real_number_opt ':' signed_real_number_opt
-      { switch(sdf_min_typ_max) {
-	    case _vpiDelaySelMinimum:
-	       $$ = $1;
-	       break;
+      { struct sdf_delay_s sel;
+	int slot;
+	switch(sdf_min_typ_max) {
+	    case _vpiDelaySelMinimum: sel = $1; slot = 0; break;
+	    case _vpiDelaySelMaximum: sel = $5; slot = 2; break;
 	    case _vpiDelaySelTypical:
-	       $$ = $3;
-	       break;
-	    case _vpiDelaySelMaximum:
-	       $$ = $5;
-	       break;
+	    default:                  sel = $3; slot = 1; break;
 	}
+	  /* Apply $sdf_annotate delay scaling if requested. scale_type
+	   * selects the source corner; the per-corner multiplier for the
+	   * selected slot is then applied. */
+	if (sdf_scale_active) {
+	      struct sdf_delay_s base;
+	      switch(sdf_scale_type) {
+		  case SDF_SCALE_FROM_MINIMUM: base = $1; break;
+		  case SDF_SCALE_FROM_TYPICAL: base = $3; break;
+		  case SDF_SCALE_FROM_MAXIMUM: base = $5; break;
+		  case SDF_SCALE_FROM_MTM:
+		  default:                     base = sel; break;
+	      }
+	      sel.value   = base.value * sdf_scale_mult[slot];
+	      sel.defined = base.defined;
+	}
+	$$ = sel;
 	  /* At least one of the values must be defined. */
 	if (! ($1.defined || $3.defined || $5.defined)) {
 	      vpi_printf("SDF ERROR: %s:%d: rtriple must have at least one "
