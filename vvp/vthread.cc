@@ -6220,6 +6220,46 @@ bool of_STORE_VEC4A(vthread_t thr, vvp_code_t cp)
 }
 
 /*
+ * %force/vec4/a <arr>, <adr-index>
+ *
+ * Procedural `force` of a single word of a VARIABLE array (roadmap #48). The
+ * value is popped off the vec4 stack; force_word() stores it and locks the
+ * word against normal writes until %release/vec4/a. Unlike a NET-array word
+ * (which has a per-word functor), a var-array word has none, so this is the
+ * only faithful way to force it -- see __vpiArray::force_word.
+ */
+bool of_FORCE_VEC4A(vthread_t thr, vvp_code_t cp)
+{
+      unsigned adr_index = cp->bit_idx[0];
+      long adr = adr_index ? thr->words[adr_index].w_int : 0;
+
+      vvp_vector4_t value = thr->pop_vec4();
+
+	// An out-of-range / undefined index resolves to a negative canonical
+	// address; the assignment is simply suppressed in that case.
+      if (adr >= 0)
+	    cp->array->force_word((unsigned)adr, value);
+
+      return true;
+}
+
+/*
+ * %release/vec4/a <arr>, <adr-index>
+ *
+ * Release a word of a variable array previously held by %force/vec4/a.
+ */
+bool of_RELEASE_VEC4A(vthread_t thr, vvp_code_t cp)
+{
+      unsigned adr_index = cp->bit_idx[0];
+      long adr = adr_index ? thr->words[adr_index].w_int : 0;
+
+      if (adr >= 0)
+	    cp->array->release_word_force((unsigned)adr);
+
+      return true;
+}
+
+/*
  * %sub
  *   pop r;
  *   pop l;
