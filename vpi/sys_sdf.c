@@ -42,7 +42,53 @@ static vpiHandle sdf_scope;
 static vpiHandle sdf_callh = 0;
   /* The cell in process. */
 static vpiHandle sdf_cur_cell;
+  /* The complete set of cells selected by the current (CELL ...) entry.
+     For an explicit (INSTANCE path) this is the single cell that path
+     names; for a wildcard (INSTANCE *) it is every instance of the
+     celltype below the annotation scope. The delay-applying entry
+     points walk this set, pointing sdf_cur_cell at each member in turn,
+     so the per-cell logic itself is unchanged. */
+static vpiHandle*sdf_cur_cells = NULL;
+static unsigned  sdf_cur_cells_cnt = 0;
+static unsigned  sdf_cur_cells_max = 0;
 static char* sdf_fname = NULL;
+
+static void sdf_cells_clear(void)
+{
+      sdf_cur_cells_cnt = 0;
+}
+
+static void sdf_cells_add(vpiHandle cell)
+{
+      if (sdf_cur_cells_cnt == sdf_cur_cells_max) {
+	    sdf_cur_cells_max = sdf_cur_cells_max ? sdf_cur_cells_max * 2 : 16;
+	    sdf_cur_cells = realloc(sdf_cur_cells,
+	                            sdf_cur_cells_max * sizeof(vpiHandle));
+	    assert(sdf_cur_cells);
+      }
+      sdf_cur_cells[sdf_cur_cells_cnt++] = cell;
+}
+
+/*
+ * Collect every module instance at or below scope whose definition name
+ * is celltype. This implements the SDF wildcard cell instance, which
+ * names all instances of a celltype rather than one path.
+ */
+static void sdf_collect_cells_of_type(vpiHandle scope, const char*celltype)
+{
+      vpiHandle idx = vpi_iterate(vpiModule, scope);
+      if (idx == 0) return;
+
+      vpiHandle cur;
+      while ( (cur = vpi_scan(idx)) ) {
+	    const char*defname = vpi_get_str(vpiDefName, cur);
+	    if (defname && strcmp(defname, celltype) == 0)
+		  sdf_cells_add(cur);
+	      /* Recurse regardless: a cell of this type may itself
+	         contain instances of the same type. */
+	    sdf_collect_cells_of_type(cur, celltype);
+      }
+}
 
 static vpiHandle find_scope(vpiHandle scope, const char*name)
 {
@@ -80,14 +126,28 @@ void sdf_select_instance(const char*celltype, const char*cellinst, const int sdf
 {
       char buffer[128];
 
-	/* Test for wildcard character */
+      sdf_cells_clear();
+
+	/* Test for wildcard character. The wildcard selects every
+	   instance of the celltype below the annotation scope. */
       if (cellinst == NULL) {
-	    if (sdf_flag_warning) {
-		  vpi_printf("SDF WARNING: %s:%d: sorry: "
-		             "Wildcard cell instance specification (*) currently not supported.\n",
-		             sdf_fname, sdf_lineno);
+	    sdf_collect_cells_of_type(sdf_scope, celltype);
+	    if (sdf_cur_cells_cnt == 0) {
+		  if (sdf_flag_warning) {
+			vpi_printf("SDF WARNING: %s:%d: No instance of cell "
+			           "type %s found in scope %s for wildcard (*).\n",
+			           sdf_fname, sdf_lineno, celltype,
+			           vpi_get_str(vpiFullName, sdf_scope));
+		  }
+		  sdf_cur_cell = 0;
+		  return;
 	    }
-	    sdf_cur_cell = 0;
+	    if (sdf_flag_inform) {
+		  vpi_printf("SDF INFO: %s:%d: Wildcard (*) selected %u "
+		             "instance(s) of cell type %s.\n",
+		             sdf_fname, sdf_lineno, sdf_cur_cells_cnt, celltype);
+	    }
+	    sdf_cur_cell = sdf_cur_cells[0];
 	    return;
       }
 
@@ -139,6 +199,8 @@ void sdf_select_instance(const char*celltype, const char*cellinst, const int sdf
 	    vpi_printf("%s\n", vpi_get_str(vpiDefName, sdf_cur_cell));
       }
 
+	/* An explicit instance path selects exactly this one cell. */
+      sdf_cells_add(sdf_cur_cell);
 }
 
 static const char*edge_str(int vpi_edge)
@@ -196,9 +258,10 @@ static vpiHandle get_port_handle(char* port_name, const int sdf_lineno)
 }
 
 
-void sdf_interconnect_delays(struct interconnect_port_s port1, struct interconnect_port_s port2,
-                             const struct sdf_delval_list_s*delval_list,
-                             const int sdf_lineno)
+static void sdf_interconnect_delays_one(struct interconnect_port_s port1,
+                                        struct interconnect_port_s port2,
+                                        const struct sdf_delval_list_s*delval_list,
+                                        const int sdf_lineno)
 {
 
 	// Get handles for both ports
@@ -290,9 +353,36 @@ void sdf_interconnect_delays(struct interconnect_port_s port1, struct interconne
       }
 }
 
-void sdf_iopath_delays(int vpi_edge, const char*src, const char*dst,
-                       const struct sdf_delval_list_s*delval_list,
-                       const int sdf_lineno)
+/*
+ * Apply the INTERCONNECT to every cell the current (CELL ...) entry
+ * selected, as sdf_iopath_delays() does for an IOPATH.
+ */
+void sdf_interconnect_delays(struct interconnect_port_s port1,
+                             struct interconnect_port_s port2,
+                             const struct sdf_delval_list_s*delval_list,
+                             const int sdf_lineno)
+{
+      unsigned idx;
+
+      for (idx = 0 ; idx < sdf_cur_cells_cnt ; idx += 1) {
+	      /* get_port_handle() splits the port name in place, so each
+	         cell needs its own copy to work from. */
+	    struct interconnect_port_s p1 = port1;
+	    struct interconnect_port_s p2 = port2;
+	    p1.name = port1.name ? strdup(port1.name) : NULL;
+	    p2.name = port2.name ? strdup(port2.name) : NULL;
+
+	    sdf_cur_cell = sdf_cur_cells[idx];
+	    sdf_interconnect_delays_one(p1, p2, delval_list, sdf_lineno);
+
+	    free(p1.name);
+	    free(p2.name);
+      }
+}
+
+static void sdf_iopath_delays_one(int vpi_edge, const char*src, const char*dst,
+                                  const struct sdf_delval_list_s*delval_list,
+                                  const int sdf_lineno)
 {
       vpiHandle iter, path;
       int match_count = 0;
@@ -361,6 +451,23 @@ void sdf_iopath_delays(int vpi_edge, const char*src, const char*dst,
 	               sdf_fname, sdf_lineno,
 	               edge_str(vpi_edge), src, dst,
 	               vpi_get_str(vpiFullName, sdf_cur_cell));
+      }
+}
+
+/*
+ * Apply the IOPATH to every cell the current (CELL ...) entry selected.
+ * That is one cell for an explicit instance path, and all instances of
+ * the celltype for a wildcard (INSTANCE *).
+ */
+void sdf_iopath_delays(int vpi_edge, const char*src, const char*dst,
+                       const struct sdf_delval_list_s*delval_list,
+                       const int sdf_lineno)
+{
+      unsigned idx;
+
+      for (idx = 0 ; idx < sdf_cur_cells_cnt ; idx += 1) {
+	    sdf_cur_cell = sdf_cur_cells[idx];
+	    sdf_iopath_delays_one(vpi_edge, src, dst, delval_list, sdf_lineno);
       }
 }
 
@@ -599,6 +706,7 @@ static PLI_INT32 sys_sdf_annotate_calltf(ICARUS_VPI_CONST PLI_BYTE8*name)
       if (sdf_scope == 0) sdf_scope = vpi_handle(vpiScope, callh);
 
       sdf_cur_cell = 0;
+      sdf_cells_clear();
       sdf_callh = callh;
       sdf_process_file(sdf_fd, fname);
       sdf_callh = 0;

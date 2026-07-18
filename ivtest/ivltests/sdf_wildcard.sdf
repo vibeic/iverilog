@@ -1,0 +1,6 @@
+(DELAYFILE
+ (SDFVERSION "3.0")
+ (CELL (CELLTYPE "buf_cell") (INSTANCE *)
+   (DELAY (ABSOLUTE (IOPATH a y (7:7:7))))
+ )
+)
