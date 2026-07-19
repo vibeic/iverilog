@@ -484,6 +484,102 @@ void sdf_iopath_delays(int vpi_edge, const char*src, const char*dst,
       }
 }
 
+/*
+ * Count the module paths in the current cell that match src/dst/edge,
+ * using the same matching rules as sdf_iopath_delays_one().
+ */
+static int sdf_count_matching_modpaths(int vpi_edge, const char*src,
+                                       const char*dst)
+{
+      vpiHandle iter, path;
+      int match_count = 0;
+
+      if (sdf_cur_cell == 0)
+	    return 0;
+
+      iter = vpi_iterate(vpiModPath, sdf_cur_cell);
+      if (iter) while ( (path = vpi_scan(iter)) ) {
+	    vpiHandle path_t_in = vpi_handle(vpiModPathIn,path);
+	    vpiHandle path_t_out = vpi_handle(vpiModPathOut,path);
+	    vpiHandle path_in = vpi_handle(vpiExpr,path_t_in);
+	    vpiHandle path_out = vpi_handle(vpiExpr,path_t_out);
+
+	    if (strcmp(src,vpi_get_str(vpiName,path_in)) != 0)
+		  continue;
+	    if (vpi_edge != vpiNoEdge && vpi_get(vpiEdge,path_t_in) != vpi_edge)
+		  continue;
+	    if (strcmp(dst,vpi_get_str(vpiName,path_out)) != 0)
+		  continue;
+
+	    match_count += 1;
+      }
+
+      return match_count;
+}
+
+/*
+ * Apply a conditional IOPATH -- (COND <expr> (IOPATH ...)) or
+ * (CONDELSE (IOPATH ...)) -- to every cell the current (CELL ...) entry
+ * selected. See the header comment on sdf_cond_iopath_delays() for why
+ * this only annotates when the selection is unambiguous (a single match).
+ */
+static void sdf_cond_iopath_delays_one(int vpi_edge, const char*src,
+                                       const char*dst,
+                                       const struct sdf_delval_list_s*delval_list,
+                                       const int sdf_lineno,
+                                       const char*cond_kind)
+{
+      int match_count;
+
+      if (sdf_cur_cell == 0)
+	    return;
+
+      match_count = sdf_count_matching_modpaths(vpi_edge, src, dst);
+
+      if (match_count == 0) {
+	    vpi_printf("SDF ERROR: %s:%d: Unable to match %s ModPath %s%s -> %s in %s\n",
+	               sdf_fname, sdf_lineno, cond_kind,
+	               edge_str(vpi_edge), src, dst,
+	               vpi_get_str(vpiFullName, sdf_cur_cell));
+	    return;
+      }
+
+      if (match_count > 1) {
+	      /* More than one modpath uses these ports (e.g. an if()
+	         path and its ifnone default, or several conditional
+	         variants). Without matching the SDF condition to a
+	         specific modpath the correct one cannot be chosen, so
+	         annotate none rather than the wrong one(s). */
+	    if (sdf_flag_warning)
+		  vpi_printf("SDF WARNING: %s:%d: %s selects %d module paths "
+		             "%s%s -> %s in %s; cannot disambiguate the "
+		             "conditional path -- skipped.\n",
+		             sdf_fname, sdf_lineno, cond_kind, match_count,
+		             edge_str(vpi_edge), src, dst,
+		             vpi_get_str(vpiFullName, sdf_cur_cell));
+	    return;
+      }
+
+	/* Exactly one modpath matches, so it is unambiguously the one the
+	   condition refers to. sdf_iopath_delays_one() re-scans and, since
+	   the match is unique, applies the delay to precisely that path --
+	   the same annotation a plain IOPATH would perform. */
+      sdf_iopath_delays_one(vpi_edge, src, dst, delval_list, sdf_lineno);
+}
+
+void sdf_cond_iopath_delays(int vpi_edge, const char*src, const char*dst,
+                            const struct sdf_delval_list_s*delval_list,
+                            const int sdf_lineno, const char*cond_kind)
+{
+      unsigned idx;
+
+      for (idx = 0 ; idx < sdf_cur_cells_cnt ; idx += 1) {
+	    sdf_cur_cell = sdf_cur_cells[idx];
+	    sdf_cond_iopath_delays_one(vpi_edge, src, dst, delval_list,
+	                               sdf_lineno, cond_kind);
+      }
+}
+
 static void check_command_line_args(void)
 {
       struct t_vpi_vlog_info vlog_info;

@@ -1,0 +1,11 @@
+(DELAYFILE
+ (SDFVERSION "3.0")
+ (CELL (CELLTYPE "cell_cond")     (INSTANCE ca)
+   (DELAY (ABSOLUTE (COND c (IOPATH i y (7))))))
+ (CELL (CELLTYPE "cell_condelse") (INSTANCE cb)
+   (DELAY (ABSOLUTE (CONDELSE (IOPATH i y (5))))))
+ (CELL (CELLTYPE "cell_amb")      (INSTANCE cc)
+   (DELAY (ABSOLUTE (COND c (IOPATH i y (7))))))
+ (CELL (CELLTYPE "cell_amb")      (INSTANCE cd)
+   (DELAY (ABSOLUTE (IOPATH i y (7)))))
+)

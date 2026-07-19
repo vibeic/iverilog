@@ -333,17 +333,15 @@ del_def
 	           sdf_parse_path, @2.first_line); }
   | '(' K_COND conditional_port_expr
     '(' K_IOPATH port_spec port_instance delval_list ')' ')'
-      { if (sdf_flag_warning) vpi_printf("SDF WARNING: %s:%d: "
-	                                 "COND not supported.\n",
-	                                 sdf_parse_path, @2.first_line);
+      { sdf_cond_iopath_delays($6.vpi_edge, $6.string_val, $7, &$8,
+                               @2.first_line, "COND");
 	free($6.string_val);
 	free($7);
       }
   | '(' K_COND QSTRING conditional_port_expr
     '(' K_IOPATH port_spec port_instance delval_list ')' ')'
-      { if (sdf_flag_warning) vpi_printf("SDF WARNING: %s:%d: "
-	                                 "COND not supported.\n",
-	                                 sdf_parse_path, @2.first_line);
+      { sdf_cond_iopath_delays($7.vpi_edge, $7.string_val, $8, &$9,
+                               @2.first_line, "COND");
 	free($3);
 	free($7.string_val);
 	free($8);
@@ -352,9 +350,8 @@ del_def
       { vpi_printf("SDF ERROR: %s:%d: Invalid/malformed COND\n",
 	           sdf_parse_path, @2.first_line); }
   | '(' K_CONDELSE '(' K_IOPATH port_spec port_instance delval_list ')' ')'
-      { if (sdf_flag_warning) vpi_printf("SDF WARNING: %s:%d: "
-	                                 "CONDELSE not supported.\n",
-	                                 sdf_parse_path, @2.first_line);
+      { sdf_cond_iopath_delays($5.vpi_edge, $5.string_val, $6, &$7,
+                               @2.first_line, "CONDELSE");
 	free($5.string_val);
 	free($6);
       }
