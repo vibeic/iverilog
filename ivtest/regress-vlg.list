@@ -515,6 +515,7 @@ drive_strength3		normal			ivltests
 dummy7			normal			ivltests gold=dummy7.gold
 dump_memword		normal			ivltests diff=work/test.vcd:gold/dump_memword.vcd:2
 dumpvars		normal			ivltests # PR#174: dumpvars non-hierarchical arguments
+dumpvars_forward_ref	normal			ivltests # vibeic/vibe-ic#125: dumpvars arg declared after use
 eeq			normal			ivltests # === and !== in structural context
 else1			normal			ivltests # ifdef with else
 else2			normal			ivltests # compound ifdef with else

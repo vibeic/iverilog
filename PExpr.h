@@ -395,6 +395,14 @@ class PEIdent : public PExpr {
 
       unsigned lexical_pos() const { return lexical_pos_; }
 
+	// Reset the recorded lexical position of this identifier. This is
+	// used for contexts that must bind against the completed scope,
+	// e.g. arguments of the dump tasks ($dumpvars/$dumpports), which
+	// may legally name objects that are declared textually after the
+	// task call. Passing UINT_MAX disables the lexical
+	// declaration-order restriction in symbol_search().
+      void lexical_pos(unsigned lp) { lexical_pos_ = lp; }
+
     private:
       pform_scoped_name_t path_;
       unsigned lexical_pos_;
