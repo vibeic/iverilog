@@ -1263,19 +1263,22 @@ bool PGModule::match_module_ports_(Design*des, const Module*rmod,
 	    for (unsigned idx = 0 ;  idx < npins_ ;  idx += 1) {
 		    // Handle wildcard named port.
 		  if (pins_[idx].name[0] == '*') {
+			const auto &wildcard = pins_[idx];
 			for (unsigned j = 0 ; j < nexp ; j += 1) {
 			      if (rmod->ports[j] && !pins[j] && !pins_is_explicitly_not_connected[j]) {
 				    pins_fromwc[j] = true;
 				    pform_name_t path_;
 				    path_.push_back(name_component_t(rmod->ports[j]->name));
 				    symbol_search_results sr;
-				    symbol_search(this, des, scope, path_, UINT_MAX, &sr);
+				    symbol_search(&wildcard, des, scope, path_,
+						  wildcard.lexical_pos(), &sr);
 				    if (sr.net != 0 ||
 					(rmod->ports[j]->is_interface_port() &&
 					 sr.scope != 0 && sr.scope->is_interface())) {
-					  pins[j] = new PEIdent(rmod->ports[j]->name, UINT_MAX, true);
-					  pins[j]->set_lineno(get_lineno());
-					  pins[j]->set_file(get_file());
+					  pins[j] = new PEIdent(
+						rmod->ports[j]->name,
+						wildcard.lexical_pos(), true);
+					  pins[j]->set_line(wildcard);
 				    }
 			      }
 			}
@@ -2775,8 +2778,7 @@ NetAssign_* PAssign_::elaborate_lval(Design*des, NetScope*scope) const
 		tmp = new NetNet(scope, scope->local_symbol(), NetNet::REG, tmp_vec);
 	    }
 
-	    tmp->set_file(rval_->get_file());
-	    tmp->set_lineno(rval_->get_lineno());
+	    tmp->set_line(*rval_);
 	    NetAssign_*lv = new NetAssign_(tmp);
 	    return lv;
       }
@@ -3599,7 +3601,7 @@ NetProc* PCase::elaborate(Design*des, NetScope*scope) const
 	   separate item. */
       unsigned icount = 0;
       for (unsigned idx = 0 ;  idx < items_->size() ;  idx += 1) {
-	    PCase::Item*cur = (*items_)[idx];
+	    const PCase::Item*cur = (*items_)[idx];
 
 	    if (cur->expr.empty())
 		  icount += 1;
@@ -4065,19 +4067,66 @@ NetProc* PCallTask::elaborate_sys_task_method_(Design*des, NetScope*scope,
       return sys;
 }
 
-/*
- * This private method is called to elaborate queue push methods. The
- * sys_task_name is the internal system-task name to use.
- */
-NetProc* PCallTask::elaborate_queue_method_(Design*des, NetScope*scope,
-					    NetNet*net,
-					    perm_string method_name,
-					    const char *sys_task_name,
-					    const std::vector<perm_string> &parm_names) const
+NetProc* PCallTask::elaborate_sys_task_property_method_(Design*des, NetScope*scope,
+							NetNet*net, int property_idx,
+							perm_string method_name,
+							const char *sys_task_name,
+							const std::vector<perm_string> &parm_names) const
 {
-      NetESignal*sig = new NetESignal(net);
-      sig->set_line(*this);
+      NetEProperty*prop = new NetEProperty(net, property_idx, 0);
+      prop->set_line(*this);
 
+      unsigned nparms = parms_.size();
+
+      vector<NetExpr*>argv (1 + nparms);
+      argv[0] = prop;
+
+      if (method_name == "delete") {
+	    const netclass_t*cls = dynamic_cast<const netclass_t*>(net->net_type());
+	    ivl_assert(*this, cls);
+	    ivl_type_t pt = cls->get_prop_type(property_idx);
+	    bool is_queue = pt && pt->base_type() == IVL_VT_QUEUE;
+	    if (is_queue) {
+		  if (nparms > 1)  {
+			cerr << get_fileline() << ": error: queue delete() "
+			     << "method takes zero or one argument." << endl;
+			des->errors += 1;
+		  }
+	    } else if (nparms > 0) {
+		  cerr << get_fileline() << ": error: darray delete() "
+		       << "method takes no arguments." << endl;
+		  des->errors += 1;
+	    }
+      } else if (parm_names.size() != parms_.size()) {
+	    cerr << get_fileline() << ": error: " << method_name
+	         << "() method takes " << parm_names.size() << " arguments, got "
+		 << parms_.size() << "." << endl;
+	    des->errors++;
+      }
+
+      auto args = map_named_args(des, parm_names, parms_);
+      for (unsigned idx = 0 ; idx < nparms ; idx += 1) {
+	    argv[idx + 1] = elab_sys_task_arg(des, scope, method_name,
+					      idx, args[idx]);
+      }
+
+      NetSTask*sys = new NetSTask(sys_task_name, IVL_SFUNC_AS_TASK_IGNORE, argv);
+      sys->set_line(*this);
+      return sys;
+}
+
+/*
+ * Common implementation for queue push/insert methods. The queue_base
+ * expression is either a NetESignal or NetEProperty; use_darray
+ * supplies the element type.
+ */
+NetProc* PCallTask::elaborate_queue_method_expr_(Design*des, NetScope*scope,
+						 NetExpr*queue_base,
+						 const netdarray_t*use_darray,
+						 perm_string method_name,
+						 const char *sys_task_name,
+						 const std::vector<perm_string> &parm_names) const
+{
       unsigned nparms = parms_.size();
 	// insert() requires two arguments.
       if ((method_name == "insert") && (nparms != 2)) {
@@ -4091,10 +4140,10 @@ NetProc* PCallTask::elaborate_queue_method_(Design*des, NetScope*scope,
 		 << "() method requires a single argument." << endl;
 	    des->errors += 1;
       }
-      ivl_type_t element_type = net->queue_type()->element_type();
+      ivl_type_t element_type = use_darray->element_type();
       unsigned expected_nparms = method_name == "insert" ? 2 : 1;
       vector<NetExpr*>argv (expected_nparms+1);
-      argv[0] = sig;
+      argv[0] = queue_base;
 
       auto args = map_named_args(des, parm_names, parms_);
       if (method_name != "insert") {
@@ -4136,13 +4185,54 @@ NetProc* PCallTask::elaborate_queue_method_(Design*des, NetScope*scope,
 }
 
 /*
+ * This private method is called to elaborate queue push methods. The
+ * sys_task_name is the internal system-task name to use.
+ */
+NetProc* PCallTask::elaborate_queue_method_(Design*des, NetScope*scope,
+					    NetNet*net,
+					    perm_string method_name,
+					    const char *sys_task_name,
+					    const std::vector<perm_string> &parm_names) const
+{
+      NetESignal*sig = new NetESignal(net);
+      sig->set_line(*this);
+
+      const netdarray_t*use_darray = net->darray_type();
+      ivl_assert(*this, use_darray);
+
+      return elaborate_queue_method_expr_(des, scope, sig, use_darray,
+					  method_name, sys_task_name,
+					  parm_names);
+}
+
+NetProc* PCallTask::elaborate_queue_property_method_(Design*des, NetScope*scope,
+						     NetNet*net, int property_idx,
+						     perm_string method_name,
+						     const char *sys_task_name,
+						     const std::vector<perm_string> &parm_names) const
+{
+      const netclass_t*cls = dynamic_cast<const netclass_t*>(net->net_type());
+      ivl_assert(*this, cls);
+      ivl_type_t ptype = cls->get_prop_type(property_idx);
+      const netdarray_t*use_darray = dynamic_cast<const netdarray_t*>(ptype);
+      ivl_assert(*this, use_darray);
+
+      NetEProperty*prop = new NetEProperty(net, property_idx, 0);
+      prop->set_line(*this);
+
+      return elaborate_queue_method_expr_(des, scope, prop, use_darray,
+					  method_name, sys_task_name,
+					  parm_names);
+}
+
+/*
  * This is used for array/queue function methods called as tasks.
  */
-NetProc* PCallTask::elaborate_method_func_(NetScope*scope,
-                                           NetNet*net,
-					   ivl_type_t type,
-					   perm_string method_name,
-                                           const char*sys_task_name) const
+NetProc* PCallTask::elaborate_method_func_expr_(NetScope*scope,
+						NetExpr*queue_base,
+						ivl_type_t type,
+						perm_string method_name,
+						const char*sys_task_name) const
 {
       if (!void_cast_) {
 	    cerr << get_fileline() << ": warning: method function '"
@@ -4152,9 +4242,7 @@ NetProc* PCallTask::elaborate_method_func_(NetScope*scope,
 	// Generate the function.
       NetESFunc*sys_expr = new NetESFunc(sys_task_name, type, 1);
       sys_expr->set_line(*this);
-      NetESignal*arg = new NetESignal(net);
-      arg->set_line(*net);
-      sys_expr->parm(0, arg);
+      sys_expr->parm(0, queue_base);
 	// Create a L-value that matches the function return type.
       NetNet*tmp;
       tmp = new NetNet(scope, scope->local_symbol(), NetNet::REG, type);
@@ -4164,6 +4252,30 @@ NetProc* PCallTask::elaborate_method_func_(NetScope*scope,
       NetAssign*cur = new NetAssign(lv, sys_expr);
       cur->set_line(*this);
       return cur;
+}
+
+NetProc* PCallTask::elaborate_method_func_(NetScope*scope,
+                                           NetNet*net,
+					   ivl_type_t type,
+					   perm_string method_name,
+                                           const char*sys_task_name) const
+{
+      NetESignal*arg = new NetESignal(net);
+      arg->set_line(*this);
+      return elaborate_method_func_expr_(scope, arg, type,
+					 method_name, sys_task_name);
+}
+
+NetProc* PCallTask::elaborate_method_property_func_(NetScope*scope,
+						    NetNet*net, int property_idx,
+						    ivl_type_t type,
+						    perm_string method_name,
+						    const char*sys_task_name) const
+{
+      NetEProperty*prop = new NetEProperty(net, property_idx, 0);
+      prop->set_line(*this);
+      return elaborate_method_func_expr_(scope, prop, type,
+					 method_name, sys_task_name);
 }
 
 NetProc* PCallTask::elaborate_method_(Design*des, NetScope*scope,
@@ -4214,13 +4326,118 @@ NetProc* PCallTask::elaborate_method_(Design*des, NetScope*scope,
 		 << net->name() << ".data_type() --> " << net->data_type() << endl;
       }
 
+	// Class handle with one path_tail component: queue/darray property method
+	// e.g.  c.q.push_back(x)  =>  sr.path_tail = {q}, method_name = push_back
+      if (sr.path_tail.size() == 1) {
+	    const netclass_t*cls = dynamic_cast<const netclass_t*>(sr.type);
+	    if (!cls && net->net_type()) {
+		  cls = dynamic_cast<const netclass_t*>(net->net_type());
+		}
+	    if (cls) {
+		  perm_string prop_name = sr.path_tail.front().name;
+		  int pidx = cls->property_idx_from_name(prop_name);
+		  if (pidx >= 0) {
+			ivl_type_t ptype = cls->get_prop_type(pidx);
+			if (ptype &&
+			    (dynamic_cast<const netqueue_t*>(ptype) ||
+			     ptype->base_type() == IVL_VT_DARRAY)) {
+			      const netqueue_t*queue = dynamic_cast<const netqueue_t*>(ptype);
+			      const netdarray_t*use_darray = dynamic_cast<const netdarray_t*>(ptype);
+			      ivl_assert(*this, use_darray);
+
+			      if (queue && method_name == "push_back") {
+				    static const std::vector<perm_string> parm_names = {
+					  perm_string::literal("item")
+				    };
+				    return elaborate_queue_property_method_(des, scope, net, pidx,
+									    method_name,
+									    "$ivl_queue_method$push_back",
+									    parm_names);
+			      }
+			      if (queue && method_name == "push_front") {
+				    static const std::vector<perm_string> parm_names = {
+					  perm_string::literal("item")
+				    };
+				    return elaborate_queue_property_method_(des, scope, net, pidx,
+									    method_name,
+									    "$ivl_queue_method$push_front",
+									    parm_names);
+			      }
+			      if (queue && method_name == "insert") {
+				    static const std::vector<perm_string> parm_names = {
+					  perm_string::literal("index"),
+					  perm_string::literal("item")
+				    };
+				    return elaborate_queue_property_method_(des, scope, net, pidx,
+									    method_name,
+									    "$ivl_queue_method$insert",
+									    parm_names);
+			      }
+			      if (queue && method_name == "pop_front") {
+				    return elaborate_method_property_func_(scope, net, pidx,
+									   use_darray->element_type(),
+									   method_name,
+									   "$ivl_queue_method$pop_front");
+			      }
+			      if (queue && method_name == "pop_back") {
+				    return elaborate_method_property_func_(scope, net, pidx,
+									   use_darray->element_type(),
+									   method_name,
+									   "$ivl_queue_method$pop_back");
+			      }
+			      if (!queue && method_name == "delete") {
+				    static const std::vector<perm_string> parm_names = {
+					  perm_string::literal("index")
+				    };
+				    return elaborate_sys_task_property_method_(des, scope, net, pidx,
+									       method_name,
+									       "$ivl_darray_method$delete",
+									       parm_names);
+			      }
+			      if (method_name == "size") {
+				    return elaborate_method_property_func_(scope, net, pidx,
+									   &netvector_t::atom2s32,
+									   method_name, "$size");
+			      }
+			      if (method_name == "reverse") {
+				    static const std::vector<perm_string> parm_names;
+				    return elaborate_sys_task_property_method_(des, scope, net, pidx,
+									       method_name,
+									       "$ivl_darray_method$reverse",
+									       parm_names);
+			      }
+			      if (method_name == "sort") {
+				    static const std::vector<perm_string> parm_names;
+				    return elaborate_sys_task_property_method_(des, scope, net, pidx,
+									       method_name,
+									       "$ivl_darray_method$sort",
+									       parm_names);
+			      }
+			      if (method_name == "rsort") {
+				    static const std::vector<perm_string> parm_names;
+				    return elaborate_sys_task_property_method_(des, scope, net, pidx,
+									       method_name,
+									       "$ivl_darray_method$rsort",
+									       parm_names);
+			      }
+			      if (method_name == "shuffle") {
+				    static const std::vector<perm_string> parm_names;
+				    return elaborate_sys_task_property_method_(des, scope, net, pidx,
+									       method_name,
+									       "$ivl_darray_method$shuffle",
+									       parm_names);
+			      }
+			}
+		  }
+	    }
+      }
+
       // Is this a method of a "string" type?
       if (dynamic_cast<const netstring_t*>(net->net_type())) {
 	    if (method_name == "itoa") {
 		  static const std::vector<perm_string> parm_names = {
 			perm_string::literal("i")
 		  };
-
 		  return elaborate_sys_task_method_(des, scope, net, method_name,
 						    "$ivl_string_method$itoa",
 						    parm_names);
@@ -4228,7 +4445,6 @@ NetProc* PCallTask::elaborate_method_(Design*des, NetScope*scope,
 		  static const std::vector<perm_string> parm_names = {
 			perm_string::literal("i")
 		  };
-
 		  return elaborate_sys_task_method_(des, scope, net, method_name,
 						    "$ivl_string_method$hextoa",
 						    parm_names);
@@ -4236,7 +4452,6 @@ NetProc* PCallTask::elaborate_method_(Design*des, NetScope*scope,
 		  static const std::vector<perm_string> parm_names = {
 			perm_string::literal("i")
 		  };
-
 		  return elaborate_sys_task_method_(des, scope, net, method_name,
 						    "$ivl_string_method$octtoa",
 						    parm_names);
@@ -4244,7 +4459,6 @@ NetProc* PCallTask::elaborate_method_(Design*des, NetScope*scope,
 		  static const std::vector<perm_string> parm_names = {
 			perm_string::literal("i")
 		  };
-
 		  return elaborate_sys_task_method_(des, scope, net, method_name,
 						    "$ivl_string_method$bintoa",
 						    parm_names);
@@ -4252,7 +4466,6 @@ NetProc* PCallTask::elaborate_method_(Design*des, NetScope*scope,
 		  static const std::vector<perm_string> parm_names = {
 			perm_string::literal("r")
 		  };
-
 		  return elaborate_sys_task_method_(des, scope, net, method_name,
 						    "$ivl_string_method$realtoa",
 						    parm_names);
@@ -4265,7 +4478,6 @@ NetProc* PCallTask::elaborate_method_(Design*des, NetScope*scope,
 		  static const std::vector<perm_string> parm_names = {
 			perm_string::literal("index")
 		  };
-
 		  return elaborate_sys_task_method_(des, scope, net, method_name,
 		                                    "$ivl_darray_method$delete",
 						    parm_names);
@@ -4275,34 +4487,29 @@ NetProc* PCallTask::elaborate_method_(Design*des, NetScope*scope,
 		                                &netvector_t::atom2s32,
 		                                method_name, "$size");
 	    } else if (method_name == "reverse") {
-		  cerr << get_fileline() << ": sorry: 'reverse()' "
-		          "array sorting method is not currently supported."
-		       << endl;
-		  des->errors += 1;
-		  return 0;
-	    } else if (method_name=="sort") {
-		  cerr << get_fileline() << ": sorry: 'sort()' "
-		          "array sorting method is not currently supported."
-		       << endl;
-		  des->errors += 1;
-		  return 0;
-	    } else if (method_name=="rsort") {
-		  cerr << get_fileline() << ": sorry: 'rsort()' "
-		          "array sorting method is not currently supported."
-		       << endl;
-		  des->errors += 1;
-		  return 0;
-	    } else if (method_name=="shuffle") {
-		  cerr << get_fileline() << ": sorry: 'shuffle()' "
-		          "array sorting method is not currently supported."
-		       << endl;
-		  des->errors += 1;
-		  return 0;
+		  static const std::vector<perm_string> parm_names;
+		  return elaborate_sys_task_method_(des, scope, net, method_name,
+						    "$ivl_darray_method$reverse",
+						    parm_names);
+	    } else if (method_name == "sort") {
+		  static const std::vector<perm_string> parm_names;
+		  return elaborate_sys_task_method_(des, scope, net, method_name,
+						    "$ivl_darray_method$sort",
+						    parm_names);
+	    } else if (method_name == "rsort") {
+		  static const std::vector<perm_string> parm_names;
+		  return elaborate_sys_task_method_(des, scope, net, method_name,
+						    "$ivl_darray_method$rsort",
+						    parm_names);
+	    } else if (method_name == "shuffle") {
+		  static const std::vector<perm_string> parm_names;
+		  return elaborate_sys_task_method_(des, scope, net, method_name,
+						    "$ivl_darray_method$shuffle",
+						    parm_names);
 	    }
       }
 
       if (net->queue_type()) {
-	    const netdarray_t*use_darray = net->darray_type();
 	    if (method_name == "push_back") {
 		  static const std::vector<perm_string> parm_names = {
 			perm_string::literal("item")
@@ -4329,11 +4536,13 @@ NetProc* PCallTask::elaborate_method_(Design*des, NetScope*scope,
 						 "$ivl_queue_method$insert",
 						 parm_names);
 	    } else if (method_name == "pop_front") {
+		  const netdarray_t*use_darray = net->darray_type();
 		  return elaborate_method_func_(scope, net,
 		                                use_darray->element_type(),
 		                                method_name,
 		                                "$ivl_queue_method$pop_front");
 	    } else if (method_name == "pop_back") {
+		  const netdarray_t*use_darray = net->darray_type();
 		  return elaborate_method_func_(scope, net,
 		                                use_darray->element_type(),
 		                                method_name,
@@ -4400,12 +4609,10 @@ NetProc *PCallTask::elaborate_non_void_function_(Design *des, NetScope *scope) c
 {
 	// Generate a function call version of this task call.
       PExpr*rval = new PECallFunction(package_, path_, parms_);
-      rval->set_file(get_file());
-      rval->set_lineno(get_lineno());
+      rval->set_line(*this);
 	// Generate an assign to nothing.
       PAssign*tmp = new PAssign(0, rval);
-      tmp->set_file(get_file());
-      tmp->set_lineno(get_lineno());
+      tmp->set_line(*this);
       if (!void_cast_) {
 	    cerr << get_fileline() << ": warning: User function '"
 		 << peek_tail_name(path_) << "' is being called as a task." << endl;
@@ -6412,7 +6619,7 @@ NetProc* PTrigger::elaborate(Design*des, NetScope*scope) const
       ivl_assert(*this, scope);
 
       symbol_search_results sr;
-      if (!symbol_search(this, des, scope, event_, lexical_pos_, &sr)) {
+      if (!symbol_search(this, des, scope, event_, lexical_pos(), &sr)) {
 	    cerr << get_fileline() << ": error: event <" << event_ << ">"
 		 << " not found." << endl;
 	    if (sr.decl_after_use) {
@@ -6441,7 +6648,7 @@ NetProc* PNBTrigger::elaborate(Design*des, NetScope*scope) const
       ivl_assert(*this, scope);
 
       symbol_search_results sr;
-      if (!symbol_search(this, des, scope, event_, lexical_pos_, &sr)) {
+      if (!symbol_search(this, des, scope, event_, lexical_pos(), &sr)) {
 	    cerr << get_fileline() << ": error: event <" << event_ << ">"
 		 << " not found." << endl;
 	    if (sr.decl_after_use) {
@@ -7114,7 +7321,7 @@ bool PGenerate::elaborate(Design*des, NetScope*container) const
 	    typedef list<PGenerate*>::const_iterator generate_it_t;
 	    for (generate_it_t cur = generate_schemes.begin()
 		       ; cur != generate_schemes.end() ; ++ cur ) {
-		  PGenerate*item = *cur;
+		  const PGenerate*item = *cur;
 		  if (item->directly_nested || !item->scope_list_.empty()) {
 			flag &= item->elaborate(des, container);
 		  }
@@ -7189,7 +7396,7 @@ bool PGenerate::elaborate_direct_(Design*des, NetScope*container) const
 	    if (item->scheme_type == PGenerate::GS_CASE) {
 		  for (generate_it_t icur = item->generate_schemes.begin()
 			     ; icur != item->generate_schemes.end() ; ++ icur ) {
-			PGenerate*case_item = *icur;
+			const PGenerate*case_item = *icur;
 			if (case_item->directly_nested || !case_item->scope_list_.empty()) {
 			      flag &= case_item->elaborate(des, container);
 			}
@@ -7780,7 +7987,7 @@ static void check_timescales()
       }
 
       for (pkg = pform_units.begin(); pkg != pform_units.end(); ++pkg) {
-	    PPackage*pp = *pkg;
+	    const PPackage*pp = *pkg;
 	    if (pp->has_explicit_timescale())
 		  continue;
 

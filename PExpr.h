@@ -37,6 +37,7 @@ class NetExpr;
 class NetScope;
 class PPackage;
 struct symbol_search_results;
+class netclass_t;
 
 /*
  * The PExpr class hierarchy supports the description of
@@ -344,7 +345,7 @@ class PEIdent : public PExpr {
 
     public:
       explicit PEIdent(perm_string, unsigned lexical_pos, bool no_implicit_sig=false);
-      explicit PEIdent(PPackage*pkg, const pform_name_t&name, unsigned lexical_pos);
+      explicit PEIdent(PPackage*pkg, const pform_name_t&name);
       explicit PEIdent(const pform_name_t&, unsigned lexical_pos);
       ~PEIdent() override;
 
@@ -393,19 +394,16 @@ class PEIdent : public PExpr {
 
       const pform_scoped_name_t& path() const { return path_; }
 
-      unsigned lexical_pos() const { return lexical_pos_; }
-
-	// Reset the recorded lexical position of this identifier. This is
-	// used for contexts that must bind against the completed scope,
-	// e.g. arguments of the dump tasks ($dumpvars/$dumpports), which
-	// may legally name objects that are declared textually after the
-	// task call. Passing UINT_MAX disables the lexical
-	// declaration-order restriction in symbol_search().
-      void lexical_pos(unsigned lp) { lexical_pos_ = lp; }
+	// The lexical position of this identifier, and the setter used to
+	// reset it, are now inherited from LineInfo (upstream moved the
+	// field there). The setter is what lets a context bind against the
+	// completed scope, e.g. arguments of the dump tasks
+	// ($dumpvars/$dumpports), which may legally name objects declared
+	// textually after the task call: passing UINT_MAX disables the
+	// lexical declaration-order restriction in symbol_search().
 
     private:
       pform_scoped_name_t path_;
-      unsigned lexical_pos_;
       bool no_implicit_sig_;
 
     private:
@@ -927,7 +925,21 @@ class PECallFunction : public PExpr {
       explicit PECallFunction(const pform_name_t &n, const std::list<named_pexpr_t> &parms);
       explicit PECallFunction(perm_string n, const std::list<named_pexpr_t> &parms);
 
+	// SystemVerilog: prefix().method(args) — prefix elaborates to a class handle.
+      explicit PECallFunction(PExpr* chain_prefix, const pform_name_t &method,
+			      const std::vector<named_pexpr_t> &parms);
+      explicit PECallFunction(PExpr* chain_prefix, const pform_name_t &method,
+			      const std::list<named_pexpr_t> &parms);
+
+	// SystemVerilog: q.find with (expr) — iterator "item"/"index" in expr.
+      void set_with_clause(PExpr* with_expr);
+      const PExpr* peek_with_clause(void) const { return with_expr_; }
+
       ~PECallFunction() override;
+
+	// For chained-call resolution (path is only the final method name).
+      const pform_scoped_name_t& peek_path(void) const { return path_; }
+      const PExpr* peek_chain_prefix(void) const { return chain_prefix_; }
 
       virtual void dump(std::ostream &) const override;
 
@@ -947,6 +959,9 @@ class PECallFunction : public PExpr {
     private:
       pform_scoped_name_t path_;
       std::vector<named_pexpr_t> parms_;
+	// If non-null, this call is prefix().tail_name(...) (SV method chain).
+      PExpr* chain_prefix_ = nullptr;
+      PExpr* with_expr_ = nullptr;
 
         // For system functions.
       bool is_overridden_;
@@ -984,7 +999,26 @@ class PECallFunction : public PExpr {
       unsigned elaborate_arguments_(Design*des, NetScope*scope,
                                     const NetFuncDef*def, bool need_const,
                                     std::vector<NetExpr*>&parms,
-                                    unsigned parm_off) const;
+                                    unsigned parm_off,
+                                    const std::vector<named_pexpr_t>*src_parms = nullptr) const;
+
+      NetExpr* elaborate_class_method_net_(Design*des, NetScope*scope,
+					   NetNet*net, const netclass_t*class_type,
+					   perm_string method_name,
+					   const std::vector<named_pexpr_t>*src_parms) const;
+
+      NetExpr* elaborate_class_method_net_this_(Design*des, NetScope*scope,
+						NetExpr* this_expr,
+						const netclass_t*class_type,
+						perm_string method_name,
+						const std::vector<named_pexpr_t>*src_parms) const;
+
+      NetExpr* elaborate_expr_method_chained_(Design*des, NetScope*scope,
+					     symbol_search_results&search_results) const;
+
+      NetExpr* elaborate_expr_chain_(Design*des, NetScope*scope, unsigned flags) const;
+
+      unsigned test_width_chain_(Design*des, NetScope*scope, width_mode_t&mode);
 };
 
 /*

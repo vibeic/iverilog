@@ -239,11 +239,10 @@ extern void pform_add_modport_port(const struct vlltype&loc,
 extern PEIdent* pform_new_ident(const struct vlltype&loc, const pform_name_t&name);
 
 extern PTrigger* pform_new_trigger(const struct vlltype&loc, PPackage*pkg,
-				   const pform_name_t&name, unsigned lexical_pos);
+				   const pform_name_t&name);
 extern PNBTrigger* pform_new_nb_trigger(const struct vlltype&loc,
 				        const std::list<PExpr*>*dly,
-				        const pform_name_t&name,
-				        unsigned lexical_pos);
+				        const pform_name_t&name);
 
 /*
  * Enter/exit name scopes. The push_scope function pushes the scope
@@ -251,6 +250,7 @@ extern PNBTrigger* pform_new_nb_trigger(const struct vlltype&loc,
  * deletes it. Thus, the string pushed must be allocated.
  */
 extern void pform_pop_scope();
+extern void pform_pop_block_scope(bool keep_scope);
 
 /*
  * Peek at the current (most recently active) scope.
@@ -333,6 +333,10 @@ extern void pform_set_type_referenced(const struct vlltype&loc, const char*name)
 extern PECallFunction* pform_make_call_function(const struct vlltype&loc,
 						const pform_name_t&name,
 						const std::list<named_pexpr_t> &parms);
+extern PECallFunction* pform_make_chained_call_function(const struct vlltype&loc,
+							PExpr*prefix,
+							const pform_name_t&method,
+							const std::list<named_pexpr_t> &parms);
 extern PCallTask* pform_make_call_task(const struct vlltype&loc,
 				       const pform_name_t&name,
 				       const std::list<named_pexpr_t> &parms);

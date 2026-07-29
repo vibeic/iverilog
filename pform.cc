@@ -487,6 +487,29 @@ static void add_local_symbol(LexicalScope*scope, perm_string name, PNamedItem*it
       scope->local_symbols[name] = item;
 }
 
+/*
+ * Pop the scope used while parsing a block. If the block does not keep that
+ * scope, move any nested named scopes to the enclosing scope before the caller
+ * discards it.
+ */
+void pform_pop_block_scope(bool keep_scope)
+{
+      auto scope = lexical_scope;
+      assert(scope);
+
+      pform_pop_scope();
+
+      if (keep_scope)
+	    return;
+
+      for (const auto& symbol : scope->local_symbols) {
+	    auto nested_scope = dynamic_cast<LexicalScope *> (symbol.second);
+	    assert(nested_scope);
+	    nested_scope->set_parent_scope(lexical_scope);
+	    add_local_symbol(lexical_scope, symbol.first, symbol.second);
+      }
+}
+
 static void check_potential_imports(const struct vlltype&loc, perm_string name, bool tf_call)
 {
       LexicalScope*scope = lexical_scope;
@@ -721,24 +744,25 @@ PEIdent* pform_new_ident(const struct vlltype&loc, const pform_name_t&name)
       if (gn_system_verilog())
 	    check_potential_imports(loc, name.front().name, false);
 
-      return new PEIdent(name, loc.lexical_pos);
+      auto tmp = new PEIdent(name, loc.lexical_pos);
+      FILE_NAME(tmp, loc);
+      return tmp;
 }
 
 PTrigger* pform_new_trigger(const struct vlltype&loc, PPackage*pkg,
-			    const pform_name_t&name, unsigned lexical_pos)
+			    const pform_name_t&name)
 {
       if (gn_system_verilog())
 	    check_potential_imports(loc, name.front().name, false);
 
-      PTrigger*tmp = new PTrigger(pkg, name, lexical_pos);
+      PTrigger*tmp = new PTrigger(pkg, name);
       FILE_NAME(tmp, loc);
       return tmp;
 }
 
 PNBTrigger* pform_new_nb_trigger(const struct vlltype&loc,
 			         const list<PExpr*>*dly,
-			         const pform_name_t&name,
-			         unsigned lexical_pos)
+			         const pform_name_t&name)
 {
       if (gn_system_verilog())
 	    check_potential_imports(loc, name.front().name, false);
@@ -749,7 +773,7 @@ PNBTrigger* pform_new_nb_trigger(const struct vlltype&loc,
 	    tmp_dly = dly->front();
       }
 
-      PNBTrigger*tmp = new PNBTrigger(name, lexical_pos, tmp_dly);
+      PNBTrigger*tmp = new PNBTrigger(name, tmp_dly);
       FILE_NAME(tmp, loc);
       return tmp;
 }
@@ -955,14 +979,6 @@ typedef_t* pform_test_type_identifier(const struct vlltype&loc, const char*txt)
       return 0;
 }
 
-bool pform_test_interface_identifier(const char*txt)
-{
-      perm_string name = lex_strings.make(txt);
-      map<perm_string,Module*>::const_iterator cur = pform_modules.find(name);
-
-      return cur != pform_modules.end() && cur->second->is_interface;
-}
-
 PECallFunction* pform_make_call_function(const struct vlltype&loc,
 					 const pform_name_t&name,
 					 const list<named_pexpr_t> &parms)
@@ -971,6 +987,24 @@ PECallFunction* pform_make_call_function(const struct vlltype&loc,
 	    check_potential_imports(loc, name.front().name, true);
 
       PECallFunction*tmp = new PECallFunction(name, parms);
+      FILE_NAME(tmp, loc);
+      return tmp;
+}
+
+PECallFunction* pform_make_chained_call_function(const struct vlltype&loc,
+						 PExpr*prefix,
+						 const pform_name_t&method,
+						 const list<named_pexpr_t> &parms)
+{
+      if (!gn_system_verilog()) {
+	    pform_requires_sv(loc, "Chained calls like a().b()");
+	    delete prefix;
+	    return new PECallFunction(method, parms);
+      }
+
+      check_potential_imports(loc, method.front().name, true);
+
+      PECallFunction*tmp = new PECallFunction(prefix, method, parms);
       FILE_NAME(tmp, loc);
       return tmp;
 }
@@ -2100,7 +2134,7 @@ void pform_make_udp(const struct vlltype&loc, perm_string name,
 		  local_errors += 1;
 	    }
 
-	    auto*pa = dynamic_cast<PAssign*>(init_expr);
+	    const auto*pa = dynamic_cast<PAssign*>(init_expr);
 	    if (!pa) {
 		  cerr << init_expr->get_fileline() << ": error: "
 		       << "Invalid initial statement for primitive "
@@ -3074,7 +3108,7 @@ void pform_set_parameter(const struct vlltype&loc,
 	    }
       }
 
-      vector_type_t*vt = dynamic_cast<vector_type_t*>(data_type);
+      const vector_type_t*vt = dynamic_cast<vector_type_t*>(data_type);
       if (vt && vt->pdims && vt->pdims->size() > 1) {
 	    if (pform_requires_sv(loc, "packed array parameter")) {
 		  VLerror(loc, "sorry: packed array parameters are not supported yet.");

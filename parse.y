@@ -22,7 +22,6 @@
 
 # include "config.h"
 
-# include  <climits>
 # include  <cstdarg>
 # include  "parse_misc.h"
 # include  "compiler.h"
@@ -35,6 +34,7 @@
 # include  <cstring>
 # include  <sstream>
 # include  <memory>
+# include  <utility>
 
 using namespace std;
 
@@ -539,6 +539,125 @@ static void current_function_set_statement(const YYLTYPE&loc, std::vector<Statem
       current_function->set_statement(tmp);
 }
 
+struct procedural_item_list_t {
+      bool has_decls = false;
+      YYLTYPE statements_loc = {};
+      std::unique_ptr<std::vector<Statement *> > statements;
+      std::unique_ptr<std::vector<pform_tf_port_t> > ports;
+};
+
+static procedural_item_list_t *make_procedural_item_list()
+{
+      return new procedural_item_list_t;
+}
+
+static void procedural_item_list_add_statement(const YYLTYPE&loc,
+					       procedural_item_list_t *list,
+					       Statement *statement)
+{
+      assert(list);
+      if (!list->statements) {
+	    list->statements.reset(new std::vector<Statement *>);
+	    list->statements_loc = loc;
+      } else {
+	    list->statements_loc.last_line = loc.last_line;
+	    list->statements_loc.last_column = loc.last_column;
+      }
+      if (statement)
+	    list->statements->push_back(statement);
+}
+
+static void procedural_item_list_add_ports(procedural_item_list_t *list,
+					   std::vector<pform_tf_port_t> *ports)
+{
+      assert(list);
+      std::unique_ptr<std::vector<pform_tf_port_t> > new_ports(ports);
+      if (!new_ports)
+	    return;
+      if (!list->ports) {
+	    list->ports = std::move(new_ports);
+	    return;
+      }
+      list->ports->insert(list->ports->end(), new_ports->begin(),
+			  new_ports->end());
+}
+
+static void procedural_item_list_add_declaration(const YYLTYPE&loc,
+						 procedural_item_list_t *list,
+						 std::vector<pform_tf_port_t> *ports)
+{
+      assert(list);
+      if (list->statements)
+	    yyerror(loc, "error: Declarations must precede statements.");
+      list->has_decls = true;
+      procedural_item_list_add_ports(list, ports);
+}
+
+static PBlock *pform_start_block(const YYLTYPE&loc, const char *name,
+				 PBlock::BL_TYPE block_type)
+{
+      auto block = pform_push_block_scope(loc, name, block_type);
+      current_block_stack.push(block);
+
+      return block;
+}
+
+static char *pform_start_block_with_labels(
+			       const YYLTYPE&loc, const YYLTYPE&name_loc,
+			       char *prefix_label, char *block_name,
+			       std::list<named_pexpr_t> *attributes,
+			       PBlock::BL_TYPE block_type)
+{
+      std::unique_ptr<char[]> prefix_label_ptr(prefix_label);
+      std::unique_ptr<char[]> block_name_ptr(block_name);
+
+      if (prefix_label_ptr && block_name_ptr) {
+	    yyerror(name_loc,
+		    "error: A block cannot have both a prefix label and a block name.");
+      }
+
+      const char *name = block_name_ptr ? block_name_ptr.get()
+					: prefix_label_ptr.get();
+      auto block = pform_start_block(loc, name, block_type);
+      pform_bind_attributes(block->attributes, attributes);
+
+      return block_name_ptr ? block_name_ptr.release()
+			    : prefix_label_ptr.release();
+}
+
+static PBlock *pform_finish_block(const YYLTYPE&block_loc,
+				  const YYLTYPE&end_loc, const char *type,
+				  char *raw_name, char *end_label,
+				  PBlock::BL_TYPE block_type,
+				  procedural_item_list_t *raw_items)
+{
+      std::unique_ptr<char[]> name_ptr(raw_name);
+      std::unique_ptr<procedural_item_list_t> items(raw_items);
+
+      const char *name = name_ptr.get();
+      bool keep_scope = name || items->has_decls;
+      pform_pop_block_scope(keep_scope);
+      assert(! current_block_stack.empty());
+      auto block = current_block_stack.top();
+      current_block_stack.pop();
+
+      if (keep_scope) {
+	    if (block_type != PBlock::BL_SEQ)
+		  block->set_join_type(block_type);
+      } else {
+	    delete block;
+	    block = new PBlock(block_type);
+	    FILE_NAME(block, block_loc);
+      }
+
+      if (items->statements)
+	    block->set_statement(*items->statements);
+
+      check_end_label(end_loc, type, name, end_label);
+
+      return block;
+}
+
 static void port_declaration_context_init(void)
 {
       port_declaration_context.port_type = NetNet::PINOUT;
@@ -699,6 +818,12 @@ Module::port_t *module_declare_interface_port(const YYLTYPE&loc, char *type,
       PEventStatement*event_statement;
       Statement*statement;
       std::vector<Statement*>*statement_list;
+      struct procedural_item_list_t *procedural_item_list;
+
+      struct {
+	    char *label;
+	    std::list<named_pexpr_t> *attributes;
+      } block_prefix;
 
       decl_assignment_t*decl_assignment;
       std::list<decl_assignment_t*>*decl_assignments;
@@ -761,7 +886,7 @@ Module::port_t *module_declare_interface_port(const YYLTYPE&loc, char *type,
       enum type_restrict_t::type_t type_restrict;
 };
 
-%token <text>      IDENTIFIER INTERFACE_IDENTIFIER SYSTEM_IDENTIFIER STRING TIME_LITERAL
+%token <text>      IDENTIFIER SYSTEM_IDENTIFIER STRING TIME_LITERAL
 %token <type_identifier> TYPE_IDENTIFIER
 %token <package>   PACKAGE_IDENTIFIER
 %token <discipline> DISCIPLINE_IDENTIFIER
@@ -863,7 +988,7 @@ Module::port_t *module_declare_interface_port(const YYLTYPE&loc, char *type,
 %token K_timer K_transition K_units K_white_noise K_wreal
 %token K_zi_nd K_zi_np K_zi_zd K_zi_zp
 
-%type <flag>    from_exclude block_item_decls_opt
+%type <flag>    from_exclude
 %type <number>  number pos_neg_number
 %type <flag>    signing unsigned_signed_opt signed_unsigned_opt
 %type <flag>    import_export union_soft_opt
@@ -879,8 +1004,7 @@ Module::port_t *module_declare_interface_port(const YYLTYPE&loc, char *type,
 %type <wires>   udp_port_decl udp_port_decls
 %type <statement> udp_initial udp_init_opt
 
-%type <text> event_variable label_opt
-%type <text> block_identifier_opt
+%type <text> event_variable label_opt interface_port_modport_opt
 %type <text> identifier_name
 %type <identifiers> event_variable_list
 %type <identifiers> genvar_identifier_list list_of_identifiers
@@ -897,7 +1021,7 @@ Module::port_t *module_declare_interface_port(const YYLTYPE&loc, char *type,
 %type <named_pexprs> enum_name_list enum_name
 %type <data_type> enum_data_type enum_base_type
 
-%type <tf_ports> tf_item_declaration tf_item_list tf_item_list_opt
+%type <tf_ports> tf_item_declaration
 %type <tf_ports> tf_port_declaration tf_port_item tf_port_item_list
 %type <tf_ports> tf_port_list tf_port_list_opt tf_port_list_parens_opt
 
@@ -931,7 +1055,7 @@ Module::port_t *module_declare_interface_port(const YYLTYPE&loc, char *type,
 %type <spec_optional_args> timeskew_fullskew_opt_remain_active_flag
 
 %type <expr>  assignment_pattern expression expression_opt expr_mintypmax
-%type <expr>  expr_primary_or_typename expr_primary
+%type <expr>  expr_primary_or_typename expr_primary call_chain_expr
 %type <expr>  class_new dynamic_array_new
 %type <expr>  net_decl_initializer_opt var_decl_initializer_opt initializer_opt
 %type <expr>  inc_or_dec_expression inside_expression lpvalue
@@ -945,8 +1069,10 @@ Module::port_t *module_declare_interface_port(const YYLTYPE&loc, char *type,
 %type <decl_assignments> net_decl_assigns list_of_variable_decl_assignments
 %type <decl_assignments_with_type> list_of_net_decl_assignments_with_type
 %type <decl_assignments_with_type> list_of_variable_decl_assignments_with_type
+%type <decl_assignments_with_type> type_identifier_variable_decl_assignments_with_type
 
 %type <data_type>  data_type data_type_opt data_type_or_implicit data_type_or_implicit_or_void
+%type <data_type>  block_reg_data_type
 %type <data_type>  implicit_type
 %type <data_type>  reg_prefixed_atomic_type simple_type_or_string let_formal_type
 %type <data_type>  packed_array_data_type atomic_type
@@ -978,14 +1104,19 @@ Module::port_t *module_declare_interface_port(const YYLTYPE&loc, char *type,
 %type <event_exprs> event_expression_list
 %type <event_expr> event_expression
 %type <event_statement> event_control
-%type <statement> statement statement_item statement_or_null
+%type <statement> statement_item statement_or_null
 %type <statement> compressed_statement
 %type <statement> loop_statement for_step for_step_opt jump_statement
 %type <statement> concurrent_assertion_statement
 %type <statement> deferred_immediate_assertion_statement
 %type <statement> simple_immediate_assertion_statement
 %type <statement> procedural_assertion_statement
-%type <statement_list> statement_or_null_list statement_or_null_list_opt
+%type <procedural_item_list> block_item_or_statement_list
+%type <procedural_item_list> block_item_or_statement_list_opt
+%type <procedural_item_list> tf_item_or_statement_list
+%type <procedural_item_list> tf_item_or_statement_list_opt
+%type <block_prefix> block_prefix_opt
+%type <text> sequential_block_start parallel_block_start
 
 %type <statement> analog_statement
 
@@ -1020,6 +1151,8 @@ Module::port_t *module_declare_interface_port(const YYLTYPE&loc, char *type,
 %type <type_id_range> data_type_or_implicit_plus_id
 %type <type_id_range> data_type_or_implicit_plus_id_dim
 %type <type_id_range> data_type_or_implicit_or_void_plus_id
+%type <type_id_range> data_type_or_parameter_id_base
+%type <type_id_range> data_type_or_parameter_id_dim
 %type <type_id_range> partial_port_name_dim
 %type <type_id_range> partial_port_type_plus_id_dim
 %type <type_id_range> partial_port_typedef_plus_id_dim
@@ -1094,13 +1227,12 @@ assignment_pattern /* IEEE1800-2005: A.6.7.1 */
       }
   ;
 
-  /* Some rules have a ... [ block_identifier ':' ] ... part. This
-     implements it in a LALR way. */
-block_identifier_opt /* */
-  : IDENTIFIER ':'
-      { $$ = $1; }
+  /* Assertion items have an optional block identifier prefix. Consume the
+     label here because its spelling is not used when assertions are parsed. */
+assertion_item_label_opt
+  : identifier_name ':'
+      { delete[]$1; }
   |
-      { $$ = 0; }
   ;
 
 class_declaration /* IEEE1800-2005: A.1.2 */
@@ -1184,13 +1316,13 @@ class_item /* IEEE1800-2005: A.1.8 */
 	current_function = pform_push_constructor_scope(@3);
       }
     tf_port_list_parens_opt ';'
-    block_item_decls_opt
-    statement_or_null_list_opt
+    block_item_or_statement_list_opt
     K_endfunction endnew_opt
-      { current_function->set_ports($5);
+      { std::unique_ptr<procedural_item_list_t> items($7);
+	current_function->set_ports($5);
 	pform_set_constructor_return(current_function);
 	pform_set_this_class(@3, current_function);
-	current_function_set_statement(@3, $8);
+	current_function_set_statement(@3, items->statements.get());
 	pform_pop_scope();
 	current_function = 0;
       }
@@ -1307,9 +1439,8 @@ class_new /* IEEE1800-2005 A.2.4 */
      concurrent_assertion_statement and checker_instantiation rules. */
 
 concurrent_assertion_item /* IEEE1800-2012 A.2.10 */
-  : block_identifier_opt concurrent_assertion_statement
-      { delete $1;
-	delete $2;
+  : assertion_item_label_opt concurrent_assertion_statement
+      { delete $2;
       }
   ;
 
@@ -1567,6 +1698,17 @@ atomic_type
       }
   ;
 
+block_reg_data_type
+  : unsigned_signed_opt dimensions_opt
+      { vector_type_t *tmp = new vector_type_t(IVL_VT_LOGIC, $1, $2);
+	FILE_NAME(tmp, @1);
+	$$ = tmp;
+      }
+  | reg_prefixed_atomic_type
+      { $$ = $1;
+      }
+  ;
+
 /* Data types allowed after the historical iverilog extension that permits an
    extra leading `reg` in block declarations. Keep `reg` itself out of this
    subset so ordinary `reg` declarations continue through the normal rules. */
@@ -1657,9 +1799,8 @@ data_type_or_implicit_or_void
   ;
 
 deferred_immediate_assertion_item /* IEEE1800-2012: A.6.10 */
-  : block_identifier_opt deferred_immediate_assertion_statement
-      { delete $1;
-	delete $2;
+  : assertion_item_label_opt deferred_immediate_assertion_statement
+      { delete $2;
       }
   ;
 
@@ -1746,7 +1887,7 @@ description /* IEEE1800-2005: A.1.2 */
   | package_declaration
   | discipline_declaration
   | package_item
-  | KK_attribute '(' IDENTIFIER ',' STRING ',' STRING ')'
+  | KK_attribute '(' identifier_name ',' STRING ',' STRING ')'
       { perm_string tmp3 = lex_strings.make($3);
 	pform_set_type_attrib(tmp3, $5, $7);
 	delete[] $3;
@@ -1806,19 +1947,20 @@ function_declaration /* IEEE1800-2005: A.2.6 */
       { assert(current_function == 0);
 	current_function = pform_push_function_scope(@1, $3.id, $2);
       }
-    tf_item_list_opt
-    statement_or_null_list_opt
+    tf_item_or_statement_list_opt
     K_endfunction
-      { current_function->set_ports($6);
+      { std::unique_ptr<procedural_item_list_t> items($6);
+	current_function->set_ports(items->ports.release());
 	current_function->set_return($3.type);
-	current_function_set_statement($7 ? @7 : @3, $7);
+	current_function_set_statement(items->statements ? items->statements_loc : @3,
+				       items->statements.get());
 	pform_set_this_class(@3, current_function);
 	pform_pop_scope();
 	current_function = 0;
       }
     label_opt
       { // Last step: check any closing name.
-	check_end_label(@10, "function", $3.id, $10);
+	check_end_label(@9, "function", $3.id, $9);
 	delete[]$3.id;
       }
 
@@ -1827,12 +1969,13 @@ function_declaration /* IEEE1800-2005: A.2.6 */
 	current_function = pform_push_function_scope(@1, $3.id, $2);
       }
     '(' tf_port_list_opt ')' ';'
-    block_item_decls_opt
-    statement_or_null_list_opt
+    block_item_or_statement_list_opt
     K_endfunction
-      { current_function->set_ports($6);
+      { std::unique_ptr<procedural_item_list_t> items($9);
+	current_function->set_ports($6);
 	current_function->set_return($3.type);
-	current_function_set_statement($10 ? @10 : @3, $10);
+	current_function_set_statement(items->statements ? items->statements_loc : @3,
+				       items->statements.get());
 	pform_set_this_class(@3, current_function);
 	pform_pop_scope();
 	current_function = 0;
@@ -1842,7 +1985,7 @@ function_declaration /* IEEE1800-2005: A.2.6 */
       }
     label_opt
       { // Last step: check any closing name.
-	check_end_label(@13, "function", $3.id, $13);
+	check_end_label(@12, "function", $3.id, $12);
 	delete[]$3.id;
       }
 
@@ -2028,7 +2171,9 @@ loop_statement /* IEEE1800-2005: A.6.8 */
       // statement in a synthetic named block. We can name the block
       // after the variable that we are creating, that identifier is
       // safe in the controlling scope.
-  | K_for '(' K_var_opt data_type IDENTIFIER '=' expression ';' expression_opt ';' for_step_opt ')'
+  | K_for '(' K_var_opt data_type identifier_name
+      // Make the loop variable symbol visible while parsing the rest of
+      // the header.
       { static unsigned for_counter = 0;
 	char for_block_name [64];
 	snprintf(for_block_name, sizeof for_block_name, "$ivl_for_loop%u", for_counter);
@@ -2042,15 +2187,15 @@ loop_statement /* IEEE1800-2005: A.6.8 */
 	assign_list.push_back(tmp_assign);
 	pform_make_var(@5, &assign_list, $4);
       }
+    '=' expression ';' expression_opt ';' for_step_opt ')'
     statement_or_null
       { pform_name_t tmp_hident;
 	tmp_hident.push_back(name_component_t(lex_strings.make($5)));
 
 	PEIdent*tmp_ident = pform_new_ident(@5, tmp_hident);
-	FILE_NAME(tmp_ident, @5);
 
-	check_for_loop(@1, $7, $9, $11);
-	PForStatement*tmp_for = new PForStatement(tmp_ident, $7, $9, $11, $14);
+	check_for_loop(@1, $8, $10, $12);
+	PForStatement*tmp_for = new PForStatement(tmp_ident, $8, $10, $12, $14);
 	FILE_NAME(tmp_for, @1);
 
 	pform_pop_scope();
@@ -2089,7 +2234,7 @@ loop_statement /* IEEE1800-2005: A.6.8 */
 
       // When matching a foreach loop, implicitly create a named block
       // to hold the definitions for the index variables.
-  | K_foreach '(' IDENTIFIER '[' loop_variables ']' ')'
+  | K_foreach '(' identifier_name '[' loop_variables ']' ')'
       { static unsigned foreach_counter = 0;
 	char for_block_name[64];
 	snprintf(for_block_name, sizeof for_block_name, "$ivl_foreach%u", foreach_counter);
@@ -2141,7 +2286,7 @@ loop_statement /* IEEE1800-2005: A.6.8 */
 	yyerror(@1, "error: Error in do/while loop condition.");
       }
 
-  | K_foreach '(' IDENTIFIER '[' error ']' ')' statement_or_null
+  | K_foreach '(' identifier_name '[' error ']' ')' statement_or_null
       { $$ = 0;
         yyerror(@4, "error: Errors in foreach loop variables list.");
       }
@@ -2170,6 +2315,25 @@ list_of_variable_decl_assignments /* IEEE1800-2005 A.2.3 */
       { std::list<decl_assignment_t*>*tmp = $1;
 	tmp->push_back($3);
 	$$ = tmp;
+      }
+  ;
+
+type_identifier_variable_decl_assignments_with_type
+  : TYPE_IDENTIFIER dimensions_opt list_of_variable_decl_assignments
+      { pform_set_type_referenced(@1, $1.text);
+	auto tmp = new typeref_t($1.type);
+	FILE_NAME(tmp, @1);
+	delete[]$1.text;
+	$$.decl_assignments = $3;
+	$$.type = pform_make_parray_type(@2, tmp, $2);
+      }
+  | package_scope TYPE_IDENTIFIER dimensions_opt list_of_variable_decl_assignments
+      { lex_in_package_scope(nullptr);
+	auto tmp = new typeref_t($2.type, $1);
+	FILE_NAME(tmp, @2);
+	delete[]$2.text;
+	$$.decl_assignments = $4;
+	$$.type = pform_make_parray_type(@3, tmp, $3);
       }
   ;
 
@@ -2456,11 +2620,11 @@ port_direction_opt
   ;
 
 procedural_assertion_statement /* IEEE1800-2012 A.6.10 */
-  : block_identifier_opt concurrent_assertion_statement
+  : assertion_item_label_opt concurrent_assertion_statement
       { $$ = $2; }
-  | block_identifier_opt simple_immediate_assertion_statement
+  | assertion_item_label_opt simple_immediate_assertion_statement
       { $$ = $2; }
-  | block_identifier_opt deferred_immediate_assertion_statement
+  | assertion_item_label_opt deferred_immediate_assertion_statement
       { $$ = $2; }
   ;
 
@@ -2606,20 +2770,21 @@ simple_type_or_string /* IEEE1800-2005: A.2.2.1 */
   | ps_type_identifier
   ;
 
-statement /* IEEE1800-2005: A.6.4 */
-  : attribute_list_opt statement_item
-      { pform_bind_attributes($2->attributes, $1);
-	$$ = $2;
-      }
-  ;
-
   /* Many places where statements are allowed can actually take a
      statement or a null statement marked with a naked semi-colon. */
 
 statement_or_null /* IEEE1800-2005: A.6.4 */
-  : statement
-      { $$ = $1; }
-  | attribute_list_opt ';'
+  : statement_item
+      { pform_bind_attributes($1->attributes, nullptr);
+	$$ = $1;
+      }
+  | attribute_instance_list statement_item
+      { pform_bind_attributes($2->attributes, $1);
+	$$ = $2;
+      }
+  | ';'
+      { $$ = 0; }
+  | attribute_instance_list ';'
       { $$ = 0; }
   ;
 
@@ -2664,18 +2829,18 @@ task_declaration /* IEEE1800-2005: A.2.7 */
       { assert(current_task == 0);
 	current_task = pform_push_task_scope(@1, $3, $2);
       }
-    tf_item_list_opt
-    statement_or_null_list_opt
+    tf_item_or_statement_list_opt
     K_endtask
-      { current_task->set_ports($6);
-	current_task_set_statement(@3, $7);
+      { std::unique_ptr<procedural_item_list_t> items($6);
+	current_task->set_ports(items->ports.release());
+	current_task_set_statement(@3, items->statements.get());
 	pform_set_this_class(@3, current_task);
 	pform_pop_scope();
 	current_task = 0;
-	if ($7 && $7->size() > 1) {
-	      pform_requires_sv(@7, "Task body with multiple statements");
+	if (items->statements && items->statements->size() > 1) {
+	      pform_requires_sv(items->statements_loc,
+				"Task body with multiple statements");
 	}
-	delete $7;
       }
     label_opt
       { // Last step: check any closing name. This is done late so
@@ -2683,7 +2848,7 @@ task_declaration /* IEEE1800-2005: A.2.7 */
 	// label_opt but still have the pform_endmodule() called
 	// early enough that the lexor can know we are outside the
 	// module.
-	check_end_label(@10, "task", $3, $10);
+	check_end_label(@9, "task", $3, $9);
 	delete[]$3;
       }
 
@@ -2692,11 +2857,11 @@ task_declaration /* IEEE1800-2005: A.2.7 */
 	current_task = pform_push_task_scope(@1, $3, $2);
       }
     tf_port_list_opt ')' ';'
-    block_item_decls_opt
-    statement_or_null_list_opt
+    block_item_or_statement_list_opt
     K_endtask
-      { current_task->set_ports($6);
-	current_task_set_statement(@3, $10);
+      { std::unique_ptr<procedural_item_list_t> items($9);
+	current_task->set_ports($6);
+	current_task_set_statement(@3, items->statements.get());
 	pform_set_this_class(@3, current_task);
 	pform_pop_scope();
 	if (generation_flag < GN_VER2005 && $6 == 0) {
@@ -2704,7 +2869,6 @@ task_declaration /* IEEE1800-2005: A.2.7 */
 		   << "\" has an empty port declaration list!" << endl;
 	}
 	current_task = 0;
-	if ($10) delete $10;
       }
     label_opt
       { // Last step: check any closing name. This is done late so
@@ -2712,7 +2876,7 @@ task_declaration /* IEEE1800-2005: A.2.7 */
 	// label_opt but still have the pform_endmodule() called
 	// early enough that the lexor can know we are outside the
 	// module.
-	check_end_label(@13, "task", $3, $13);
+	check_end_label(@12, "task", $3, $12);
 	delete[]$3;
       }
 
@@ -2782,6 +2946,33 @@ data_type_or_implicit_plus_id_dim
       { set_type_id_range($$, nullptr, $1.text, @1, $2);
       }
   | data_type_or_implicit_plus_id_base dimensions_opt
+      { $$ = $1;
+	$$.ranges = $2;
+      }
+  ;
+
+  // Parameter port lists can omit the `parameter` keyword, but the optional
+  // type in that form is a data_type, not data_type_or_implicit. Keep this
+  // separate from data_type_or_implicit_plus_id_dim so a bare typedef name can
+  // still be parsed as a parameter name while implicit types like `signed P`
+  // and `[3:0] P` are rejected.
+data_type_or_parameter_id_base
+  : IDENTIFIER
+      { set_type_id_range($$, nullptr, $1, @1, nullptr);
+      }
+  | atomic_type identifier_name
+      { set_type_id_range($$, $1, $2, @2, nullptr);
+      }
+  | ps_type_identifier_dim identifier_name
+      { set_type_id_range($$, $1, $2, @2, nullptr);
+      }
+  ;
+
+data_type_or_parameter_id_dim
+  : TYPE_IDENTIFIER dimensions_opt
+      { set_type_id_range($$, nullptr, $1.text, @1, $2);
+      }
+  | data_type_or_parameter_id_base dimensions_opt
       { $$ = $1;
 	$$.ranges = $2;
       }
@@ -3021,7 +3212,7 @@ variable_dimension /* IEEE1800-2005: A.2.5 */
       }
   ;
 
-variable_lifetime_opt
+variable_lifetime
   : lifetime
       { LexicalScope*scope = pform_peek_scope();
 	if (dynamic_cast<PPackage*>(scope)) {
@@ -3036,6 +3227,10 @@ variable_lifetime_opt
 	}
 	var_lifetime = $1;
       }
+  ;
+
+variable_lifetime_opt
+  : variable_lifetime
   |
   ;
 
@@ -3080,7 +3275,7 @@ attribute_list
 
 
 attribute
-  : IDENTIFIER initializer_opt
+  : identifier_name initializer_opt
       { named_pexpr_t*tmp = new named_pexpr_t;
 	FILE_NAME(tmp, @$);
 	tmp->name = lex_strings.make($1);
@@ -3098,6 +3293,18 @@ attribute
      rule has presumably set up the scope. */
 
 block_item_decl
+  : block_item_decl_no_type_identifier_start
+  | type_identifier_variable_decl_assignments_with_type ';'
+      { if ($1.type) pform_make_var(@1, $1.decl_assignments, $1.type, attributes_in_context, false);
+	var_lifetime = LexicalScope::INHERITED;
+      }
+  | ps_type_identifier_dim error ';'
+      { yyerror(@1, "error: Syntax error in variable list.");
+	yyerrok;
+      }
+  ;
+
+block_item_decl_no_type_identifier_start
 
   /* variable declarations. Note that data_type can be 0 if we are
      recovering from an error. */
@@ -3112,14 +3319,34 @@ block_item_decl
 	var_lifetime = LexicalScope::INHERITED;
       }
 
-  | K_const_opt variable_lifetime_opt data_type list_of_variable_decl_assignments ';'
-      { if ($3) pform_make_var(@3, $4, $3, attributes_in_context, $1);
+  | K_const variable_lifetime_opt data_type list_of_variable_decl_assignments ';'
+      { if ($3) pform_make_var(@3, $4, $3, attributes_in_context, true);
+	var_lifetime = LexicalScope::INHERITED;
+      }
+
+  | variable_lifetime data_type list_of_variable_decl_assignments ';'
+      { if ($2) pform_make_var(@2, $3, $2, attributes_in_context, false);
+	var_lifetime = LexicalScope::INHERITED;
+      }
+
+  | reg_prefixed_atomic_type list_of_variable_decl_assignments ';'
+      { if ($1) pform_make_var(@1, $2, $1, attributes_in_context, false);
+	var_lifetime = LexicalScope::INHERITED;
+      }
+
+  | K_reg block_reg_data_type list_of_variable_decl_assignments ';'
+      { if ($2) pform_make_var(@1, $3, $2, attributes_in_context, false);
 	var_lifetime = LexicalScope::INHERITED;
       }
 
   /* The extra `reg` is not valid (System)Verilog, this is an iverilog extension. */
-  | K_const_opt variable_lifetime_opt K_reg reg_prefixed_atomic_type list_of_variable_decl_assignments ';'
-      { if ($4) pform_make_var(@4, $5, $4, attributes_in_context, $1);
+  | K_const variable_lifetime_opt K_reg reg_prefixed_atomic_type list_of_variable_decl_assignments ';'
+      { if ($4) pform_make_var(@4, $5, $4, attributes_in_context, true);
+	var_lifetime = LexicalScope::INHERITED;
+      }
+
+  | variable_lifetime K_reg reg_prefixed_atomic_type list_of_variable_decl_assignments ';'
+      { if ($3) pform_make_var(@3, $4, $3, attributes_in_context, false);
 	var_lifetime = LexicalScope::INHERITED;
       }
 
@@ -3139,7 +3366,19 @@ block_item_decl
 
   /* Recover from errors that happen within variable lists. Use the
      trailing semi-colon to resync the parser. */
-  | K_const_opt variable_lifetime_opt data_type error ';'
+  | K_const variable_lifetime_opt data_type error ';'
+      { yyerror(@1, "error: Syntax error in variable list.");
+	yyerrok;
+      }
+  | variable_lifetime data_type error ';'
+      { yyerror(@1, "error: Syntax error in variable list.");
+	yyerrok;
+      }
+  | reg_prefixed_atomic_type error ';'
+      { yyerror(@1, "error: Syntax error in variable list.");
+	yyerrok;
+      }
+  | K_reg block_reg_data_type error ';'
       { yyerror(@1, "error: Syntax error in variable list.");
 	yyerrok;
       }
@@ -3156,16 +3395,6 @@ block_item_decl
       { yyerror(@1, "error: Syntax error localparam list.");
 	yyerrok;
       }
-  ;
-
-block_item_decls
-  : block_item_decl
-  | block_item_decls block_item_decl
-  ;
-
-block_item_decls_opt
-  : block_item_decls { $$ = true; }
-  | { $$ = false; }
   ;
 
   /* We need to handle K_enum separately because
@@ -3582,7 +3811,7 @@ delay_value_simple
 optional_semicolon : ';' | ;
 
 discipline_declaration
-  : K_discipline IDENTIFIER optional_semicolon
+  : K_discipline identifier_name optional_semicolon
       { pform_start_discipline($2); }
     discipline_items K_enddiscipline
       { pform_end_discipline(@1); delete[] $2; }
@@ -3598,14 +3827,14 @@ discipline_item
       { pform_discipline_domain(@1, IVL_DIS_DISCRETE); }
   | K_domain K_continuous ';'
       { pform_discipline_domain(@1, IVL_DIS_CONTINUOUS); }
-  | K_potential IDENTIFIER ';'
+  | K_potential identifier_name ';'
       { pform_discipline_potential(@1, $2); delete[] $2; }
-  | K_flow IDENTIFIER ';'
+  | K_flow identifier_name ';'
       { pform_discipline_flow(@1, $2); delete[] $2; }
   ;
 
 nature_declaration
-  : K_nature IDENTIFIER optional_semicolon
+  : K_nature identifier_name optional_semicolon
       { pform_start_nature($2); }
     nature_items
     K_endnature
@@ -3735,7 +3964,6 @@ clocking_event_opt /* */
 event_control /* A.K.A. clocking_event */
   : '@' hierarchy_identifier
       { PEIdent*tmpi = pform_new_ident(@2, *$2);
-	FILE_NAME(tmpi, @2);
 	PEEvent*tmpe = new PEEvent(PEEvent::ANYEDGE, tmpi);
 	PEventStatement*tmps = new PEventStatement(tmpe);
 	FILE_NAME(tmps, @1);
@@ -4206,6 +4434,41 @@ expr_primary_or_typename
 
   ;
 
+  /* SystemVerilog: a().b() — call a function, then invoke a method on the
+     returned class handle. Extends with further ".id(args)" as needed. */
+
+call_chain_expr
+  : hierarchy_identifier attribute_list_opt argument_list_parens
+      { PECallFunction*tmp = pform_make_call_function(@1, *$1, *$3);
+	delete $1;
+	delete $2;
+	delete $3;
+	$$ = tmp;
+      }
+  | call_chain_expr '.' hierarchy_identifier attribute_list_opt argument_list_parens
+      { PECallFunction*tmp = pform_make_chained_call_function(@2, $1, *$3, *$5);
+	delete $3;
+	delete $4;
+	delete $5;
+	$$ = tmp;
+      }
+  | call_chain_expr K_with '(' expression ')'
+      { PECallFunction* cf = dynamic_cast<PECallFunction*>($1);
+	if (cf == 0) {
+	      if (gn_system_verilog())
+		    yyerror(@2, "Error: `with` clause must follow a method call.");
+	      else
+		    yyerror(@2, "Error: Enable SystemVerilog for `with` clause on method calls.");
+	      delete $1;
+	      delete $4;
+	      $$ = 0;
+	} else {
+	      cf->set_with_clause($4);
+	      $$ = cf;
+	}
+      }
+  ;
+
 expr_primary
   : number
       { assert($1);
@@ -4265,9 +4528,21 @@ expr_primary
   /* The hierarchy_identifier rule matches simple identifiers as well as
      indexed arrays and part selects */
 
+  /* SV call chains get_c1().f() — must come before bare hierarchy_identifier
+     so `id (` is not reduced as PEIdent + error. */
+  | call_chain_expr
+      { $$ = $1; }
+  /* SV: q.find with (item == 1) — iterator names item, index */
+  | hierarchy_identifier K_with '(' expression ')'
+      { std::vector<named_pexpr_t> empty;
+	PECallFunction* tmp = new PECallFunction(*$1, empty);
+	FILE_NAME(tmp, @1);
+	tmp->set_with_clause($4);
+	delete $1;
+	$$ = tmp;
+      }
   | hierarchy_identifier
       { PEIdent*tmp = pform_new_ident(@1, *$1);
-	FILE_NAME(tmp, @1);
 	$$ = tmp;
 	delete $1;
       }
@@ -4276,7 +4551,6 @@ expr_primary
       { pform_name_t * nm = $1;
 	nm->push_back(name_component_t(lex_strings.make("and")));
 	PEIdent*tmp = pform_new_ident(@1, *nm);
-	FILE_NAME(tmp, @1);
 	$$ = tmp;
 	delete nm;
       }
@@ -4284,15 +4558,6 @@ expr_primary
       { pform_name_t * nm = $1;
 	nm->push_back(name_component_t(lex_strings.make("or")));
 	PEIdent*tmp = pform_new_ident(@1, *nm);
-	FILE_NAME(tmp, @1);
-	$$ = tmp;
-	delete nm;
-      }
-  | hierarchy_identifier '.' K_unique
-      { pform_name_t * nm = $1;
-	nm->push_back(name_component_t(lex_strings.make("unique")));
-	PEIdent*tmp = pform_new_ident(@1, *nm);
-	FILE_NAME(tmp, @1);
 	$$ = tmp;
 	delete nm;
       }
@@ -4300,11 +4565,9 @@ expr_primary
       { pform_name_t * nm = $1;
 	nm->push_back(name_component_t(lex_strings.make("xor")));
 	PEIdent*tmp = pform_new_ident(@1, *nm);
-	FILE_NAME(tmp, @1);
 	$$ = tmp;
 	delete nm;
       }
-
   | package_scope hierarchy_identifier
       { lex_in_package_scope(0);
 	$$ = pform_package_ident(@2, $1, $2);
@@ -4315,13 +4578,6 @@ expr_primary
      function call. If a system identifier, then a system function
      call. It can also be a call to a class method (function). */
 
-  | hierarchy_identifier attribute_list_opt argument_list_parens
-      { PECallFunction*tmp = pform_make_call_function(@1, *$1, *$3);
-	delete $1;
-	delete $2;
-	delete $3;
-	$$ = tmp;
-      }
   | class_hierarchy_identifier argument_list_parens
       { PECallFunction*tmp = pform_make_call_function(@1, *$1, *$2);
 	delete $1;
@@ -4624,36 +4880,6 @@ expr_primary
       }
   ;
 
-  /* A tf_item_list is shared between functions and tasks to match
-     declarations of ports. We check later to make sure there are no
-     output or inout ports actually used for functions. */
-tf_item_list_opt /* IEEE1800-2017: A.2.7 */
-  : tf_item_list
-      { $$ = $1; }
-  |
-      { $$ = 0; }
-  ;
-
-tf_item_list /* IEEE1800-2017: A.2.7 */
-  : tf_item_declaration
-      { $$ = $1; }
-  | tf_item_list tf_item_declaration
-      { if ($1 && $2) {
-	      std::vector<pform_tf_port_t>*tmp = $1;
-	      size_t s1 = tmp->size();
-	      tmp->resize(s1 + $2->size());
-	      for (size_t idx = 0 ; idx < $2->size() ; idx += 1)
-		    tmp->at(s1+idx) = $2->at(idx);
-	      delete $2;
-	      $$ = tmp;
-	} else if ($1) {
-	      $$ = $1;
-	} else {
-	      $$ = $2;
-	}
-      }
- ;
-
 tf_item_declaration /* IEEE1800-2017: A.2.7 */
   : tf_port_declaration { $$ = $1; }
   | block_item_decl     { $$ = 0; }
@@ -4811,6 +5037,12 @@ hierarchy_identifier
 	delete[]$3;
 	$$ = tmp;
       }
+  /* "unique" is a keyword (K_unique) but also a queue/array method name. */
+  | hierarchy_identifier '.' K_unique
+      { pform_name_t * tmp = $1;
+	tmp->push_back(name_component_t(lex_strings.make("unique")));
+	$$ = tmp;
+      }
   | hierarchy_identifier '[' expression ']'
       { pform_name_t * tmp = $1;
 	name_component_t&tail = tmp->back();
@@ -4930,6 +5162,18 @@ list_of_port_declarations
 	(*tmp)[0] = $1;
 	$$ = tmp;
       }
+    // Keep interface ports as list base cases so the leading identifier is
+    // shifted before choosing between an interface port and an old-style port
+    // reference. The attributed form is separate because attribute_list_opt
+    // can be empty.
+  | IDENTIFIER interface_port_modport_opt identifier_name dimensions_opt
+      { Module::port_t*port = module_declare_interface_port(@3, $1, $2, $3, $4, 0);
+	$$ = new std::vector<Module::port_t*>(1, port);
+      }
+  | attribute_instance_list IDENTIFIER interface_port_modport_opt identifier_name dimensions_opt
+      { Module::port_t*port = module_declare_interface_port(@4, $2, $3, $4, $5, $1);
+	$$ = new std::vector<Module::port_t*>(1, port);
+      }
   | list_of_port_declarations ',' port_declaration
       { std::vector<Module::port_t*>*tmp = $1;
 	tmp->push_back($3);
@@ -4974,10 +5218,26 @@ list_of_port_declarations
 	ports->push_back(port);
 	$$ = ports;
       }
+    // Once an ANSI port declaration list has been established, an identifier
+    // can unambiguously start an interface port. Keeping this case out of
+    // port_declaration avoids ambiguity with an old-style port reference at
+    // the start of the list.
+  | list_of_port_declarations ',' attribute_list_opt IDENTIFIER interface_port_modport_opt identifier_name dimensions_opt
+      { std::vector<Module::port_t*> *ports = $1;
+	ports->push_back(module_declare_interface_port(@6, $4, $5, $6, $7, $3));
+	$$ = ports;
+      }
   | list_of_port_declarations ','
       { yyerror(@2, "error: Superfluous comma in port declaration list."); }
   | list_of_port_declarations ';'
       { yyerror(@2, "error: ';' is an invalid port declaration separator."); }
+  ;
+
+interface_port_modport_opt
+  : '.' identifier_name
+      { $$ = $2; }
+  |
+      { $$ = 0; }
   ;
 
   // All of port direction, port kind and data type are optional, but at least
@@ -4986,12 +5246,6 @@ port_declaration
   : attribute_list_opt port_direction net_type_or_var_opt data_type_or_implicit_plus_id_dim initializer_opt
       { $$ = module_declare_port(@4, $4.id, $4.lexical_pos,
 				 $2, $3, $4.type, $4.ranges, $5, $1);
-      }
-  | attribute_list_opt INTERFACE_IDENTIFIER '.' identifier_name identifier_name dimensions_opt
-      { $$ = module_declare_interface_port(@5, $2, $4, $5, $6, $1);
-      }
-  | attribute_list_opt INTERFACE_IDENTIFIER identifier_name dimensions_opt
-      { $$ = module_declare_interface_port(@3, $2, 0, $3, $4, $1);
       }
   | attribute_list_opt net_type_or_var data_type_or_implicit_plus_id_dim initializer_opt
       { pform_requires_sv(@3, "Partial ANSI port declaration");
@@ -5054,7 +5308,6 @@ atom_type
 lpvalue
   : hierarchy_identifier
       { PEIdent*tmp = pform_new_ident(@1, *$1);
-	FILE_NAME(tmp, @1);
 	$$ = tmp;
 	delete $1;
       }
@@ -5112,11 +5365,9 @@ module
         port_declaration_context_init(); }
     module_package_import_list_opt
     module_parameter_port_list_opt
-      { lex_in_module_port_list(true); }
     module_port_list_opt
-      { lex_in_module_port_list(false); }
     module_attribute_foreign ';'
-      { pform_module_set_ports($9); }
+      { pform_module_set_ports($8); }
     timeunits_declaration_opt
       { pform_set_scope_timescale(@2); }
     module_item_list_opt
@@ -5139,16 +5390,16 @@ module
 	}
 	  // Check that program/endprogram and module/endmodule
 	  // keywords match.
-	if ($2 != $17) {
+	if ($2 != $15) {
 	      switch ($2) {
 		  case K_module:
-		    yyerror(@17, "error: module not closed by endmodule.");
+		    yyerror(@15, "error: module not closed by endmodule.");
 		    break;
 		  case K_program:
-		    yyerror(@17, "error: program not closed by endprogram.");
+		    yyerror(@15, "error: program not closed by endprogram.");
 		    break;
 		  case K_interface:
-		    yyerror(@17, "error: interface not closed by endinterface.");
+		    yyerror(@15, "error: interface not closed by endinterface.");
 		    break;
 		  default:
 		    break;
@@ -5164,13 +5415,13 @@ module
 	// module.
 	switch ($2) {
 	    case K_module:
-	      check_end_label(@19, "module", $4, $19);
+	      check_end_label(@17, "module", $4, $17);
 	      break;
 	    case K_program:
-	      check_end_label(@19, "program", $4, $19);
+	      check_end_label(@17, "program", $4, $17);
 	      break;
 	    case K_interface:
-	      check_end_label(@19, "interface", $4, $19);
+	      check_end_label(@17, "interface", $4, $17);
 	      break;
 	    default:
 	      break;
@@ -5271,7 +5522,7 @@ module_parameter
 
 module_parameter_port_list
   : module_parameter
-  | value_parameter_assign_with_type
+  | value_parameter_assign_without_parameter
       { pform_requires_sv(@1, "Omitting initial `parameter` in parameter port "
 			      "list");
       }
@@ -5358,7 +5609,7 @@ module_item
    */
   | attribute_list_opt K_inout list_of_port_identifiers ';'
       { NetNet::Type use_type = $3.type ? NetNet::IMPLICIT : NetNet::NONE;
-	if (vector_type_t*dtype = dynamic_cast<vector_type_t*> ($3.type)) {
+	if (const vector_type_t*dtype = dynamic_cast<vector_type_t*> ($3.type)) {
 	      if (dtype->implicit_flag)
 		    use_type = NetNet::NONE;
 	}
@@ -5370,7 +5621,7 @@ module_item
 
   | attribute_list_opt K_input list_of_port_identifiers ';'
       { NetNet::Type use_type = $3.type ? NetNet::IMPLICIT : NetNet::NONE;
-	if (vector_type_t*dtype = dynamic_cast<vector_type_t*> ($3.type)) {
+	if (const vector_type_t*dtype = dynamic_cast<vector_type_t*> ($3.type)) {
 	      if (dtype->implicit_flag)
 		    use_type = NetNet::NONE;
 	}
@@ -5382,7 +5633,7 @@ module_item
 
   | attribute_list_opt K_output list_of_variable_port_identifiers ';'
       { NetNet::Type use_type = $3.type ? NetNet::IMPLICIT : NetNet::NONE;
-	if (vector_type_t*dtype = dynamic_cast<vector_type_t*> ($3.type)) {
+	if (const vector_type_t*dtype = dynamic_cast<vector_type_t*> ($3.type)) {
 	      if (dtype->implicit_flag)
 		    use_type = NetNet::NONE;
 	      else
@@ -5439,7 +5690,13 @@ module_item
   /* block_item_decl rule is shared with task blocks and named
      begin/end. Careful to pass attributes to the block_item_decl. */
 
-  | attribute_list_opt { attributes_in_context = $1; } block_item_decl
+  | attribute_list_opt type_identifier_variable_decl_assignments_with_type ';'
+      { if ($2.type) pform_make_var(@2, $2.decl_assignments, $2.type, $1, false);
+	var_lifetime = LexicalScope::INHERITED;
+	if ($1) delete $1;
+      }
+
+  | attribute_list_opt { attributes_in_context = $1; } block_item_decl_no_type_identifier_start
       { delete attributes_in_context;
 	attributes_in_context = 0;
       }
@@ -5513,22 +5770,8 @@ module_item
 		  delete[]$2;
       }
 
-  | attribute_list_opt
-	  INTERFACE_IDENTIFIER parameter_value_opt gate_instance_list ';'
-      { perm_string tmp1 = lex_strings.make($2);
-		  pform_make_modgates(@2, tmp1, $3, $4, $1);
-		  delete[]$2;
-      }
-
         | attribute_list_opt
 	  IDENTIFIER parameter_value_opt error ';'
-      { yyerror(@2, "error: Invalid module instantiation");
-		  delete[]$2;
-		  if ($1) delete $1;
-      }
-
-        | attribute_list_opt
-	  INTERFACE_IDENTIFIER parameter_value_opt error ';'
       { yyerror(@2, "error: Invalid module instantiation");
 		  delete[]$2;
 		  if ($1) delete $1;
@@ -5686,7 +5929,7 @@ module_item
   /* These rules are for the Icarus Verilog specific $attribute
      extensions. Then catch the parameters of the $attribute keyword. */
 
-  | KK_attribute '(' IDENTIFIER ',' STRING ',' STRING ')' ';'
+  | KK_attribute '(' identifier_name ',' STRING ',' STRING ')' ';'
       { perm_string tmp3 = lex_strings.make($3);
 	perm_string tmp5 = lex_strings.make($5);
 	pform_set_attrib(tmp3, tmp5, $7);
@@ -5951,20 +6194,30 @@ value_parameter_assign_with_type
       }
   ;
 
+value_parameter_assign_without_parameter
+  : data_type_or_parameter_id_dim initializer_opt parameter_value_ranges_opt
+      { param_is_type = false;
+	param_type_restrict = {};
+	param_data_type = $1.type;
+	YYLTYPE id_loc = @1;
+	id_loc.first_line = $1.first_line;
+	id_loc.first_column = $1.first_column;
+	id_loc.last_line = $1.last_line;
+	id_loc.last_column = $1.last_column;
+	id_loc.lexical_pos = $1.lexical_pos;
+	pform_set_parameter(id_loc, $1.id, param_is_local,
+			    param_is_type, param_type_restrict,
+			    param_data_type, $1.ranges, $2, $3);
+      }
+  ;
+
   // Parameter port lists allow an explicit type after a comma without
   // repeating `parameter`, e.g. `#(parameter p = 1, int q = 2)`. Keep this
   // narrower than value_parameter_assign_with_type so a bare typedef name
-  // after a comma remains a parameter name that inherits the previous type.
+  // after a comma remains a parameter name that inherits the previous type. The
+  // LRM allows data_type here, but not implicit_type.
 value_parameter_assign_with_explicit_type
   : atomic_type identifier_name dimensions_opt initializer_opt parameter_value_ranges_opt
-      { param_is_type = false;
-	param_type_restrict = {};
-	param_data_type = $1;
-	pform_set_parameter(@2, $2, param_is_local,
-			    param_is_type, param_type_restrict,
-			    param_data_type, $3, $4, $5);
-      }
-  | implicit_type identifier_name dimensions_opt initializer_opt parameter_value_ranges_opt
       { param_is_type = false;
 	param_type_restrict = {};
 	param_data_type = $1;
@@ -6089,7 +6342,7 @@ parameter_value_opt
   ;
 
 named_expression
-  : '.' IDENTIFIER '(' expression ')'
+  : '.' identifier_name '(' expression ')'
       { named_pexpr_t*tmp = new named_pexpr_t;
 	FILE_NAME(tmp, @$);
 	tmp->name = lex_strings.make($2);
@@ -6100,7 +6353,7 @@ named_expression
 
 named_expression_opt
   : named_expression
-  | '.' IDENTIFIER '(' ')'
+  | '.' identifier_name '(' ')'
       { named_pexpr_t*tmp = new named_pexpr_t;
 	FILE_NAME(tmp, @$);
 	tmp->name = lex_strings.make($2);
@@ -6190,7 +6443,7 @@ port_name
       { delete $1;
 	$$ = $2;
       }
-  | attribute_list_opt '.' IDENTIFIER '(' error ')'
+  | attribute_list_opt '.' identifier_name '(' error ')'
       { yyerror(@3, "error: Invalid port connection expression.");
 	named_pexpr_t*tmp = new named_pexpr_t;
 	FILE_NAME(tmp, @$);
@@ -6200,7 +6453,7 @@ port_name
 	delete $1;
 	$$ = tmp;
       }
-  | attribute_list_opt '.' IDENTIFIER
+  | attribute_list_opt '.' identifier_name
       { pform_requires_sv(@3, "Implicit named port connections");
 	named_pexpr_t*tmp = new named_pexpr_t;
 	FILE_NAME(tmp, @$);
@@ -7119,6 +7372,34 @@ subroutine_call
       }
   ;
 
+block_prefix_opt
+  : /* empty */
+      { $$.label = nullptr;
+	$$.attributes = nullptr;
+      }
+  | identifier_name ':' attribute_list_opt
+      { pform_requires_sv(@1, "Block prefix label");
+	$$.label = $1;
+	$$.attributes = $3;
+      }
+  ;
+
+sequential_block_start
+  : block_prefix_opt K_begin label_opt
+      { $$ = pform_start_block_with_labels(@2, @3, $1.label, $3,
+					   $1.attributes, PBlock::BL_SEQ);
+	@$ = @2;
+      }
+  ;
+
+parallel_block_start
+  : block_prefix_opt K_fork label_opt
+      { $$ = pform_start_block_with_labels(@2, @3, $1.label, $3,
+					   $1.attributes, PBlock::BL_PAR);
+	@$ = @2;
+      }
+  ;
+
 statement_item /* This is roughly statement_item in the LRM */
 
   /* assign and deassign statements are procedural code to do
@@ -7160,41 +7441,12 @@ statement_item /* This is roughly statement_item in the LRM */
      the declarations. The scope is popped at the end of the block. */
 
   /* In SystemVerilog an unnamed block can contain variable declarations. */
-  | K_begin label_opt
-      { PBlock*tmp = pform_push_block_scope(@1, $2, PBlock::BL_SEQ);
-	current_block_stack.push(tmp);
-      }
-    block_item_decls_opt
-      {
-        if (!$2) {
-	      if ($4) {
-		    pform_block_decls_requires_sv();
-	      } else {
-		    /* If there are no declarations in the scope then just delete it. */
-		    pform_pop_scope();
-		    assert(! current_block_stack.empty());
-		    PBlock*tmp = current_block_stack.top();
-		    current_block_stack.pop();
-		    delete tmp;
-	      }
+  | sequential_block_start block_item_or_statement_list_opt K_end label_opt
+      { if (!$1 && $2->has_decls) {
+	      pform_block_decls_requires_sv();
 	}
-      }
-    statement_or_null_list_opt K_end label_opt
-      { PBlock*tmp;
-	if ($2 || $4) {
-	      pform_pop_scope();
-	      assert(! current_block_stack.empty());
-	      tmp = current_block_stack.top();
-	      current_block_stack.pop();
-	} else {
-	      tmp = new PBlock(PBlock::BL_SEQ);
-	      FILE_NAME(tmp, @1);
-	}
-	if ($6) tmp->set_statement(*$6);
-	delete $6;
-	check_end_label(@8, "block", $2, $8);
-	delete[]$2;
-	$$ = tmp;
+	$$ = pform_finish_block(@1, @4, "block", $1, $4,
+				    PBlock::BL_SEQ, $2);
       }
 
   /* fork-join blocks are very similar to begin-end blocks. In fact,
@@ -7203,42 +7455,11 @@ statement_item /* This is roughly statement_item in the LRM */
      code generator can do the right thing. */
 
   /* In SystemVerilog an unnamed block can contain variable declarations. */
-  | K_fork label_opt
-      { PBlock*tmp = pform_push_block_scope(@1, $2, PBlock::BL_PAR);
-	current_block_stack.push(tmp);
-      }
-    block_item_decls_opt
-      {
-        if (!$2) {
-	      if ($4) {
-		    pform_requires_sv(@4, "Variable declaration in unnamed block");
-	      } else {
-		    /* If there are no declarations in the scope then just delete it. */
-		    pform_pop_scope();
-		    assert(! current_block_stack.empty());
-		    PBlock*tmp = current_block_stack.top();
-		    current_block_stack.pop();
-		    delete tmp;
-	      }
+  | parallel_block_start block_item_or_statement_list_opt join_keyword label_opt
+      { if (!$1 && $2->has_decls) {
+	      pform_requires_sv(@2, "Variable declaration in unnamed block");
 	}
-      }
-    statement_or_null_list_opt join_keyword label_opt
-      { PBlock*tmp;
-	if ($2 || $4) {
-	      pform_pop_scope();
-	      assert(! current_block_stack.empty());
-	      tmp = current_block_stack.top();
-	      current_block_stack.pop();
-	      tmp->set_join_type($7);
-	} else {
-	      tmp = new PBlock($7);
-	      FILE_NAME(tmp, @1);
-	}
-	if ($6) tmp->set_statement(*$6);
-	delete $6;
-	check_end_label(@8, "fork", $2, $8);
-	delete[]$2;
-	$$ = tmp;
+	$$ = pform_finish_block(@1, @4, "fork", $1, $4, $3, $2);
       }
 
   | K_disable hierarchy_identifier ';'
@@ -7254,35 +7475,35 @@ statement_item /* This is roughly statement_item in the LRM */
 	$$ = tmp;
       }
   | K_TRIGGER hierarchy_identifier ';'
-      { PTrigger*tmp = pform_new_trigger(@2, 0, *$2, @2.lexical_pos);
+      { PTrigger*tmp = pform_new_trigger(@2, nullptr, *$2);
 	delete $2;
 	$$ = tmp;
       }
   | K_TRIGGER package_scope hierarchy_identifier
       { lex_in_package_scope(0);
-	PTrigger*tmp = pform_new_trigger(@3, $2, *$3, @3.lexical_pos);
+	PTrigger*tmp = pform_new_trigger(@3, $2, *$3);
 	delete $3;
 	$$ = tmp;
       }
     /* FIXME: Does this need support for package resolution like above? */
   | K_NB_TRIGGER hierarchy_identifier ';'
-      { PNBTrigger*tmp = pform_new_nb_trigger(@2, 0, *$2, @2.lexical_pos);
+      { PNBTrigger*tmp = pform_new_nb_trigger(@2, nullptr, *$2);
 	delete $2;
 	$$ = tmp;
       }
   | K_NB_TRIGGER delay1 hierarchy_identifier ';'
-      { PNBTrigger*tmp = pform_new_nb_trigger(@3, $2, *$3, @3.lexical_pos);
+      { PNBTrigger*tmp = pform_new_nb_trigger(@3, $2, *$3);
 	delete $3;
 	$$ = tmp;
       }
   | K_NB_TRIGGER event_control hierarchy_identifier ';'
-      { PNBTrigger*tmp = pform_new_nb_trigger(@3, 0, *$3, @3.lexical_pos);
+      { PNBTrigger*tmp = pform_new_nb_trigger(@3, nullptr, *$3);
 	delete $3;
 	$$ = tmp;
         yywarn(@1, "sorry: ->> with event control is not currently supported.");
       }
   | K_NB_TRIGGER K_repeat '(' expression ')' event_control hierarchy_identifier ';'
-      { PNBTrigger*tmp = pform_new_nb_trigger(@7, 0, *$7, @7.lexical_pos);
+      { PNBTrigger*tmp = pform_new_nb_trigger(@7, nullptr, *$7);
 	delete $7;
 	$$ = tmp;
         yywarn(@1, "sorry: ->> with repeat event control is not currently supported.");
@@ -7543,24 +7764,56 @@ compressed_statement
       }
    ;
 
-statement_or_null_list_opt
-  : statement_or_null_list
-      { $$ = $1; }
-  |
-      { $$ = 0; }
-  ;
-
-statement_or_null_list
-  : statement_or_null_list statement_or_null
-      { std::vector<Statement*>*tmp = $1;
-	if ($2) tmp->push_back($2);
-	$$ = tmp;
+block_item_or_statement_list
+  : block_item_decl
+      { $$ = make_procedural_item_list();
+	procedural_item_list_add_declaration(@1, $$, nullptr);
       }
   | statement_or_null
-      { std::vector<Statement*>*tmp = new std::vector<Statement*>(0);
-	if ($1) tmp->push_back($1);
-	$$ = tmp;
+      { $$ = make_procedural_item_list();
+	procedural_item_list_add_statement(@1, $$, $1);
       }
+  | block_item_or_statement_list block_item_decl
+      { procedural_item_list_add_declaration(@2, $1, nullptr);
+	$$ = $1;
+      }
+  | block_item_or_statement_list statement_or_null
+      { procedural_item_list_add_statement(@2, $1, $2);
+	$$ = $1;
+      }
+  ;
+
+block_item_or_statement_list_opt
+  : block_item_or_statement_list
+      { $$ = $1; }
+  |
+      { $$ = make_procedural_item_list(); }
+  ;
+
+tf_item_or_statement_list
+  : tf_item_declaration
+      { $$ = make_procedural_item_list();
+	procedural_item_list_add_declaration(@1, $$, $1);
+      }
+  | statement_or_null
+      { $$ = make_procedural_item_list();
+	procedural_item_list_add_statement(@1, $$, $1);
+      }
+  | tf_item_or_statement_list tf_item_declaration
+      { procedural_item_list_add_declaration(@2, $1, $2);
+	$$ = $1;
+      }
+  | tf_item_or_statement_list statement_or_null
+      { procedural_item_list_add_statement(@2, $1, $2);
+	$$ = $1;
+      }
+  ;
+
+tf_item_or_statement_list_opt
+  : tf_item_or_statement_list
+      { $$ = $1; }
+  |
+      { $$ = make_procedural_item_list(); }
   ;
 
 analog_statement

@@ -404,11 +404,6 @@ void netclass_t::elaborate_sig(Design*des, PClass*pclass)
 		       << " type=" << *use_type << endl;
 	    }
 
-	    if (dynamic_cast<const netqueue_t *> (use_type)) {
-		  cerr << cur->second.get_fileline() << ": sorry: "
-		       << "Queues inside classes are not yet supported." << endl;
-		  des->errors++;
-	    }
 	    set_property(cur->first, cur->second.qual, use_type);
 
 	    if (! cur->second.qual.test_static())
@@ -421,8 +416,9 @@ void netclass_t::elaborate_sig(Design*des, PClass*pclass)
 		       << "." << endl;
 	    }
 
-	    /* NetNet*sig = */ new NetNet(class_scope_, cur->first, NetNet::REG,
-					  use_type);
+	    auto sig = new NetNet(class_scope_, cur->first, NetNet::REG,
+				  use_type);
+	    sig->set_line(cur->second);
       }
 
       for (map<perm_string,PFunction*>::iterator cur = pclass->funcs.begin()
@@ -523,7 +519,7 @@ bool PGenerate::elaborate_sig(Design*des,  NetScope*container) const
 	    typedef list<PGenerate*>::const_iterator generate_it_t;
 	    for (generate_it_t cur = generate_schemes.begin()
 		       ; cur != generate_schemes.end() ; ++ cur ) {
-		  PGenerate*item = *cur;
+		  const PGenerate*item = *cur;
 		  if (item->directly_nested || !item->scope_list_.empty()) {
 			flag &= item->elaborate_sig(des, container);
 		  }
@@ -571,7 +567,7 @@ bool PGenerate::elaborate_sig_direct_(Design*des, NetScope*container) const
 	    if (item->scheme_type == PGenerate::GS_CASE) {
 		  for (generate_it_t icur = item->generate_schemes.begin()
 			     ; icur != item->generate_schemes.end() ; ++ icur ) {
-			PGenerate*case_item = *icur;
+			const PGenerate*case_item = *icur;
 			if (case_item->directly_nested || !case_item->scope_list_.empty()) {
 			      flag &= case_item->elaborate_sig(des, container);
 			}
@@ -1232,7 +1228,6 @@ NetNet* PWire::elaborate_sig(Design*des, NetScope*scope)
       if (wtype == NetNet::WIRE) sig->devirtualize_pins();
       sig->set_line(*this);
       sig->port_type(port_type_);
-      sig->lexical_pos(lexical_pos_);
 
       if (ivl_discipline_t dis = get_discipline()) {
 	    sig->set_discipline(dis);
