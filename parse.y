@@ -6837,28 +6837,32 @@ specify_item
   | K_pulsestyle_onevent specify_path_identifiers ';'
       {
 	if (gn_specify_blocks_flag) {
-	      yywarn(@3, "warning: Timing checks are not supported.");
+	      yywarn(@3, "warning: pulsestyle_onevent is not supported and is being "
+	                 "ignored. Module path pulse control is NOT applied.");
 	}
 	delete $2; // specify_path_identifiers
       }
   | K_pulsestyle_ondetect specify_path_identifiers ';'
       {
 	if (gn_specify_blocks_flag) {
-	      yywarn(@3, "warning: Timing checks are not supported.");
+	      yywarn(@3, "warning: pulsestyle_ondetect is not supported and is being "
+	                 "ignored. Module path pulse control is NOT applied.");
 	}
 	delete $2; // specify_path_identifiers
       }
   | K_showcancelled specify_path_identifiers ';'
       {
 	if (gn_specify_blocks_flag) {
-	      yywarn(@3, "warning: Timing checks are not supported.");
+	      yywarn(@3, "warning: showcancelled is not supported and is being "
+	                 "ignored. Module path pulse control is NOT applied.");
 	}
 	delete $2; // specify_path_identifiers
       }
   | K_noshowcancelled specify_path_identifiers ';'
       {
 	if (gn_specify_blocks_flag) {
-	      yywarn(@3, "warning: Timing checks are not supported.");
+	      yywarn(@3, "warning: noshowcancelled is not supported and is being "
+	                 "ignored. Module path pulse control is NOT applied.");
 	}
 	delete $2; // specify_path_identifiers
       }
@@ -7010,11 +7014,23 @@ specparam
 	delete[]$1;
       }
   | PATHPULSE_IDENTIFIER '=' expression
-      { delete[]$1;
+      { if (gn_specify_blocks_flag) {
+	      yywarn(@1, "warning: PATHPULSE$ is not supported and is being "
+	                 "ignored. Module path pulse control is NOT applied: "
+	                 "pulses are filtered using the default limit, which "
+	                 "is the path delay.");
+	}
+	delete[]$1;
 	delete $3;
       }
   | PATHPULSE_IDENTIFIER '=' '(' expression ',' expression ')'
-      { delete[]$1;
+      { if (gn_specify_blocks_flag) {
+	      yywarn(@1, "warning: PATHPULSE$ is not supported and is being "
+	                 "ignored. Module path pulse control is NOT applied: "
+	                 "pulses are filtered using the default limit, which "
+	                 "is the path delay.");
+	}
+	delete[]$1;
 	delete $4;
 	delete $6;
       }

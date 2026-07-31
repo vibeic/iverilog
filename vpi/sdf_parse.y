@@ -306,8 +306,12 @@ deltype_list
 deltype
   : '(' K_PATHPULSE input_output_path_opt rvalue rvalue_opt ')'
   | '(' K_PATHPULSEPERCENT input_output_path_opt rvalue rvalue_opt ')'
-  | '(' K_ABSOLUTE del_def_list ')'
-  | '(' K_INCREMENT del_def_list ')'
+    /* The flag has to be set before the delay definitions are reduced,
+       since each one applies itself as it is parsed. */
+  | '(' K_ABSOLUTE { sdf_delay_increment = 0; } del_def_list ')'
+      { sdf_delay_increment = 0; }
+  | '(' K_INCREMENT { sdf_delay_increment = 1; } del_def_list ')'
+      { sdf_delay_increment = 0; }
   | '(' error ')'
     { vpi_printf("SDF ERROR: %s:%d: Invalid/malformed delay type\n",
 	         sdf_parse_path, @1.first_line); }
@@ -329,17 +333,15 @@ del_def
 	           sdf_parse_path, @2.first_line); }
   | '(' K_COND conditional_port_expr
     '(' K_IOPATH port_spec port_instance delval_list ')' ')'
-      { if (sdf_flag_warning) vpi_printf("SDF WARNING: %s:%d: "
-	                                 "COND not supported.\n",
-	                                 sdf_parse_path, @2.first_line);
+      { sdf_cond_iopath_delays($6.vpi_edge, $6.string_val, $7, &$8,
+                               @2.first_line, "COND");
 	free($6.string_val);
 	free($7);
       }
   | '(' K_COND QSTRING conditional_port_expr
     '(' K_IOPATH port_spec port_instance delval_list ')' ')'
-      { if (sdf_flag_warning) vpi_printf("SDF WARNING: %s:%d: "
-	                                 "COND not supported.\n",
-	                                 sdf_parse_path, @2.first_line);
+      { sdf_cond_iopath_delays($7.vpi_edge, $7.string_val, $8, &$9,
+                               @2.first_line, "COND");
 	free($3);
 	free($7.string_val);
 	free($8);
@@ -348,9 +350,8 @@ del_def
       { vpi_printf("SDF ERROR: %s:%d: Invalid/malformed COND\n",
 	           sdf_parse_path, @2.first_line); }
   | '(' K_CONDELSE '(' K_IOPATH port_spec port_instance delval_list ')' ')'
-      { if (sdf_flag_warning) vpi_printf("SDF WARNING: %s:%d: "
-	                                 "CONDELSE not supported.\n",
-	                                 sdf_parse_path, @2.first_line);
+      { sdf_cond_iopath_delays($5.vpi_edge, $5.string_val, $6, &$7,
+                               @2.first_line, "CONDELSE");
 	free($5.string_val);
 	free($6);
       }
@@ -577,17 +578,30 @@ hierarchical_identifier
 
 rtriple
   : signed_real_number_opt ':' signed_real_number_opt ':' signed_real_number_opt
-      { switch(sdf_min_typ_max) {
-	    case _vpiDelaySelMinimum:
-	       $$ = $1;
-	       break;
+      { struct sdf_delay_s sel;
+	int slot;
+	switch(sdf_min_typ_max) {
+	    case _vpiDelaySelMinimum: sel = $1; slot = 0; break;
+	    case _vpiDelaySelMaximum: sel = $5; slot = 2; break;
 	    case _vpiDelaySelTypical:
-	       $$ = $3;
-	       break;
-	    case _vpiDelaySelMaximum:
-	       $$ = $5;
-	       break;
+	    default:                  sel = $3; slot = 1; break;
 	}
+	  /* Apply $sdf_annotate delay scaling if requested. scale_type
+	   * selects the source corner; the per-corner multiplier for the
+	   * selected slot is then applied. */
+	if (sdf_scale_active) {
+	      struct sdf_delay_s base;
+	      switch(sdf_scale_type) {
+		  case SDF_SCALE_FROM_MINIMUM: base = $1; break;
+		  case SDF_SCALE_FROM_TYPICAL: base = $3; break;
+		  case SDF_SCALE_FROM_MAXIMUM: base = $5; break;
+		  case SDF_SCALE_FROM_MTM:
+		  default:                     base = sel; break;
+	      }
+	      sel.value   = base.value * sdf_scale_mult[slot];
+	      sel.defined = base.defined;
+	}
+	$$ = sel;
 	  /* At least one of the values must be defined. */
 	if (! ($1.defined || $3.defined || $5.defined)) {
 	      vpi_printf("SDF ERROR: %s:%d: rtriple must have at least one "

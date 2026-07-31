@@ -811,6 +811,17 @@ struct __vpiArray : public __vpiArrayBase, public __vpiHandle {
       void attach_word(unsigned addr, vpiHandle word);
       void word_change(unsigned long addr);
 
+	// Roadmap #48 (-t null <-> vvp codegen parity): procedural force of a
+	// single word of a *variable* array. A var array has no per-word
+	// functor (unlike a net array), so a force is tracked here: the forced
+	// value is stored into the word and the word then IGNORES subsequent
+	// normal writes until it is released -- faithful force semantics, no
+	// silently-wrong sim.
+      void force_word(unsigned addr, const vvp_vector4_t&val);
+      void release_word_force(unsigned addr);
+      inline bool word_is_forced(unsigned addr) const
+	    { return !forced_words_.empty() && forced_words_.count(addr) != 0; }
+
       const char*name; /* Permanently allocated string */
       __vpiDecConst first_addr;
       __vpiDecConst last_addr;
@@ -827,6 +838,9 @@ struct __vpiArray : public __vpiArrayBase, public __vpiHandle {
       struct __vpiCallback *vpi_callbacks;
       bool signed_flag;
       bool swap_addr;
+	// Words of a variable array currently held by a procedural `force`
+	// (roadmap #48). Empty for the overwhelming common case (fast path).
+      std::set<unsigned> forced_words_;
 
 private:
       unsigned array_count;

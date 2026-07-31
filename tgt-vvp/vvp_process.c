@@ -920,6 +920,25 @@ static void force_vector_to_lval(ivl_statement_t net)
 		    /* We do not currently support using a word from a variable
 		       array as the L-value (SystemVerilog / Icarus extension). */
 		  if (ivl_signal_type(lsig) == IVL_SIT_REG) {
+			  /* A word of a VARIABLE array has no per-word functor,
+			     so it cannot be forced the way a scalar/net word is.
+			     For a plain `force arr[k] = <value>` (whole word,
+			     single l-value) emit the array-indexed %force/vec4/a,
+			     which stores + LOCKS the word in the runtime, so a
+			     construct that elaborates also code-generates and
+			     simulates (roadmap #48 -t null<->vvp parity). cassign
+			     and bit/part-selects of an array word stay sorry. */
+			if (ivl_statement_type(net) == IVL_ST_FORCE
+			    && ivl_stmt_lvals(net) == 1
+			    && part_off_ex == 0) {
+			      int adr = allocate_word();
+			      fprintf(vvp_out, "    %%ix/load %d, %lu, 0; force array word\n",
+				      adr, use_word);
+			      fprintf(vvp_out, "    %%force/vec4/a v%p, %d;\n",
+				      lsig, adr);
+			      clr_word(adr);
+			      continue;
+			}
 			fprintf(stderr, "%s:%u: vvp.tgt sorry: cannot %s to the "
 				"word of a variable array (%s[%ld]).\n",
 				ivl_stmt_file(net), ivl_stmt_lineno(net),
@@ -1534,6 +1553,19 @@ static int show_stmt_release(ivl_statement_t net)
 		  if (number_is_unknown(word_idx))
 			return 0;
 		  use_word = get_number_immediate(word_idx);
+
+		    /* A word of a variable array is released via the
+		       array-indexed %release/vec4/a (roadmap #48); it has no
+		       v<sig>_<word> functor label to release directly. Mirrors
+		       the %force/vec4/a emitted by force_vector_to_lval(). */
+		  if (ivl_signal_type(lsig) == IVL_SIT_REG && part_off_ex == 0) {
+			int adr = allocate_word();
+			fprintf(vvp_out, "    %%ix/load %d, %lu, 0; release array word\n",
+				adr, use_word);
+			fprintf(vvp_out, "    %%release/vec4/a v%p, %d;\n", lsig, adr);
+			clr_word(adr);
+			continue;
+		  }
 	    }
 
 	      /* Generate the appropriate release statement for this

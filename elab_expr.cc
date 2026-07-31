@@ -5449,7 +5449,19 @@ NetExpr* PEIdent::elaborate_expr_(Design*des, NetScope*scope,
 	// a net called "b" in the scope "main.a" and with a member
 	// named "c". symbol_search() handles this for us.
       symbol_search_results sr;
-      symbol_search(this, des, scope, path_, lexical_pos(), &sr);
+	// A system-task argument (e.g. $dumpvars/$dump*, $display, $monitor)
+	// may name a module-scope net/variable that is declared textually
+	// LATER in the module. Classic Verilog and stock iverilog 11 bind
+	// such forward references; the default-on strict declaration-before-
+	// use rule (gn_strict_net_var_declaration) must not reject them for
+	// these observe-only arguments. Defer to the fully-built module scope
+	// symbol table by disabling the lexical-position (decl-after-use)
+	// restriction when this identifier is a system-task argument -- the
+	// same UINT_MAX position other whole-scope searches already use. A
+	// genuinely undeclared name still falls through to the bind error.
+      unsigned search_lexical_pos =
+	    (SYS_TASK_ARG & flags) ? UINT_MAX : lexical_pos();
+      symbol_search(this, des, scope, path_, search_lexical_pos, &sr);
 
 	// If the identifier name is a parameter name, then return
 	// the parameter value.

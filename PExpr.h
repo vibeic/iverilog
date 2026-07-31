@@ -394,6 +394,14 @@ class PEIdent : public PExpr {
 
       const pform_scoped_name_t& path() const { return path_; }
 
+	// The lexical position of this identifier, and the setter used to
+	// reset it, are now inherited from LineInfo (upstream moved the
+	// field there). The setter is what lets a context bind against the
+	// completed scope, e.g. arguments of the dump tasks
+	// ($dumpvars/$dumpports), which may legally name objects declared
+	// textually after the task call: passing UINT_MAX disables the
+	// lexical declaration-order restriction in symbol_search().
+
     private:
       pform_scoped_name_t path_;
       bool no_implicit_sig_;

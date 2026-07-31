@@ -34,6 +34,26 @@ extern int sdf_flag_inform;
 
 extern int sdf_min_typ_max;
 
+/* SDF delay scaling requested via the $sdf_annotate scale_factors and
+ * scale_type arguments. sdf_scale_active is 0 when no scaling was asked
+ * for. sdf_scale_mult holds the [min, typ, max] multipliers and
+ * sdf_scale_type selects which SDF corner the multipliers are applied to. */
+enum sdf_scale_from {
+      SDF_SCALE_FROM_MTM     = 0,
+      SDF_SCALE_FROM_MINIMUM = 1,
+      SDF_SCALE_FROM_TYPICAL = 2,
+      SDF_SCALE_FROM_MAXIMUM = 3
+};
+
+extern int    sdf_scale_active;
+extern double sdf_scale_mult[3];
+extern int    sdf_scale_type;
+
+/* Set while a (INCREMENT ...) delay definition is being processed, clear
+ * for (ABSOLUTE ...). An absolute delay replaces the delay already on the
+ * path; an increment adds to it. */
+extern int sdf_delay_increment;
+
 /* ****
  * These functions are called by the parser to process the SDF file as
  * it is parsed.
@@ -66,6 +86,21 @@ extern void sdf_select_instance(const char*celltype, const char*inst,
 extern void sdf_iopath_delays(int vpi_edge, const char*src, const char*dst,
                               const struct sdf_delval_list_s*delval,
                               const int sdf_lineno);
+
+/* Conditional IOPATH: (COND <expr> (IOPATH ...)) and (CONDELSE (IOPATH ...)).
+ * The SDF condition selects a state-dependent (conditional) module path.
+ * iverilog's VPI layer does not expose the modpath condition, so the SDF
+ * condition expression cannot in general be matched to a specific
+ * conditional modpath. This annotates the UNAMBIGUOUS case exactly: when
+ * the src/dst/edge selects a single modpath, that modpath (its own runtime
+ * condition already gates when the delay applies) is annotated. When more
+ * than one modpath matches, the correct one cannot be picked without
+ * condition matching, so it is skipped with a warning rather than
+ * annotating the wrong path(s). cond_kind is "COND" or "CONDELSE" for
+ * diagnostics. */
+extern void sdf_cond_iopath_delays(int vpi_edge, const char*src, const char*dst,
+                                   const struct sdf_delval_list_s*delval,
+                                   const int sdf_lineno, const char*cond_kind);
 
 extern void sdf_interconnect_delays(struct interconnect_port_s port1,
                                     struct interconnect_port_s port2,

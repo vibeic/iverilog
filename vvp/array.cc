@@ -580,6 +580,12 @@ void __vpiArray::set_word(unsigned address, unsigned part_off, const vvp_vector4
       if (address >= get_size())
 	    return;
 
+	// Roadmap #48: a word held by a procedural `force` ignores normal
+	// (procedural / continuous) writes until released. force_word() itself
+	// releases the lock around its own store, so it is not blocked here.
+      if (word_is_forced(address))
+	    return;
+
       if (vals4) {
 	    assert(nets == 0);
 	    if (part_off != 0 || val.size() != vals_width) {
@@ -630,6 +636,29 @@ void __vpiArray::set_word(unsigned address, unsigned part_off, const vvp_vector4
 
       vsig->node->send_vec4_pv(val, part_off, vpip_size(vsig), 0);
       word_change(address);
+}
+
+/*
+ * Roadmap #48 (-t null <-> vvp codegen parity): procedural `force arr[k] = v`
+ * on a *variable* array word. The word has no per-word functor to hang a force
+ * filter on (that only exists for NET arrays), so instead we store the forced
+ * value and lock the word: word_is_forced() then makes set_word() ignore every
+ * subsequent normal write until release_word_force(). We drop the lock across
+ * our own store so the forced value actually lands.
+ */
+void __vpiArray::force_word(unsigned address, const vvp_vector4_t&val)
+{
+      if (address >= get_size())
+	    return;
+
+      forced_words_.erase(address);   // let our store through
+      set_word(address, 0, val);
+      forced_words_.insert(address);  // then lock the word
+}
+
+void __vpiArray::release_word_force(unsigned address)
+{
+      forced_words_.erase(address);
 }
 
 void __vpiArray::set_word(unsigned address, double val)

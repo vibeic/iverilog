@@ -28,6 +28,8 @@
 # include  "vvp_cleanup.h"
 #endif
 # include  <vector>
+# include  <map>
+# include  <utility>
 # include  <cstdio>
 # include  <cstdarg>
 # include  <cstring>
@@ -1653,6 +1655,12 @@ tuple<bool, vvp_net_ptr_t, bool> check_connected_to_concat8(vvp_net_ptr_t cur, v
       return {false, vvp_net_ptr_t(nullptr, 0), false};
 }
 
+// The intermodpaths already inserted, keyed by the port pair they join,
+// so that a repeated request returns the existing path rather than
+// failing to insert a second one.
+static std::map<std::pair<vpiPortInfo*,vpiPortInfo*>, __vpiInterModPath*>
+      intermodpath_cache;
+
 // Used to get intermodpath for two ports
 vpiHandle vpi_handle_multi(PLI_INT32 type,
                            vpiHandle ref1,
@@ -1714,6 +1722,17 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 	// Get the names of both ports
       std::string port1_name(vpi_get_str(vpiName, ref1));
       std::string port2_name(vpi_get_str(vpiName, ref2));
+
+	// An intermodpath is inserted into the net list between the two
+	// ports, which changes the shape the search below looks for, so a
+	// second request for the same pair could never find its place and
+	// would fail. Hand back the one already inserted instead: a repeat
+	// annotation of the same interconnect has to land on the same path.
+      std::pair<vpiPortInfo*,vpiPortInfo*> port_pair(port1, port2);
+      std::map<std::pair<vpiPortInfo*,vpiPortInfo*>, __vpiInterModPath*>::iterator
+	    known = intermodpath_cache.find(port_pair);
+      if (known != intermodpath_cache.end())
+	    return known->second;
 
 	// If both ports are vpiOutput, we have to reassign the __vpiSignal from port1
 	// to port2 because otherwise the non-delayed version of the signal is dumped
@@ -1853,6 +1872,9 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 		    // Create the VPI intermodpath object
 		  __vpiInterModPath* intermodpath = vpip_make_intermodpath(new_net, port1, port2);
 		  intermodpath->intermodpath = obj;
+
+		    // Remember it so a repeat request for this pair finds it.
+		  intermodpath_cache[port_pair] = intermodpath;
 
 		    // Finally done, return the intermodpath object
 		  return intermodpath;
