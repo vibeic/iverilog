@@ -254,6 +254,7 @@ clkgen_bit		normal,-g2009		ivltests
 clkgen_logic		normal,-g2009		ivltests
 clkgen_net		normal,-g2009		ivltests
 clkgen_reg		normal,-g2009		ivltests
+concat_to_unpacked_array	normal,-g2005-sv	ivltests
 disable_fork_cmd	normal,-g2009		ivltests
 display_bug		normal,-g2009		ivltests gold=display_bug.gold
 edge			normal,-g2009		ivltests

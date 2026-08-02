@@ -4495,6 +4495,86 @@ static int concat_depth = 0;
 NetExpr* PEConcat::elaborate_expr(Design*des, NetScope*scope,
 				  ivl_type_t ntype, unsigned flags) const
 {
+	// A brace CONCATENATION used where an UNPACKED ARRAY aggregate is
+	// required:
+	//
+	//    reg [7:0] a[0:2];
+	//    initial a = {8'd1, 8'd2, 8'd3};
+	//
+	// Strict IEEE 1800 wants the assignment-pattern form ('{...}) here,
+	// which PEAssignPattern already handles. The major commercial
+	// simulators additionally accept the concat form, mapping each brace
+	// element onto one array element, so testbenches in the wild use it.
+	// PEConcat only implemented the WIDTH-directed elaborate_expr(), so
+	// this TYPE-directed context fell through to the default case below
+	// and aborted the whole elaboration with an "internal error". Map the
+	// brace elements onto the target's element type, matching the element
+	// ordering PEAssignPattern::elaborate_expr_uarray_ uses.
+      if (const netuarray_t*uarray_type = dynamic_cast<const netuarray_t*>(ntype)) {
+	    const netranges_t&dims = uarray_type->static_dimensions();
+
+	      // Only a single unpacked dimension is handled. A multi-dimensional
+	      // target needs the nested per-dimension walk that the generic
+	      // elaborate_expr() API cannot carry; report it rather than
+	      // guessing an element mapping.
+	    if (dims.size() != 1) {
+		  cerr << get_fileline() << ": sorry: Concatenation as an "
+		       << "unpacked array value is only supported for a "
+		       << "single unpacked dimension." << endl;
+		  cerr << get_fileline() << ":      : Expression is: " << *this
+		       << endl;
+		  des->errors += 1;
+		  return 0;
+	    }
+
+	      // `{N{...}}` replication in this context would need the repeat
+	      // count folded into the element list. Report it as unsupported
+	      // instead of aborting.
+	    if (repeat_) {
+		  cerr << get_fileline() << ": sorry: A replicated "
+		       << "concatenation is not supported as an unpacked "
+		       << "array value." << endl;
+		  cerr << get_fileline() << ":      : Expression is: " << *this
+		       << endl;
+		  des->errors += 1;
+		  return 0;
+	    }
+
+	    if (dims[0].width() != parms_.size()) {
+		  cerr << get_fileline() << ": error: Unpacked array "
+		       << "concatenation expects " << dims[0].width()
+		       << " element(s) in this context.\n"
+		       << get_fileline() << ":      : Found "
+		       << parms_.size() << " element(s)." << endl;
+		  des->errors += 1;
+		  return 0;
+	    }
+
+	      // An ascending declared range ([0:2]) takes the leftmost brace
+	      // element as element 0; a descending range ([2:0]) takes it as
+	      // the highest index, so the leftmost element stays the most
+	      // significant one. Same rule as the assignment-pattern path.
+	    bool up = dims[0].get_msb() < dims[0].get_lsb();
+	    bool need_const = NEED_CONST & flags;
+	    ivl_type_t elem_type = uarray_type->element_type();
+	    vector<NetExpr*> elem_exprs (parms_.size());
+	    size_t elem_idx = up ? 0 : parms_.size() - 1;
+	    for (size_t idx = 0 ; idx < parms_.size() ; idx += 1) {
+		  elem_exprs[elem_idx] = elaborate_rval_expr(des, scope,
+							     elem_type,
+							     parms_[idx],
+							     need_const);
+		  if (up)
+			elem_idx += 1;
+		  else
+			elem_idx -= 1;
+	    }
+
+	    NetEArrayPattern*res = new NetEArrayPattern(uarray_type, elem_exprs);
+	    res->set_line(*this);
+	    return res;
+      }
+
       switch (ntype->base_type()) {
 	  case IVL_VT_QUEUE:
 // FIXME: Does a DARRAY support a zero size?
