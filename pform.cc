@@ -737,12 +737,13 @@ PBlock* pform_push_block_scope(const struct vlltype&loc, const char*name,
 /*
  * Create a new identifier.
  */
-PEIdent* pform_new_ident(const struct vlltype&loc, const pform_name_t&name)
+PEIdent *pform_new_ident(const struct vlltype&loc, const pform_name_t&name,
+			 bool no_implicit_sig)
 {
       if (gn_system_verilog())
 	    check_potential_imports(loc, name.front().name, false);
 
-      auto tmp = new PEIdent(name, loc.lexical_pos);
+      auto tmp = new PEIdent(name, loc.lexical_pos, no_implicit_sig);
       FILE_NAME(tmp, loc);
       return tmp;
 }
@@ -3167,7 +3168,8 @@ void pform_set_parameter(const struct vlltype&loc,
 }
 
 void pform_set_specparam(const struct vlltype&loc, perm_string name,
-			 list<pform_range_t>*range, PExpr*expr)
+			 list<pform_range_t> *range, PExpr *expr,
+			 bool check_decl_order)
 {
       ivl_assert(loc, !pform_cur_module.empty());
       Module*scope = pform_cur_module.front();
@@ -3186,6 +3188,10 @@ void pform_set_specparam(const struct vlltype&loc, perm_string name,
 
       parm->expr = expr;
       parm->range = 0;
+
+      // Only module-body specparams follow lexical order.
+      if (check_decl_order)
+	    parm->lexical_pos = loc.lexical_pos;
 
       if (range) {
 	    ivl_assert(loc, range->size() == 1);
