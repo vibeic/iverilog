@@ -1039,12 +1039,27 @@ NetExpr* elab_sys_task_arg(Design*des, NetScope*scope, perm_string name,
       if (!pe)
 	    return nullptr;
 
-	// The arguments of the dump tasks ($dumpvars/$dumpports) name
-	// signals or scopes anywhere in the design, including objects that
-	// are declared textually after the task call. Bind such identifier
-	// arguments against the completed scope (v11 semantics) by lifting
-	// the lexical declaration-order restriction that symbol_search()
-	// would otherwise apply. See vibeic/vibe-ic#125.
+	// vibeic fork: a DELIBERATE, DELIBERATELY NARROW divergence from the
+	// standard. IEEE 1800 requires "data to be declared before it is
+	// used, apart from implicit nets" -- system-task arguments get NO
+	// exemption, which is why gn_strict_net_var_declaration defaults on
+	// and why ivtest/decl_before_use{1,2,5} assert that a forward
+	// reference from $display is an error. Those tests are RIGHT and
+	// must keep passing.
+	//
+	// The dump tasks are the one case we relax. Their arguments name
+	// signals or scopes to OBSERVE, anywhere in the design, including
+	// objects declared textually after the task call; the reference is
+	// not part of the design's semantics. Stock iverilog 11 and the
+	// commercial simulators bind these, and real testbenches rely on it.
+	// So lift the lexical declaration-order restriction HERE -- keyed on
+	// the task name, at the one call site that knows it -- and nowhere
+	// else. See vibeic/vibe-ic#125.
+	//
+	// Do NOT generalise this to the SYS_TASK_ARG flag in
+	// PEIdent::elaborate_expr_(): that reaches every system task,
+	// silently relaxes conformance for $display/$monitor, and turns
+	// decl_before_use{1,2,5} red. It was tried (bedf375e9) and reverted.
       if (name == "$dumpvars" || name == "$dumpports") {
 	    if (PEIdent*id = dynamic_cast<PEIdent*>(pe))
 		  id->lexical_pos(UINT_MAX);
