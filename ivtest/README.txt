@@ -102,6 +102,38 @@ regressions simply run with and without your patches.
 
 ####################
 #
+# vlog95 test script
+#
+####################
+
+This test script runs the tests through the vlog95 target,
+which translates each design to Verilog-1995 and then compiles
+and runs the translated source.
+
+perl vlog95_reg.pl
+
+or if perl is located in /usr/bin
+
+./vlog95_reg.pl
+
+The tests come from the same lists the main script uses, with
+regress-vlog95.list applied on top. Most of its entries
+override an entry in one of the other lists, giving the test
+the options or the gold file that the translated source needs;
+a few add a test that only runs here. So when you change a
+gold file, check whether that test also has an entry in
+regress-vlog95.list -- if it does, the gold file it names
+usually needs the same change.
+
+This script is not run by "make check" or by
+"make check-installed"; invoke it directly.
+
+This script also takes the --suffix=<suffix> and the
+--with-valgrind flags described above.
+
+
+####################
+#
 # Windows (MinGW) test issues
 #
 ####################
