@@ -37,7 +37,24 @@ extern int sdf_min_typ_max;
 /* SDF delay scaling requested via the $sdf_annotate scale_factors and
  * scale_type arguments. sdf_scale_active is 0 when no scaling was asked
  * for. sdf_scale_mult holds the [min, typ, max] multipliers and
- * sdf_scale_type selects which SDF corner the multipliers are applied to. */
+ * sdf_scale_type selects which SDF corner the multipliers are applied to.
+ *
+ * vibeic fork -- MAINTENANCE NOTE, read before "reverting" either feature.
+ * SDF_SCALE_FROM_MTM is the default, and it means "scale whichever corner
+ * the mtm_spec selection already chose". That makes the scale_factors /
+ * scale_type support (f5171392a) and the mtm_spec support (dd8db6769)
+ * COUPLED through this one value: disabling the mtm_spec recogniser turns
+ * BOTH ivtest sdf_mtm and ivtest sdf_scale red, because the scale path
+ * falls through to a selection that no longer happens.
+ *
+ * Consequence for anyone auditing these patches: "revert commit X alone" is
+ * NOT well defined here. Five fork commits rewrote vpi/sys_sdf.c within a
+ * few hours (dd8db6769, f5171392a, f36276fd4, f3125b159, 06b964c67) and the
+ * earlier three no longer reverse-apply against the current file. To test
+ * whether one of them is still load-bearing, disable its MECHANISM -- make
+ * its recogniser return -1, or take its branch out with if (0) -- and run
+ * the suite. Do not try to un-apply the commit; you will get a half-reverted
+ * file and a .rej, and every result after that is meaningless. */
 enum sdf_scale_from {
       SDF_SCALE_FROM_MTM     = 0,
       SDF_SCALE_FROM_MINIMUM = 1,
