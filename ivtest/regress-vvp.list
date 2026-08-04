@@ -177,6 +177,7 @@ module_port_array_fail1		vvp_tests/module_port_array_fail1.json
 module_port_array_init1		vvp_tests/module_port_array_init1.json
 monitor4			vvp_tests/monitor4.json
 nb_ec_repeat_auto		vvp_tests/nb_ec_repeat_auto.json
+nb_event_trigger		vvp_tests/nb_event_trigger.json
 named_event_edge_fail		vvp_tests/named_event_edge_fail.json
 named_event_negedge_fail	vvp_tests/named_event_negedge_fail.json
 named_event_posedge_fail	vvp_tests/named_event_posedge_fail.json
@@ -403,6 +404,7 @@ sv_net_array_decl_assign	vvp_tests/sv_net_array_decl_assign.json
 sv_net_decl_assign		vvp_tests/sv_net_decl_assign.json
 sv_package_import_copy_new	vvp_tests/sv_package_import_copy_new.json
 sv_package_import_cross_unit	vvp_tests/sv_package_import_cross_unit.json
+sv_package_import_file_order	vvp_tests/sv_package_import_file_order.json
 sv_package_import_order_delay	vvp_tests/sv_package_import_order_delay.json
 sv_package_import_order_dotstar	vvp_tests/sv_package_import_order_dotstar.json
 sv_package_import_order_explicit	vvp_tests/sv_package_import_order_explicit.json

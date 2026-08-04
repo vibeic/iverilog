@@ -1,0 +1,6 @@
+{
+    "type"          : "normal",
+    "source"        : "sv_package_import_file_order_pkg.v",
+    "iverilog-args" : [ "-g2005-sv",
+                         "ivltests/sv_package_import_file_order.v" ]
+}
