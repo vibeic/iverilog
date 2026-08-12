@@ -1,0 +1,3 @@
+# Macro definitions first, package second -- must NOT be reordered.
+ivltests/sv_package_import_cmdfile_macro_order_defs.v
+ivltests/sv_package_import_cmdfile_macro_order_pkg.v

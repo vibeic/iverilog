@@ -717,21 +717,35 @@ void process_timescale(const char*ts_string)
  * plugin's fragile filename-based "*pkg*.sv hoist" workaround -- by ordering
  * package-declaring source files ahead of the files that only import them.
  *
- * source_file_declares_package() is a minimal SystemVerilog-aware lexical scan
- * that skips // and block comments, "..." string literals and \escaped-idents,
- * then matches the whole-word keyword `package` (which in legal SV only ever
- * introduces a package declaration; `endpackage` is a distinct token and never
- * matches). Design-AGNOSTIC: no chip/vendor/SKU literal, pure structural scan.
+ * scan_source_file() is a minimal SystemVerilog-aware lexical scan that skips
+ * // and block comments, "..." string literals and \escaped-idents, then
+ * reports two independent facts about the file:
+ *
+ *   SRC_DECLARES_PACKAGE - the whole-word keyword `package` appears (which in
+ *      legal SV only ever introduces a package declaration; `endpackage` is a
+ *      distinct token and never matches).
+ *
+ *   SRC_HAS_MACRO_DIRECTIVE - a macro-STATE-changing compiler directive
+ *      appears: `define, `undef, `undefineall or `include (an included file
+ *      may itself carry any of the first three). ivlpp preprocesses the whole
+ *      source list as ONE stream, so the position of these directives relative
+ *      to the other files decides which macros are in scope where.
+ *
+ * Design-AGNOSTIC: no chip/vendor/SKU literal, pure structural scan.
  * Conservative: on any read error it returns 0 (leaves ordering unchanged).
  */
-static int source_file_declares_package(const char*name)
+#define SRC_DECLARES_PACKAGE    0x1
+#define SRC_HAS_MACRO_DIRECTIVE 0x2
+
+static unsigned scan_source_file(const char*name)
 {
       FILE*fd = fopen(name, "r");
       if (fd == 0) return 0;
 
-      int found = 0;
+      const unsigned all = SRC_DECLARES_PACKAGE | SRC_HAS_MACRO_DIRECTIVE;
+      unsigned found = 0;
       int c = fgetc(fd);
-      while (c != EOF && !found) {
+      while (c != EOF && found != all) {
 	    if (c == '/') {                        /* possible comment */
 		  int n = fgetc(fd);
 		  if (n == '/') {                  /* // line comment */
@@ -766,6 +780,23 @@ static int source_file_declares_package(const char*name)
 			 c != '\r' && c != '\f') { }
 		  continue;
 	    }
+	    if (c == '`') {                        /* `compiler_directive */
+		  char id[16];
+		  int len = 0;
+		  c = fgetc(fd);
+		  while (c != EOF &&
+			 (c == '_' || c == '$' || isalnum((unsigned char)c))) {
+			if (len < (int)sizeof(id)-1) id[len++] = (char)c;
+			c = fgetc(fd);
+		  }
+		  id[len] = 0;
+		  if (strcmp(id, "define") == 0 ||
+		      strcmp(id, "undef") == 0 ||
+		      strcmp(id, "undefineall") == 0 ||
+		      strcmp(id, "include") == 0)
+			found |= SRC_HAS_MACRO_DIRECTIVE;
+		  continue;                        /* c already holds next char */
+	    }
 	    if (c == '_' || isalpha((unsigned char)c)) {   /* identifier/keyword */
 		  char id[16];
 		  int len = 0;
@@ -775,13 +806,122 @@ static int source_file_declares_package(const char*name)
 			c = fgetc(fd);
 		  }
 		  id[len] = 0;
-		  if (strcmp(id, "package") == 0) found = 1;
+		  if (strcmp(id, "package") == 0) found |= SRC_DECLARES_PACKAGE;
 		  continue;                        /* c already holds next char */
 	    }
 	    c = fgetc(fd);
       }
       fclose(fd);
       return found;
+}
+
+/*
+ * vibeic fork: the source-name list is BUFFERED here instead of being written
+ * straight to the ivlpp file list.
+ *
+ * process_file_name() is the ONE funnel every source name passes through --
+ * plain command-line arguments, `-l <file>`, and every name found inside a
+ * `-c`/`-f` command file (driver/cfparse.y calls it one file at a time). The
+ * ordering pass therefore has to run HERE, once, over the complete list:
+ *
+ *   - reordering raw argv (what this fork used to do) could not see the files
+ *     a command file contributes, so `-f` bypassed the ordering entirely; and
+ *   - it could not see whether an EARLIER file defines a macro that a hoisted
+ *     file uses, so it happily moved a package file ahead of the `define it
+ *     depends on and rejected designs that stock iverilog compiles.
+ *
+ * Buffering costs one strdup per source file and is flushed by
+ * flush_source_file_list() just before the list file is closed.
+ */
+static const char**pending_source = 0;
+static unsigned pending_source_cnt = 0;
+static unsigned pending_source_max = 0;
+
+static void pending_source_add(const char*name)
+{
+      if (pending_source_cnt == pending_source_max) {
+	    pending_source_max = pending_source_max ? 2*pending_source_max : 16;
+	    pending_source = (const char**)
+		  realloc(pending_source, pending_source_max*sizeof(const char*));
+	    if (pending_source == 0) {
+		  fprintf(stderr, "iverilog: out of memory building source list.\n");
+		  exit(1);
+	    }
+      }
+      pending_source[pending_source_cnt++] = strdup(name);
+}
+
+/*
+ * vibeic fork: write the buffered source names into the ivlpp file list,
+ * package-declaring files first, but ONLY when that reordering cannot change
+ * which macros are in scope for any file it moves.
+ *
+ * The hoist only ever moves a package-declaring file EARLIER, past the source
+ * files that precede it; the relative order within each group is preserved.
+ * That is unsafe when either
+ *
+ *   (a) a file it moves past changes macro state (`define/`undef/`include) --
+ *       the moved file is then preprocessed BEFORE the macros it may use are
+ *       defined; this is the bug: stock iverilog compiles such a design and
+ *       this fork rejected it; or
+ *   (b) the moved file itself changes macro state -- its `define would then
+ *       apply to files it used to follow, silently changing their expansion.
+ *
+ * In either case we emit the list in exactly the order the user gave it, i.e.
+ * we fall back to stock iverilog behaviour. A tool we ship must never reject
+ * (or silently re-interpret) a design the stock tool accepts.
+ */
+static void flush_source_file_list(void)
+{
+      unsigned idx;
+      unsigned*flags;
+      int hoist_ok = 1;
+      int seen_plain = 0;         /* a non-package source has been seen */
+      int seen_plain_macro = 0;   /* ...and one of them touches macro state */
+
+      if (pending_source_cnt == 0) return;
+
+      flags = (unsigned*) calloc(pending_source_cnt, sizeof(unsigned));
+      if (flags == 0) {
+	    fprintf(stderr, "iverilog: out of memory building source list.\n");
+	    exit(1);
+      }
+
+      for (idx = 0 ; idx < pending_source_cnt ; idx += 1)
+	    flags[idx] = scan_source_file(pending_source[idx]);
+
+      for (idx = 0 ; idx < pending_source_cnt ; idx += 1) {
+	    if (flags[idx] & SRC_DECLARES_PACKAGE) {
+		  if (seen_plain_macro) { hoist_ok = 0; break; }
+		  if (seen_plain && (flags[idx] & SRC_HAS_MACRO_DIRECTIVE)) {
+			hoist_ok = 0;
+			break;
+		  }
+	    } else {
+		  seen_plain = 1;
+		  if (flags[idx] & SRC_HAS_MACRO_DIRECTIVE) seen_plain_macro = 1;
+	    }
+      }
+
+      if (hoist_ok) {
+	    for (idx = 0 ; idx < pending_source_cnt ; idx += 1)
+		  if (flags[idx] & SRC_DECLARES_PACKAGE)
+			fprintf(source_file, "%s\n", pending_source[idx]);
+	    for (idx = 0 ; idx < pending_source_cnt ; idx += 1)
+		  if (!(flags[idx] & SRC_DECLARES_PACKAGE))
+			fprintf(source_file, "%s\n", pending_source[idx]);
+      } else {
+	    for (idx = 0 ; idx < pending_source_cnt ; idx += 1)
+		  fprintf(source_file, "%s\n", pending_source[idx]);
+      }
+
+      for (idx = 0 ; idx < pending_source_cnt ; idx += 1)
+	    free((void*)pending_source[idx]);
+      free(pending_source);
+      pending_source = 0;
+      pending_source_cnt = 0;
+      pending_source_max = 0;
+      free(flags);
 }
 
 void process_file_name(const char*name, int lib_flag)
@@ -794,7 +934,7 @@ void process_file_name(const char*name, int lib_flag)
 	    fprintf(iconfig_file,"module:%s\n", name);
 
       } else {
-	    fprintf(source_file, "%s\n", name);
+	    pending_source_add(name);
 	    source_count += 1;
 	    if (lib_flag)
 		  fprintf(iconfig_file,"library_file:%s\n", name);
@@ -1583,31 +1723,13 @@ int main(int argc, char **argv)
 	/* Finally, process all the remaining words on the command
 	   line as file names.
 
-	   vibeic fork: process source files that DECLARE a package FIRST, then
-	   the rest, each group keeping its original command-line order, so that
-	   `import pkg::*` resolves regardless of the order the files were named
-	   (comp-unit package-before-use). Non-source args (.vpi/.sft) are only
-	   emitted in the second pass so their relative order is preserved. */
-      {
-	    int nfiles = argc - optind;
-	    if (nfiles > 0) {
-		  char*is_pkg = (char*) calloc(nfiles, 1);
-		  int idx;
-		  for (idx = 0 ; idx < nfiles ; idx += 1) {
-			const char*nm = argv[optind+idx];
-			size_t ln = strlen(nm);
-			int is_vpi = (ln > 4 && strcasecmp(".vpi", nm+ln-4) == 0);
-			int is_sft = (ln > 4 && strcasecmp(".sft", nm+ln-4) == 0);
-			is_pkg[idx] = (!is_vpi && !is_sft &&
-				       source_file_declares_package(nm)) ? 1 : 0;
-		  }
-		  for (idx = 0 ; idx < nfiles ; idx += 1)   /* pass 1: pkg sources */
-			if (is_pkg[idx]) process_file_name(argv[optind+idx], 0);
-		  for (idx = 0 ; idx < nfiles ; idx += 1)   /* pass 2: everything else */
-			if (!is_pkg[idx]) process_file_name(argv[optind+idx], 0);
-		  free(is_pkg);
-	    }
-      }
+	   vibeic fork: raw argv is NOT reordered here. Every source name --
+	   from argv, from -l, and from a -c/-f command file -- is buffered by
+	   process_file_name(), and the package-before-import ordering is
+	   applied ONCE, over the complete list, by flush_source_file_list()
+	   below. */
+      for (int idx = optind ; idx < argc ; idx += 1)
+	    process_file_name(argv[idx], 0);
 
 	/* If the use of a default include directory is not
 	   specifically disabled, then write that directory as the
@@ -1621,6 +1743,10 @@ int main(int argc, char **argv)
       } else {
 	    fprintf(defines_file, "relative include:false\n");
       }
+
+	/* vibeic fork: emit the buffered source names, package-declaring
+	   files first when that reordering is provably macro-safe. */
+      flush_source_file_list();
 
       fclose(source_file);
       source_file = 0;

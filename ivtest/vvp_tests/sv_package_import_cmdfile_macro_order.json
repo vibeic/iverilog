@@ -1,0 +1,6 @@
+{
+    "type"          : "normal",
+    "source"        : "sv_package_import_cmdfile_macro_order.v",
+    "iverilog-args" : [ "-g2005-sv",
+                         "-f", "ivltests/sv_package_import_cmdfile_macro_order.cf" ]
+}

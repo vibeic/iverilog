@@ -1,0 +1,3 @@
+# Importer first, package second -- the ordering pass has to fix this.
+ivltests/sv_package_import_cmdfile_order_dut.v
+ivltests/sv_package_import_cmdfile_order_pkg.v
