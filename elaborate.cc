@@ -1274,7 +1274,7 @@ bool PGModule::match_module_ports_(Design*des, const Module*rmod,
 						  wildcard.lexical_pos(), &sr);
 				    if (sr.net != 0 ||
 					(rmod->ports[j]->is_interface_port() &&
-					 sr.scope != 0 && sr.scope->is_interface())) {
+					 sr.is_scope() && sr.scope->is_interface())) {
 					  pins[j] = new PEIdent(
 						rmod->ports[j]->name,
 						wildcard.lexical_pos(), true);
@@ -1450,7 +1450,8 @@ static bool resolve_interface_actual_scope(const PExpr*actual,
 		  symbol_search_results sr;
 		  symbol_search(actual, des, parent_scope, actual_ident->path(),
 				actual_ident->lexical_pos(), &sr);
-		  res.scope = sr.scope;
+		  if (sr.is_scope())
+			res.scope = sr.scope;
 		  if (sr.through_interface_alias())
 			res.modport = sr.interface_alias_modport;
 	    }
@@ -1462,7 +1463,8 @@ static bool resolve_interface_actual_scope(const PExpr*actual,
       symbol_search(actual, des, parent_scope, actual_ident->path(),
 		    actual_ident->lexical_pos(), &sr);
 
-      res.scope = sr.scope;
+      if (sr.is_scope())
+	    res.scope = sr.scope;
       if (sr.through_interface_alias())
 	    res.modport = sr.interface_alias_modport;
       else if (NetScope*child = parent_scope->child(hname_t(res.display_name)))
@@ -3950,25 +3952,39 @@ NetProc* PCallTask::elaborate_usr(Design*des, NetScope*scope) const
 {
       ivl_assert(*this, scope);
 
-      NetScope*pscope = scope;
-      if (package_) {
-	    pscope = des->find_package(package_->pscope_name());
-	    ivl_assert(*this, pscope);
+      symbol_search_results search_results;
+      pform_scoped_name_t call_path(package_, path_);
+      NetScope *task = nullptr;
+      NetScope *func_scope = nullptr;
+      if (symbol_search(this, des, scope, call_path, lexical_pos(),
+			&search_results, true)) {
+	    if (!search_results.require_non_type(
+			this, des, "in a task or function call"))
+		  return nullptr;
+
+	    if (search_results.is_scope()) {
+		  if (search_results.scope->type() == NetScope::TASK)
+			task = search_results.scope;
+		  else if (search_results.scope->type() == NetScope::FUNC)
+			func_scope = search_results.scope;
+	    } else if (test_function_return_value(search_results)) {
+		    // A recursive function call resolves to the function return
+		    // variable. Its containing scope is the function being called.
+		  func_scope = search_results.scope;
+	    }
       }
 
-      NetScope*task = des->find_task(pscope, path_);
-      if (task == 0) {
+      if (!task) {
 	      // For SystemVerilog this may be a few other things.
 	    if (gn_system_verilog()) {
-		  NetProc *tmp;
 		    // This could be a method attached to a signal
 		    // or defined in this object?
 		  bool try_implicit_this = scope->get_class_scope() && path_.size() == 1;
-		  tmp = elaborate_method_(des, scope, try_implicit_this);
+		  NetProc *tmp = elaborate_method_(des, scope, try_implicit_this);
 		  if (tmp) return tmp;
 		    // Or it could be a function call ignoring the return?
-		  tmp = elaborate_function_(des, scope);
-		  if (tmp) return tmp;
+		  if (func_scope)
+			return elaborate_function_(des, scope, func_scope);
 	    }
 
 	    cerr << get_fileline() << ": error: Enable of unknown task "
@@ -4307,7 +4323,7 @@ NetProc* PCallTask::elaborate_method_(Design*des, NetScope*scope,
 	// (internally represented as "@") is handled by there being a
 	// "this" object in the instance scope.
       symbol_search_results sr;
-      symbol_search(this, des, scope, use_path, UINT_MAX, &sr);
+      symbol_search(this, des, scope, use_path, lexical_pos(), &sr);
 
       NetNet*net = sr.net;
       if (net == 0)
@@ -4631,14 +4647,21 @@ NetProc *PCallTask::elaborate_non_void_function_(Design *des, NetScope *scope,
       return tmp->elaborate(des, scope);
 }
 
-NetProc* PCallTask::elaborate_function_(Design*des, NetScope*scope) const
+NetProc *PCallTask::elaborate_function_(
+      Design *des, NetScope *scope, NetScope *func_scope) const
 {
-      NetFuncDef*func = des->find_function(scope, path_);
+      ivl_assert(*this, func_scope);
+      ivl_assert(*this, func_scope->type() == NetScope::FUNC);
 
-	// This is not a function, so this task call cannot be a function
-	// call with a missing return assignment.
-      if (!func)
-	    return nullptr;
+	// The function signals might not have been elaborated yet.
+      if (func_scope->elab_stage() < 2) {
+	    func_scope->need_const_func(true);
+	    const PFunction *pfunc = func_scope->func_pform();
+	    ivl_assert(*this, pfunc);
+	    pfunc->elaborate_sig(des, func_scope);
+      }
+      NetFuncDef *func = func_scope->func_def();
+      ivl_assert(*this, func);
 
       if (gn_system_verilog() && func->is_void())
 	    return elaborate_void_function_(des, scope, func);
@@ -5239,15 +5262,27 @@ NetProc* PDisable::elaborate(Design*des, NetScope*scope) const
 	    }
       }
 
-      list<hname_t> spath = eval_scope_path(des, scope, scope_);
-
-      NetScope*target = des->find_scope(scope, spath);
-      if (target == 0) {
+      symbol_search_results search_results;
+      if (!symbol_search(this, des, scope, scope_, lexical_pos(),
+			 &search_results)) {
 	    cerr << get_fileline() << ": error: Cannot find scope "
 		 << scope_ << " in " << scope_path(scope) << endl;
 	    des->errors += 1;
 	    return 0;
       }
+      if (!search_results.require_non_type(this, des,
+					    "as a disable target"))
+	    return nullptr;
+
+      if (!search_results.is_scope()) {
+	    cerr << get_fileline() << ": error: Cannot disable "
+		 << search_results.result_type() << " `" << scope_ << "'."
+		 << endl;
+	    des->errors += 1;
+	    return 0;
+      }
+
+      NetScope *target = search_results.scope;
 
       switch (target->type()) {
 	  case NetScope::FUNC:
@@ -6644,6 +6679,8 @@ NetProc* PTrigger::elaborate(Design*des, NetScope*scope) const
 	    des->errors += 1;
 	    return 0;
       }
+      if (!sr.require_non_type(this, des, "as a named event"))
+	    return nullptr;
 
       if (!sr.eve) {
 	    cerr << get_fileline() << ": error:  <" << event_ << ">"
@@ -6673,6 +6710,8 @@ NetProc* PNBTrigger::elaborate(Design*des, NetScope*scope) const
 	    des->errors += 1;
 	    return 0;
       }
+      if (!sr.require_non_type(this, des, "as a named event"))
+	    return nullptr;
 
       if (sr.eve == 0) {
 	    cerr << get_fileline() << ": error:  <" << event_ << ">"
