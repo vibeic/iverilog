@@ -22,6 +22,8 @@
 
 # include "config.h"
 
+# include  <climits>
+# include  <cstddef>
 # include  <cstdarg>
 # include  "parse_misc.h"
 # include  "compiler.h"
@@ -125,6 +127,9 @@ static void check_net_decl_assigns(const struct vlltype&loc,
       }
 }
 
+static std::list<pform_range_t> *
+make_dimensions(std::list<index_component_t> *components);
+
 static data_type_t *pform_make_parray_type(const struct vlltype&loc,
 					  data_type_t *base,
 					  std::list<pform_range_t> *pdims)
@@ -138,6 +143,14 @@ static data_type_t *pform_make_parray_type(const struct vlltype&loc,
       return type;
 }
 
+static data_type_t *pform_make_parray_type(
+					  const struct vlltype &loc,
+					  data_type_t *base,
+					  std::list<index_component_t> *components)
+{
+      return pform_make_parray_type(loc, base, make_dimensions(components));
+}
+
 template <class T>
 static void set_type_id_range(T&value, data_type_t *type, char *id,
 			      const YYLTYPE&loc,
@@ -145,12 +158,24 @@ static void set_type_id_range(T&value, data_type_t *type, char *id,
 {
       value.type = type;
       value.id = id;
-      value.lexical_pos = loc.lexical_pos;
-      value.first_line = loc.first_line;
-      value.first_column = loc.first_column;
-      value.last_line = loc.last_line;
-      value.last_column = loc.last_column;
+      value.id_loc = loc;
       value.ranges = ranges;
+}
+
+template <class T>
+static void set_type_id_range(T &value, data_type_t *type, char *id,
+			      const YYLTYPE &loc,
+			      std::list<index_component_t> *components)
+{
+      set_type_id_range(value, type, id, loc, make_dimensions(components));
+}
+
+template <class T>
+static void set_type_id_range(T &value, data_type_t *type, char *id,
+			      const YYLTYPE &loc, std::nullptr_t)
+{
+      set_type_id_range(value, type, id, loc,
+			static_cast<std::list<pform_range_t> *>(nullptr));
 }
 
 template <class T>
@@ -166,11 +191,10 @@ static void delete_type_id_range(T&value)
 
 static data_type_t *pform_new_type_identifier(const struct vlltype &loc,
 					     PPackage *package,
-					     char *text)
+					     const char *name)
 {
-      std::unique_ptr<char[]> owned_text(text);
       pform_name_t path;
-      path.emplace_back(lex_strings.make(owned_text.get()));
+      path.emplace_back(lex_strings.make(name));
 
       PEIdent *identifier;
       if (package) {
@@ -183,6 +207,15 @@ static data_type_t *pform_new_type_identifier(const struct vlltype &loc,
       auto tmp = new type_identifier_t(identifier);
       FILE_NAME(tmp, loc);
       return tmp;
+}
+
+static data_type_t *pform_new_type_identifier(const struct vlltype &loc,
+					     PPackage *package,
+					     char *text)
+{
+      std::unique_ptr<char[]> owned_text(text);
+      const char *name = owned_text.get();
+      return pform_new_type_identifier(loc, package, name);
 }
 
 static index_component_t *make_index_component(const struct vlltype &loc,
@@ -1011,11 +1044,7 @@ Module::port_t *module_declare_interface_port(const YYLTYPE&loc, char *type,
       struct {
 	    data_type_t *type;
 	    char *id;
-	    unsigned lexical_pos;
-	    int first_line;
-	    int first_column;
-	    int last_line;
-	    int last_column;
+	    struct vlltype id_loc;
 	    std::list<pform_range_t>*ranges;
       } type_id_range;
 
@@ -1310,7 +1339,6 @@ Module::port_t *module_declare_interface_port(const YYLTYPE&loc, char *type,
 %type <letter> compressed_operator
 
 %type <type_restrict> forward_type forward_type_without_enum
-%type <type_id_range> data_type_or_implicit_plus_id_base
 %type <type_id_range> data_type_or_implicit_plus_id
 %type <type_id_range> data_type_or_implicit_plus_id_dim
 %type <type_id_range> data_type_or_implicit_or_void_plus_id
@@ -2453,7 +2481,8 @@ loop_statement /* IEEE1800-2005: A.6.8 */
 list_of_variable_decl_assignments_with_type /* IEEE1800-2005 A.2.3 */
   : data_type_or_implicit_plus_id_dim var_decl_initializer_opt
       { std::list<decl_assignment_t*>*tmp = new std::list<decl_assignment_t*>;
-	tmp->push_back(pform_make_var_decl(@1, $1.id, $1.lexical_pos, $1.ranges, $2));
+	tmp->push_back(pform_make_var_decl(@1, $1.id, $1.id_loc.lexical_pos,
+					 $1.ranges, $2));
 	$$.decl_assignments = tmp;
 	$$.type = $1.type;
       }
@@ -3030,15 +3059,26 @@ tf_port_declaration /* IEEE1800-2005: A.2.7 */
       }
   ;
 
-  // These rules only disambiguate declaration items that can be either an
-  // implicit declaration name or an explicit type followed by a name. Keep the
-  // bare `TYPE_IDENTIFIER dimensions_opt` case in the parent rule so a typedef
-  // name can be shadowed by an unpacked declaration name, while
-  // `ps_type_identifier_dim identifier_name` still parses a typedef with packed
-  // dimensions followed by a separate declaration name.
-data_type_or_implicit_plus_id_base
-  : IDENTIFIER
+  // Function declarations have the same type/name ambiguity as other
+  // declarations. For `function T;`, T can be the function name, while
+  // `function T f;` still uses T as the explicit return type. Unlike
+  // variable/net declarations, function names do not allow unpacked
+  // dimensions.
+data_type_or_implicit_plus_id
+  : identifier_name
       { set_type_id_range($$, nullptr, $1, @1, nullptr);
+      }
+  | identifier_name index_components_opt identifier_name
+      { if (!gn_system_verilog()) {
+	      yyerror(@1, "syntax error");
+	      delete[]$1;
+	      delete $2;
+	      delete[]$3;
+	      YYERROR;
+	}
+	auto tmp = pform_new_type_identifier(@1, nullptr, $1);
+	tmp = pform_make_parray_type(@2, tmp, $2);
+	set_type_id_range($$, tmp, $3, @3, nullptr);
       }
   | atomic_type identifier_name
       { set_type_id_range($$, $1, $2, @2, nullptr);
@@ -3046,32 +3086,34 @@ data_type_or_implicit_plus_id_base
   | implicit_type identifier_name
       { set_type_id_range($$, $1, $2, @2, nullptr);
       }
-  | ps_type_identifier_dim identifier_name
-      { set_type_id_range($$, $1, $2, @2, nullptr);
+  | package_scope identifier_name dimensions_opt identifier_name
+      { lex_in_package_scope(nullptr);
+	auto tmp = pform_new_type_identifier(@2, $1, $2);
+	set_type_id_range($$, pform_make_parray_type(@3, tmp, $3),
+			  $4, @4, nullptr);
       }
   ;
 
-  // Function declarations have the same type/name ambiguity as other
-  // declarations. For `function T;`, T can be the function name even when the
-  // lexer returns TYPE_IDENTIFIER, while `function T f;` still uses T as the
-  // explicit return type. Unlike variable/net declarations, function names do
-  // not allow unpacked dimensions.
-data_type_or_implicit_plus_id
-  : TYPE_IDENTIFIER
-      { set_type_id_range($$, nullptr, $1.text, @1, nullptr);
-      }
-  | data_type_or_implicit_plus_id_base
-      { $$ = $1;
-      }
-  ;
-
+  // Declaration items can be either an implicit declaration name or an
+  // explicit type followed by a name. A bare `TYPE_IDENTIFIER dimensions_opt`
+  // lets a typedef name be shadowed by a declaration name with unpacked
+  // dimensions, while `ps_type_identifier_dim identifier_name` parses a
+  // typedef with packed dimensions followed by a separate declaration name.
 data_type_or_implicit_plus_id_dim
   : TYPE_IDENTIFIER dimensions_opt
       { set_type_id_range($$, nullptr, $1.text, @1, $2);
       }
-  | data_type_or_implicit_plus_id_base dimensions_opt
-      { $$ = $1;
-	$$.ranges = $2;
+  | IDENTIFIER dimensions_opt
+      { set_type_id_range($$, nullptr, $1, @1, $2);
+      }
+  | atomic_type identifier_name dimensions_opt
+      { set_type_id_range($$, $1, $2, @2, $3);
+      }
+  | implicit_type identifier_name dimensions_opt
+      { set_type_id_range($$, $1, $2, @2, $3);
+      }
+  | ps_type_identifier_dim identifier_name dimensions_opt
+      { set_type_id_range($$, $1, $2, @2, $3);
       }
   ;
 
@@ -3168,7 +3210,7 @@ tf_port_item /* IEEE1800-2005: A.2.7 */
         if ((use_port_type == NetNet::PIMPLICIT) && (gn_system_verilog() || !$3.type))
               use_port_type = port_declaration_context.port_type;
 	struct pform_port_list port_list = make_port_list($3.type, $3.id,
-							  $3.lexical_pos,
+							  $3.id_loc.lexical_pos,
 							  $3.ranges, nullptr);
 
 	if (use_port_type == NetNet::PIMPLICIT) {
@@ -5187,14 +5229,16 @@ genvar_identifier_list
 
 list_of_port_identifiers
   : data_type_or_implicit_plus_id_dim
-      { $$ = make_port_list($1.type, $1.id, $1.lexical_pos, $1.ranges, nullptr); }
+      { $$ = make_port_list($1.type, $1.id, $1.id_loc.lexical_pos,
+			    $1.ranges, nullptr); }
   | list_of_port_identifiers ',' identifier_name dimensions_opt
       { $$ = make_port_list($1, $3, @3.lexical_pos, $4, nullptr); }
   ;
 
 list_of_variable_port_identifiers
   : data_type_or_implicit_plus_id_dim initializer_opt
-      { $$ = make_port_list($1.type, $1.id, $1.lexical_pos, $1.ranges, $2); }
+      { $$ = make_port_list($1.type, $1.id, $1.id_loc.lexical_pos,
+			    $1.ranges, $2); }
   | list_of_variable_port_identifiers ',' identifier_name dimensions_opt initializer_opt
       { $$ = make_port_list($1, $3, @3.lexical_pos, $4, $5); }
   ;
@@ -5263,7 +5307,7 @@ list_of_port_declarations
 	      delete $3;
 	      port = 0;
 	} else {
-	      port = module_declare_port(@4, $4.id, $4.lexical_pos,
+	      port = module_declare_port(@4, $4.id, $4.id_loc.lexical_pos,
 					 port_declaration_context.port_type,
 					 port_declaration_context.port_net_type,
 					 port_declaration_context.data_type,
@@ -5283,7 +5327,7 @@ list_of_port_declarations
 	      delete $3;
 	      port = 0;
 	} else {
-	      port = module_declare_port(@4, $4.id, $4.lexical_pos,
+	      port = module_declare_port(@4, $4.id, $4.id_loc.lexical_pos,
 					 port_declaration_context.port_type,
 					 NetNet::IMPLICIT, $4.type,
 					 $4.ranges, $5, $3);
@@ -5317,18 +5361,18 @@ interface_port_modport_opt
   // one has to be specified, so we need multiple rules.
 port_declaration
   : attribute_list_opt port_direction net_type_or_var_opt data_type_or_implicit_plus_id_dim initializer_opt
-      { $$ = module_declare_port(@4, $4.id, $4.lexical_pos,
+      { $$ = module_declare_port(@4, $4.id, $4.id_loc.lexical_pos,
 				 $2, $3, $4.type, $4.ranges, $5, $1);
       }
   | attribute_list_opt net_type_or_var data_type_or_implicit_plus_id_dim initializer_opt
       { pform_requires_sv(@3, "Partial ANSI port declaration");
-	$$ = module_declare_port(@3, $3.id, $3.lexical_pos,
+	$$ = module_declare_port(@3, $3.id, $3.id_loc.lexical_pos,
 				 port_declaration_context.port_type,
 				 $2, $3.type, $3.ranges, $4, $1);
       }
   | attribute_list_opt partial_port_type_plus_id_dim initializer_opt
       { pform_requires_sv(@2, "Partial ANSI port declaration");
-	$$ = module_declare_port(@2, $2.id, $2.lexical_pos,
+	$$ = module_declare_port(@2, $2.id, $2.id_loc.lexical_pos,
 				 port_declaration_context.port_type,
 				 NetNet::IMPLICIT, $2.type, $2.ranges, $3, $1);
       }
@@ -5994,7 +6038,7 @@ module_item
       }
 
   | K_function error K_endfunction label_opt
-      { yyerror(@1, "error: I give up on this function definition.");
+      { yyerror(@1, "error: Syntax error defining function.");
 	if ($4) {
 	    pform_requires_sv(@4, "Function end label");
 	    delete[]$4;
@@ -6154,7 +6198,8 @@ net_decl_initializer_opt
 list_of_net_decl_assignments_with_type /* IEEE1800-2005 A.2.5 */
   : data_type_or_implicit_plus_id_dim net_decl_initializer_opt
       { std::list<decl_assignment_t*>*tmp = new std::list<decl_assignment_t*>;
-	tmp->push_back(pform_make_net_decl(@1, $1.id, $1.lexical_pos, $1.ranges, $2));
+	tmp->push_back(pform_make_net_decl(@1, $1.id, $1.id_loc.lexical_pos,
+					 $1.ranges, $2));
 	$$.decl_assignments = tmp;
 	$$.type = $1.type;
       }
@@ -6258,13 +6303,7 @@ value_parameter_assign_with_type
       { param_is_type = false;
 	param_type_restrict = {};
 	param_data_type = $1.type;
-	YYLTYPE id_loc = @1;
-	id_loc.first_line = $1.first_line;
-	id_loc.first_column = $1.first_column;
-	id_loc.last_line = $1.last_line;
-	id_loc.last_column = $1.last_column;
-	id_loc.lexical_pos = $1.lexical_pos;
-	pform_set_parameter(id_loc, $1.id, param_is_local,
+	pform_set_parameter($1.id_loc, $1.id, param_is_local,
 			    param_is_type, param_type_restrict,
 			    param_data_type, $1.ranges, $2, $3);
       }
@@ -6275,13 +6314,7 @@ value_parameter_assign_without_parameter
       { param_is_type = false;
 	param_type_restrict = {};
 	param_data_type = $1.type;
-	YYLTYPE id_loc = @1;
-	id_loc.first_line = $1.first_line;
-	id_loc.first_column = $1.first_column;
-	id_loc.last_line = $1.last_line;
-	id_loc.last_column = $1.last_column;
-	id_loc.lexical_pos = $1.lexical_pos;
-	pform_set_parameter(id_loc, $1.id, param_is_local,
+	pform_set_parameter($1.id_loc, $1.id, param_is_local,
 			    param_is_type, param_type_restrict,
 			    param_data_type, $1.ranges, $2, $3);
       }
