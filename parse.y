@@ -426,6 +426,8 @@ static decl_assignment_t *pform_make_var_decl(const YYLTYPE&loc, char *id,
 	    warn_count += 1;
       }
       decl_assignment_t *decl = new decl_assignment_t;
+      decl->lexical_pos(lexical_pos);
+      FILE_NAME(decl, loc);
       decl->name = { lex_strings.make(id), lexical_pos };
       if (udims) {
 	    decl->index = *udims;
@@ -441,6 +443,51 @@ static decl_assignment_t *pform_make_var_decl(const YYLTYPE&loc, char *id,
 					      PExpr *init)
 {
       return pform_make_var_decl(loc, id, loc.lexical_pos, udims, init);
+}
+
+  // Without port connections, any scalar entry or initializer requires the
+  // leading name to be a type. Array-only lists without initializers can also
+  // be parentheses-less module instances (an Icarus extension), so the caller
+  // resolves those by looking up the leading name.
+static bool decl_assignments_require_type(
+      const std::list<decl_assignment_t*> &decls)
+{
+      for (const auto decl : decls) {
+	    if (decl->expr || decl->index.empty()) return true;
+      }
+
+      return false;
+}
+
+  // Once the caller selects the instance interpretation, consume the entries
+  // parsed as variable declarations and append no-port instances. Diagnose
+  // scalar entries and initializers to keep parentheses-less instances limited
+  // to the existing Icarus array extension. Preserve each entry's location for
+  // diagnostics and the resulting instance.
+static void append_no_port_gate_instances(std::vector<lgate>&gates,
+      std::unique_ptr<std::list<decl_assignment_t*>> decls)
+{
+      while (!decls->empty()) {
+	    std::unique_ptr<decl_assignment_t> decl(decls->front());
+	    decls->pop_front();
+
+	    if (decl->expr) {
+		  cerr << decl->get_fileline() << ": error: "
+		       << "Module instances cannot have variable initializers." << endl;
+		  error_count += 1;
+	    }
+	    if (decl->index.empty()) {
+		  cerr << decl->get_fileline() << ": error: "
+		       << "Module instances require port parentheses." << endl;
+		  error_count += 1;
+	    }
+
+	    lgate instance;
+	    instance.name = decl->name.first.str();
+	    instance.ranges = new std::list<pform_range_t>(decl->index);
+	    instance.set_line(*decl);
+	    gates.push_back(instance);
+      }
 }
 
 static decl_assignment_t *pform_make_net_decl(const YYLTYPE&loc, char *id,
@@ -890,6 +937,34 @@ Module::port_t *module_declare_port(const YYLTYPE&loc, char *id,
       return port;
 }
 
+  // Complete a data port whose direction is inherited from the preceding
+  // declaration. An explicit data type resets the net kind; otherwise inherit
+  // both the data type and net kind. Interface ports are handled separately.
+static Module::port_t*module_declare_partial_port(const YYLTYPE&loc, char*id,
+      unsigned lexical_pos, data_type_t*data_type,
+      std::list<pform_range_t>*unpacked_dims, PExpr*default_value,
+      std::list<named_pexpr_t>*attributes)
+{
+      if (port_declaration_context.port_type == NetNet::NOT_A_PORT) {
+	    yyerror(loc, "error: Incomplete interface port declaration.");
+	    delete[] id;
+	    delete data_type;
+	    delete unpacked_dims;
+	    delete default_value;
+	    delete attributes;
+	    return nullptr;
+      }
+
+      auto net_type = data_type ? NetNet::IMPLICIT
+			       : port_declaration_context.port_net_type;
+      if (!data_type) {
+	    data_type = port_declaration_context.data_type;
+      }
+      return module_declare_port(loc, id, lexical_pos,
+	    port_declaration_context.port_type, net_type, data_type,
+	    unpacked_dims, default_value, attributes);
+}
+
 Module::port_t *module_declare_interface_port(const YYLTYPE&loc, char *type,
 					      char *modport, char *id,
 					      std::list<pform_range_t> *udims,
@@ -1202,8 +1277,9 @@ Module::port_t *module_declare_interface_port(const YYLTYPE&loc, char *type,
 %type <citem>  case_item
 %type <citems> case_items
 
-%type <gate>  gate_instance
-%type <gates> gate_instance_list
+%type <gate>  gate_instance gate_instance_connections gate_instance_ports
+%type <gate>  gate_instance_positional_connections
+%type <gates> gate_instance_list gate_instance_continue
 %type <let_port_lst> let_port_list_opt let_port_list
 %type <let_port_itm> let_port_item
 
@@ -1236,6 +1312,7 @@ Module::port_t *module_declare_interface_port(const YYLTYPE&loc, char *type,
 %type <decl_assignments_with_type> list_of_net_decl_assignments_with_type
 %type <decl_assignments_with_type> list_of_variable_decl_assignments_with_type
 %type <decl_assignments_with_type> type_identifier_variable_decl_assignments_with_type
+%type <decl_assignments_with_type> package_type_identifier_variable_decl_assignments_with_type
 
 %type <data_type>  data_type data_type_opt data_type_or_implicit
 %type <data_type>  block_reg_data_type for_decl_data_type
@@ -1264,7 +1341,7 @@ Module::port_t *module_declare_interface_port(const YYLTYPE&loc, char *type,
 %type <gatetype> gatetype switchtype
 %type <porttype> port_direction port_direction_opt
 %type <vartype> integer_vector_type integer_vector_type_no_reg
-%type <parmvalue> parameter_value_opt
+%type <parmvalue> parameter_value_assignment
 
 %type <event_exprs> event_expression_list
 %type <event_expr> event_expression
@@ -1316,9 +1393,8 @@ Module::port_t *module_declare_interface_port(const YYLTYPE&loc, char *type,
 %type <type_id_range> data_type_or_implicit_plus_id_dim
 %type <type_id_range> data_type_or_implicit_or_void_plus_id
 %type <type_id_range> data_type_or_parameter_id_dim
-%type <type_id_range> partial_port_name_dim
+%type <type_id_range> partial_port_identifier_dim
 %type <type_id_range> partial_port_type_plus_id_dim
-%type <type_id_range> partial_port_typedef_plus_id_dim
 
 %token K_TAND
 %nonassoc K_PLUS_EQ K_MINUS_EQ K_MUL_EQ K_DIV_EQ K_MOD_EQ K_AND_EQ K_OR_EQ
@@ -2473,7 +2549,11 @@ type_identifier_variable_decl_assignments_with_type
 	$$.decl_assignments = $3;
 	$$.type = pform_make_parray_type(@2, tmp, $2);
       }
-  | package_scope TYPE_IDENTIFIER dimensions_opt list_of_variable_decl_assignments
+  | package_type_identifier_variable_decl_assignments_with_type
+  ;
+
+package_type_identifier_variable_decl_assignments_with_type
+  : package_scope TYPE_IDENTIFIER dimensions_opt list_of_variable_decl_assignments
       { lex_in_package_scope(nullptr);
 	auto tmp = pform_new_type_identifier(@2, $1, $2.text);
 	$$.decl_assignments = $4;
@@ -3056,11 +3136,9 @@ data_type_or_implicit_plus_id
       }
   ;
 
-  // Declaration items can be either an implicit declaration name or an
-  // explicit type followed by a name. A bare `TYPE_IDENTIFIER dimensions_opt`
-  // lets a typedef name be shadowed by a declaration name with unpacked
-  // dimensions, while `ps_type_identifier_dim identifier_name` parses a
-  // typedef with packed dimensions followed by a separate declaration name.
+  // A plain identifier can be an implicit declaration name or the first token
+  // of a typed declaration. Keep the identifier, optional packed dimensions,
+  // and declared name together until the parser has enough lookahead.
 data_type_or_implicit_plus_id_dim
   : TYPE_IDENTIFIER dimensions_opt
       { set_type_id_range($$, nullptr, $1.text, @1, $2);
@@ -3074,8 +3152,27 @@ data_type_or_implicit_plus_id_dim
   | implicit_type identifier_name dimensions_opt
       { set_type_id_range($$, $1, $2, @2, $3);
       }
-  | ps_type_identifier_dim identifier_name dimensions_opt
-      { set_type_id_range($$, $1, $2, @2, $3);
+  | IDENTIFIER dimensions_opt identifier_name dimensions_opt
+      { auto tmp = pform_new_type_identifier(@1, nullptr, $1);
+	tmp = pform_make_parray_type(@2, tmp, $2);
+	set_type_id_range($$, tmp, $3, @3, $4);
+      }
+  | TYPE_IDENTIFIER dimensions_opt identifier_name dimensions_opt
+      { auto tmp = pform_new_type_identifier(@1, nullptr, $1.text);
+	tmp = pform_make_parray_type(@2, tmp, $2);
+	set_type_id_range($$, tmp, $3, @3, $4);
+      }
+  | package_scope IDENTIFIER dimensions_opt identifier_name dimensions_opt
+      { lex_in_package_scope(nullptr);
+	auto tmp = pform_new_type_identifier(@2, $1, $2);
+	tmp = pform_make_parray_type(@3, tmp, $3);
+	set_type_id_range($$, tmp, $4, @4, $5);
+      }
+  | package_scope TYPE_IDENTIFIER dimensions_opt identifier_name dimensions_opt
+      { lex_in_package_scope(nullptr);
+	auto tmp = pform_new_type_identifier(@2, $1, $2.text);
+	tmp = pform_make_parray_type(@3, tmp, $3);
+	set_type_id_range($$, tmp, $4, @4, $5);
       }
   ;
 
@@ -3131,24 +3228,13 @@ partial_port_type_plus_id_dim
       }
   ;
 
-partial_port_name_dim
-  : IDENTIFIER dimensions_opt
+partial_port_identifier_dim
+  : identifier_name dimensions_opt
       { set_type_id_range($$, nullptr, $1, @1, $2);
       }
-  | TYPE_IDENTIFIER dimensions_opt
-      { set_type_id_range($$, nullptr, $1.text, @1, $2);
-      }
-  ;
-
-partial_port_typedef_plus_id_dim
-  : TYPE_IDENTIFIER dimensions_opt identifier_name dimensions_opt
-      { auto tmp = pform_new_type_identifier(@1, nullptr, $1.text);
-	tmp = pform_make_parray_type(@2, tmp, $2);
-	set_type_id_range($$, tmp, $3, @3, $4);
-      }
-  | package_scope TYPE_IDENTIFIER dimensions_opt identifier_name dimensions_opt
+  | package_scope identifier_name dimensions_opt identifier_name dimensions_opt
       { lex_in_package_scope(nullptr);
-	auto tmp = pform_new_type_identifier(@2, $1, $2.text);
+	auto tmp = pform_new_type_identifier(@2, $1, $2);
 	tmp = pform_make_parray_type(@3, tmp, $3);
 	set_type_id_range($$, tmp, $4, @4, $5);
       }
@@ -4983,93 +5069,64 @@ tf_item_declaration /* IEEE1800-2017: A.2.7 */
 
   /* A gate_instance is a module instantiation or a built in part
      type. In any case, the gate has a set of connections to ports. */
+gate_instance_positional_connections
+  : '(' port_conn_expression_list_with_nuls ')'
+      { auto instance = new lgate;
+	instance->parms = $2;
+	$$ = instance;
+      }
+  | '(' error ')'
+      { $$ = new lgate;
+	yyerror(@1, "error: Syntax error in instance port "
+	        "expression(s).");
+      }
+  ;
+
+gate_instance_connections
+  : gate_instance_positional_connections
+  | '(' port_name_list ')'
+      { auto instance = new lgate;
+	instance->parms = nullptr;
+	instance->parms_by_name = $2;
+	$$ = instance;
+      }
+  ;
+
+gate_instance_ports
+  : dimensions_opt gate_instance_connections
+      { auto instance = $2;
+	instance->ranges = $1;
+	$$ = instance;
+      }
+  ;
+
 gate_instance
-  : IDENTIFIER '(' port_conn_expression_list_with_nuls ')'
-      { lgate*tmp = new lgate;
-	tmp->name = $1;
-	tmp->parms = $3;
-	FILE_NAME(tmp, @1);
+  : identifier_name gate_instance_ports
+      { auto instance = $2;
+	instance->name = $1;
+	FILE_NAME(instance, @1);
 	delete[]$1;
-	$$ = tmp;
+	$$ = instance;
       }
 
-  | IDENTIFIER dimensions '(' port_conn_expression_list_with_nuls ')'
-      { lgate*tmp = new lgate;
-	tmp->name = $1;
-	tmp->parms = $4;
-	tmp->ranges = $2;
-	FILE_NAME(tmp, @1);
-	delete[]$1;
-	$$ = tmp;
-      }
-
-  | '(' port_conn_expression_list_with_nuls ')'
-      { lgate*tmp = new lgate;
-	tmp->name = "";
-	tmp->parms = $2;
-	FILE_NAME(tmp, @1);
-	$$ = tmp;
+  | gate_instance_positional_connections
+      { auto instance = $1;
+	instance->name = "";
+	FILE_NAME(instance, @1);
+	$$ = instance;
       }
 
   /* Degenerate modules can have no ports. */
 
-  | IDENTIFIER dimensions
-      { lgate*tmp = new lgate;
-	tmp->name = $1;
-	tmp->parms = 0;
-	tmp->parms_by_name = 0;
-	tmp->ranges = $2;
-	FILE_NAME(tmp, @1);
+  | identifier_name dimensions
+      { auto instance = new lgate;
+	instance->name = $1;
+	instance->parms = nullptr;
+	instance->parms_by_name = nullptr;
+	instance->ranges = $2;
+	FILE_NAME(instance, @1);
 	delete[]$1;
-	$$ = tmp;
-      }
-
-  /* Modules can also take ports by port-name expressions. */
-
-  | IDENTIFIER '(' port_name_list ')'
-      { lgate*tmp = new lgate;
-	tmp->name = $1;
-	tmp->parms = 0;
-	tmp->parms_by_name = $3;
-	FILE_NAME(tmp, @1);
-	delete[]$1;
-	$$ = tmp;
-      }
-
-  | IDENTIFIER dimensions '(' port_name_list ')'
-      { lgate*tmp = new lgate;
-	tmp->name = $1;
-	tmp->parms = 0;
-	tmp->parms_by_name = $4;
-	tmp->ranges = $2;
-	FILE_NAME(tmp, @1);
-	delete[]$1;
-	$$ = tmp;
-      }
-
-  | IDENTIFIER '(' error ')'
-      { lgate*tmp = new lgate;
-	tmp->name = $1;
-	tmp->parms = 0;
-	tmp->parms_by_name = 0;
-	FILE_NAME(tmp, @1);
-	yyerror(@2, "error: Syntax error in instance port "
-	        "expression(s).");
-	delete[]$1;
-	$$ = tmp;
-      }
-
-  | IDENTIFIER dimensions '(' error ')'
-      { lgate*tmp = new lgate;
-	tmp->name = $1;
-	tmp->parms = 0;
-	tmp->parms_by_name = 0;
-	tmp->ranges = $2;
-	FILE_NAME(tmp, @1);
-	yyerror(@3, "error: Syntax error in instance port "
-	        "expression(s).");
-	delete[]$1;
-	$$ = tmp;
+	$$ = instance;
       }
   ;
 
@@ -5081,6 +5138,73 @@ gate_instance_list
       }
   | gate_instance
       { $$ = new std::vector<lgate>(1, *$1);
+	delete $1;
+      }
+  ;
+
+gate_instance_continue
+  : ',' gate_instance_list
+      { $$ = $2; }
+  |
+      { $$ = new std::vector<lgate>; }
+  ;
+
+  /* A module item that starts with two identifier names can be either a
+     no-parameter module instance or a declaration with a named type. Keep the
+     shared prefix in this rule so the parser can decide once it has seen the
+     rest of the item. Parameterized instances are unambiguous after '#', and
+     remain in the ordinary module_item rule below. */
+identifier_module_item
+  : attribute_list_opt identifier_name identifier_name gate_instance_ports gate_instance_continue ';'
+      { std::unique_ptr<lgate> instance($4);
+	instance->name = $3;
+	FILE_NAME(instance.get(), @3);
+	$5->insert($5->begin(), *instance);
+	auto type_name = lex_strings.make($2);
+	pform_make_modgates(@2, type_name, nullptr, $5, $1);
+	delete[]$2;
+	delete[]$3;
+      }
+  | attribute_list_opt identifier_name list_of_variable_decl_assignments ';'
+      { if (decl_assignments_require_type(*$3) ||
+	    pform_test_type_identifier(@2, $2)) {
+	      auto type = pform_new_type_identifier(@2, nullptr, $2);
+	      pform_make_var(@2, $3, type, $1, false);
+	      var_lifetime = LexicalScope::INHERITED;
+	      delete $1;
+	} else {
+	      std::unique_ptr<std::vector<lgate>> gates(new std::vector<lgate>);
+	      append_no_port_gate_instances(*gates,
+		    std::unique_ptr<std::list<decl_assignment_t*>>($3));
+	      auto type_name = lex_strings.make($2);
+	      pform_make_modgates(@2, type_name, nullptr, gates.release(), $1);
+	      delete[]$2;
+	}
+      }
+    // Connections in a later entry select an instance list even when the
+    // leading entries omit their port lists.
+  | attribute_list_opt identifier_name list_of_variable_decl_assignments ','
+    identifier_name gate_instance_ports gate_instance_continue ';'
+      { std::unique_ptr<std::vector<lgate>> gates(new std::vector<lgate>);
+	append_no_port_gate_instances(*gates,
+		    std::unique_ptr<std::list<decl_assignment_t*>>($3));
+	std::unique_ptr<lgate> instance($6);
+	instance->name = $5;
+	FILE_NAME(instance.get(), @5);
+	gates->push_back(*instance);
+	gates->insert(gates->end(), $7->begin(), $7->end());
+	delete $7;
+	auto type_name = lex_strings.make($2);
+	pform_make_modgates(@2, type_name, nullptr, gates.release(), $1);
+	delete[]$2;
+	delete[]$5;
+      }
+  | attribute_list_opt identifier_name dimensions
+    list_of_variable_decl_assignments ';'
+      { auto type = pform_new_type_identifier(@2, nullptr, $2);
+	type = pform_make_parray_type(@3, type, $3);
+	pform_make_var(@2, $4, type, $1, false);
+	var_lifetime = LexicalScope::INHERITED;
 	delete $1;
       }
   ;
@@ -5243,12 +5367,12 @@ list_of_port_declarations
     // shifted before choosing between an interface port and an old-style port
     // reference. The attributed form is separate because attribute_list_opt
     // can be empty.
-  | IDENTIFIER interface_port_modport_opt identifier_name dimensions_opt
-      { Module::port_t*port = module_declare_interface_port(@3, $1, $2, $3, $4, 0);
+  | identifier_name interface_port_modport_opt identifier_name dimensions_opt
+      { auto port = module_declare_interface_port(@3, $1, $2, $3, $4, nullptr);
 	$$ = new std::vector<Module::port_t*>(1, port);
       }
-  | attribute_instance_list IDENTIFIER interface_port_modport_opt identifier_name dimensions_opt
-      { Module::port_t*port = module_declare_interface_port(@4, $2, $3, $4, $5, $1);
+  | attribute_instance_list identifier_name interface_port_modport_opt identifier_name dimensions_opt
+      { auto port = module_declare_interface_port(@4, $2, $3, $4, $5, $1);
 	$$ = new std::vector<Module::port_t*>(1, port);
       }
   | list_of_port_declarations ',' port_declaration
@@ -5256,52 +5380,47 @@ list_of_port_declarations
 	tmp->push_back($3);
 	$$ = tmp;
       }
-  | list_of_port_declarations ',' attribute_list_opt partial_port_name_dim initializer_opt
-      { std::vector<Module::port_t*> *ports = $1;
+  | list_of_port_declarations ',' attribute_list_opt partial_port_identifier_dim initializer_opt
+      { auto ports = $1;
 
-	Module::port_t* port;
-	if (port_declaration_context.port_type == NetNet::NOT_A_PORT) {
-	      yyerror(@4, "error: Incomplete interface port declaration.");
-	      delete_type_id_range($4);
-	      delete $5;
-	      delete $3;
-	      port = 0;
+	Module::port_t*port;
+	auto previous_port = ports->back();
+	if (!$4.type && !$5 && previous_port &&
+	    previous_port->is_interface_port()) {
+		// Inherit the interface header, but not unpacked dimensions.
+	      port = pform_module_interface_port_reference(@4,
+		    previous_port->interface_type, previous_port->modport_name,
+		    lex_strings.make($4.id), $4.ranges);
+	      delete[]$4.id;
+	      pform_module_define_interface_port(@4, port, $3);
 	} else {
-	      port = module_declare_port(@4, $4.id, $4.id_loc.lexical_pos,
-					 port_declaration_context.port_type,
-					 port_declaration_context.port_net_type,
-					 port_declaration_context.data_type,
-					 $4.ranges, $5, $3);
+	      port = module_declare_partial_port(@4, $4.id, $4.id_loc.lexical_pos,
+						$4.type, $4.ranges, $5, $3);
 	}
 	ports->push_back(port);
 	$$ = ports;
       }
-  | list_of_port_declarations ',' attribute_list_opt partial_port_typedef_plus_id_dim initializer_opt
-      { std::vector<Module::port_t*> *ports = $1;
+    // After a comma, an identifier can name either a data type or an interface.
+    // Look up a type only when the syntax also permits an interface port.
+  | list_of_port_declarations ',' attribute_list_opt identifier_name dimensions_opt identifier_name dimensions_opt initializer_opt
+      { auto ports = $1;
+	Module::port_t*port;
 
-	Module::port_t* port;
-	if (port_declaration_context.port_type == NetNet::NOT_A_PORT) {
-	      yyerror(@4, "error: Incomplete interface port declaration.");
-	      delete_type_id_range($4);
-	      delete $5;
-	      delete $3;
-	      port = 0;
+	if (!$5 && !$8 && !pform_test_type_identifier(@4, $4)) {
+	      port = module_declare_interface_port(@6, $4, nullptr, $6, $7, $3);
 	} else {
-	      port = module_declare_port(@4, $4.id, $4.id_loc.lexical_pos,
-					 port_declaration_context.port_type,
-					 NetNet::IMPLICIT, $4.type,
-					 $4.ranges, $5, $3);
+	      auto data_type = pform_new_type_identifier(@4, nullptr, $4);
+	      data_type = pform_make_parray_type(@5, data_type, $5);
+	      port = module_declare_partial_port(@6, $6, @6.lexical_pos,
+						data_type, $7, $8, $3);
 	}
 	ports->push_back(port);
 	$$ = ports;
       }
-    // Once an ANSI port declaration list has been established, an identifier
-    // can unambiguously start an interface port. Keeping this case out of
-    // port_declaration avoids ambiguity with an old-style port reference at
-    // the start of the list.
-  | list_of_port_declarations ',' attribute_list_opt IDENTIFIER interface_port_modport_opt identifier_name dimensions_opt
-      { std::vector<Module::port_t*> *ports = $1;
-	ports->push_back(module_declare_interface_port(@6, $4, $5, $6, $7, $3));
+    // A modport selector makes the interface interpretation unambiguous.
+  | list_of_port_declarations ',' attribute_list_opt identifier_name '.' identifier_name identifier_name dimensions_opt
+      { auto ports = $1;
+	ports->push_back(module_declare_interface_port(@7, $4, $6, $7, $8, $3));
 	$$ = ports;
       }
   | list_of_port_declarations ','
@@ -5767,10 +5886,22 @@ module_item
   /* block_item_decl rule is shared with task blocks and named
      begin/end. Careful to pass attributes to the block_item_decl. */
 
-  | attribute_list_opt type_identifier_variable_decl_assignments_with_type ';'
-      { if ($2.type) pform_make_var(@2, $2.decl_assignments, $2.type, $1, false);
+  | identifier_module_item
+
+  | attribute_list_opt identifier_name gate_instance_positional_connections gate_instance_continue ';'
+      { std::unique_ptr<lgate> instance($3);
+	instance->name = "";
+	FILE_NAME(instance.get(), @3);
+	$4->insert($4->begin(), *instance);
+	auto type_name = lex_strings.make($2);
+	pform_make_modgates(@2, type_name, nullptr, $4, $1);
+	delete[]$2;
+      }
+
+  | attribute_list_opt package_type_identifier_variable_decl_assignments_with_type ';'
+      { pform_make_var(@2, $2.decl_assignments, $2.type, $1, false);
 	var_lifetime = LexicalScope::INHERITED;
-	if ($1) delete $1;
+	delete $1;
       }
 
   | attribute_list_opt { attributes_in_context = $1; } block_item_decl_no_type_identifier_start
@@ -5836,19 +5967,19 @@ module_item
   | K_pulldown '(' dr_strength0 ',' dr_strength1 ')' gate_instance_list ';'
       { pform_makegates(@1, PGBuiltin::PULLDOWN, $3, 0, $7, 0); }
 
-  /* This rule handles instantiations of modules and user defined
-     primitives. These devices to not have delay lists or strengths,
-     but then can have parameter lists. */
+  /* Parameterized module and primitive instances are unambiguous after '#'.
+     Unparameterized instances share a prefix with named declarations and are
+     handled by identifier_module_item. */
 
   | attribute_list_opt
-	  IDENTIFIER parameter_value_opt gate_instance_list ';'
+	  identifier_name parameter_value_assignment gate_instance_list ';'
       { perm_string tmp1 = lex_strings.make($2);
 		  pform_make_modgates(@2, tmp1, $3, $4, $1);
 		  delete[]$2;
       }
 
         | attribute_list_opt
-	  IDENTIFIER parameter_value_opt error ';'
+	  identifier_name parameter_value_assignment error ';'
       { yyerror(@2, "error: Invalid module instantiation");
 		  delete[]$2;
 		  if ($1) delete $1;
@@ -6366,7 +6497,7 @@ from_exclude : K_from { $$ = false; } | K_exclude { $$ = true; } ;
      The parameter value by name syntax is OVI enhancement BTF-B06 as
      approved by WG1364 on 6/28/1998. */
 
-parameter_value_opt
+parameter_value_assignment
   : '#' '(' expression_list_with_nuls ')'
       { struct parmvalue_t*tmp = new struct parmvalue_t;
 	tmp->by_order = $3;
@@ -6406,8 +6537,6 @@ parameter_value_opt
       { yyerror(@1, "error: Syntax error in parameter value assignment list.");
 	$$ = 0;
       }
-  |
-      { $$ = 0; }
   ;
 
 named_expression
