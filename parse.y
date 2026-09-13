@@ -75,6 +75,24 @@ static PTask* current_task = 0;
 static PFunction* current_function = 0;
 static stack<PBlock*> current_block_stack;
 
+  // Complete the named block around a labeled statement. Keep the scope even
+  // when the statement is discarded, for example with -gno-assertions.
+static Statement*pform_pop_statement_scope(Statement*statement)
+{
+      pform_pop_block_scope(true);
+      assert(!current_block_stack.empty());
+      auto block = current_block_stack.top();
+      current_block_stack.pop();
+
+      if (statement) {
+	    vector<Statement*> statements;
+	    statements.push_back(statement);
+	    block->set_statement(statements);
+      }
+
+      return block;
+}
+
 /* The variable declaration rules need to know if a lifetime has been
    specified. */
 static LexicalScope::lifetime_t var_lifetime;
@@ -1226,19 +1244,19 @@ Module::port_t *module_declare_interface_port(const YYLTYPE&loc, char *type,
 %type <flag>    import_export union_soft_opt
 %type <flag>    K_genvar_opt K_static_opt K_virtual_opt K_const_opt
 %type <flag>    udp_reg_opt edge_operator
+%type <flag>    procedural_assertion_label_opt
 %type <drive>   drive_strength drive_strength_opt dr_strength0 dr_strength1
 %type <letter>  udp_input_sym udp_output_sym
 %type <text>    udp_input_list udp_sequ_entry udp_comb_entry
 %type <identifiers> udp_input_declaration_list
 %type <strings> udp_entry_list udp_comb_entry_list udp_sequ_entry_list
 %type <strings> udp_body
-%type <identifiers> udp_port_list
 %type <wires>   udp_port_decl udp_port_decls
 %type <statement> udp_initial udp_init_opt
 
 %type <text> event_variable label_opt interface_port_modport_opt
 %type <identifiers> event_variable_list
-%type <identifiers> genvar_identifier_list list_of_identifiers
+%type <identifiers> list_of_identifiers
 %type <perm_strings> loop_variables
 %type <port_list> list_of_port_identifiers list_of_variable_port_identifiers
 
@@ -1276,7 +1294,7 @@ Module::port_t *module_declare_interface_port(const YYLTYPE&loc, char *type,
 %type <let_port_lst> let_port_list_opt let_port_list
 %type <let_port_itm> let_port_item
 
-%type <pform_name> hierarchy_identifier hierarchy_identifier_component
+%type <pform_name> hierarchy_identifier
 %type <pform_name> implicit_class_handle class_hierarchy_identifier
 %type <index_component> index_component
 %type <index_components> index_components_opt index_components
@@ -1304,7 +1322,6 @@ Module::port_t *module_declare_interface_port(const YYLTYPE&loc, char *type,
 %type <decl_assignments> net_decl_assigns list_of_variable_decl_assignments
 %type <decl_assignments_with_type> list_of_net_decl_assignments_with_type
 %type <decl_assignments_with_type> list_of_variable_decl_assignments_with_type
-%type <decl_assignments_with_type> identifier_variable_decl_assignments_with_type
 %type <decl_assignments_with_type> package_variable_decl_assignments_with_type
 
 %type <data_type>  data_type data_type_opt data_type_or_implicit
@@ -2527,15 +2544,6 @@ list_of_variable_decl_assignments /* IEEE1800-2005 A.2.3 */
       }
   ;
 
-identifier_variable_decl_assignments_with_type
-  : IDENTIFIER dimensions_opt list_of_variable_decl_assignments
-      { auto tmp = pform_new_type_identifier(@1, nullptr, $1);
-	$$.decl_assignments = $3;
-	$$.type = pform_make_parray_type(@2, tmp, $2);
-      }
-  | package_variable_decl_assignments_with_type
-  ;
-
 package_variable_decl_assignments_with_type
   : package_scope IDENTIFIER dimensions_opt list_of_variable_decl_assignments
       { lex_in_package_scope(nullptr);
@@ -2827,13 +2835,22 @@ port_direction_opt
   |                { $$ = NetNet::PIMPLICIT; }
   ;
 
+procedural_assertion_label_opt
+  : IDENTIFIER ':'
+      { pform_start_block(@1, $1, PBlock::BL_SEQ);
+	delete[]$1;
+	$$ = true;
+      }
+  | { $$ = false; }
+  ;
+
 procedural_assertion_statement /* IEEE1800-2012 A.6.10 */
-  : assertion_item_label_opt concurrent_assertion_statement
-      { $$ = $2; }
-  | assertion_item_label_opt simple_immediate_assertion_statement
-      { $$ = $2; }
-  | assertion_item_label_opt deferred_immediate_assertion_statement
-      { $$ = $2; }
+  : concurrent_assertion_statement
+      { $$ = $1; }
+  | simple_immediate_assertion_statement
+      { $$ = $1; }
+  | deferred_immediate_assertion_statement
+      { $$ = $1; }
   ;
 
 property_expr /* IEEE1800-2012 A.2.10 */
@@ -3457,8 +3474,8 @@ attribute
 
 block_item_decl
   : block_item_decl_no_identifier_start
-  | identifier_variable_decl_assignments_with_type ';'
-      { if ($1.type) pform_make_var(@1, $1.decl_assignments, $1.type, attributes_in_context, false);
+  | ps_type_identifier_dim list_of_variable_decl_assignments ';'
+      { if ($1) pform_make_var(@1, $2, $1, attributes_in_context, false);
 	var_lifetime = LexicalScope::INHERITED;
       }
   | ps_type_identifier_dim error ';'
@@ -5221,7 +5238,11 @@ switchtype
      names. */
 
 hierarchy_identifier
-  : hierarchy_identifier_component
+  : IDENTIFIER index_components_opt
+      { $$ = new pform_name_t;
+	append_hierarchy_identifier_component(*$$, lex_strings.make($1), $2);
+	delete[]$1;
+      }
   | hierarchy_identifier '.' IDENTIFIER index_components_opt
       { auto tmp = $1;
 	append_hierarchy_identifier_component(*tmp, lex_strings.make($3), $4);
@@ -5234,14 +5255,6 @@ hierarchy_identifier
 	append_hierarchy_identifier_component(*tmp, lex_strings.make("unique"),
 					      $4);
 	$$ = tmp;
-      }
-  ;
-
-hierarchy_identifier_component
-  : IDENTIFIER index_components_opt
-      { $$ = new pform_name_t;
-	append_hierarchy_identifier_component(*$$, lex_strings.make($1), $2);
-	delete[]$1;
       }
   ;
 
@@ -5271,13 +5284,6 @@ list_of_identifiers
   : IDENTIFIER
       { $$ = list_from_identifier($1, @1.lexical_pos); }
   | list_of_identifiers ',' IDENTIFIER
-      { $$ = list_from_identifier($1, $3, @3.lexical_pos); }
-  ;
-
-genvar_identifier_list
-  : IDENTIFIER
-      { $$ = list_from_identifier($1, @1.lexical_pos); }
-  | genvar_identifier_list ',' IDENTIFIER
       { $$ = list_from_identifier($1, $3, @3.lexical_pos); }
   ;
 
@@ -6011,7 +6017,7 @@ module_item
 
   | K_generate { check_in_gen_region(@1); } generate_item_list_opt K_endgenerate { in_gen_region = false; }
 
-  | K_genvar genvar_identifier_list ';'
+  | K_genvar list_of_identifiers ';'
       { pform_genvars(@1, $2); }
 
   | K_for '(' K_genvar_opt IDENTIFIER '=' expression ';'
@@ -6387,15 +6393,7 @@ value_parameter_assign_without_parameter
   // after a comma remains a parameter name that inherits the previous type. The
   // LRM allows data_type here, but not implicit_type.
 value_parameter_assign_with_explicit_type
-  : atomic_type IDENTIFIER dimensions_opt initializer_opt parameter_value_ranges_opt
-      { param_is_type = false;
-	param_type_restrict = {};
-	param_data_type = $1;
-	pform_set_parameter(@2, $2, param_is_local,
-			    param_is_type, param_type_restrict,
-			    param_data_type, $3, $4, $5);
-      }
-  | ps_type_identifier_dim IDENTIFIER dimensions_opt initializer_opt parameter_value_ranges_opt
+  : data_type IDENTIFIER dimensions_opt initializer_opt parameter_value_ranges_opt
       { param_is_type = false;
 	param_type_restrict = {};
 	param_data_type = $1;
@@ -7676,8 +7674,8 @@ statement_item /* This is roughly statement_item in the LRM */
         yyerror(@1, "sorry: ->> with repeat event control is not currently supported.");
       }
 
-  | procedural_assertion_statement
-      { $$ = $1; }
+  | procedural_assertion_label_opt procedural_assertion_statement
+      { $$ = $1 ? pform_pop_statement_scope($2) : $2; }
 
   | loop_statement
       { $$ = $1; }
@@ -8163,7 +8161,7 @@ udp_output_sym
      makes for these ports are scoped within the UDP, so there is no
      hierarchy involved. */
 udp_port_decl
-  : K_input udp_port_list ';'
+  : K_input list_of_identifiers ';'
       { $$ = pform_make_udp_input_ports($2); }
   | K_output IDENTIFIER ';'
       { perm_string pname = lex_strings.make($2);
@@ -8205,13 +8203,6 @@ udp_port_decls
       }
   ;
 
-udp_port_list
-  : IDENTIFIER
-      { $$ = list_from_identifier($1, @1.lexical_pos); }
-  | udp_port_list ',' IDENTIFIER
-      { $$ = list_from_identifier($1, $3, @3.lexical_pos); }
-  ;
-
 udp_reg_opt
   : K_reg  { $$ = true; }
   |        { $$ = false; };
@@ -8228,7 +8219,7 @@ udp_primitive
 	   format. The ports are simply names in the port list, and the
 	   declarations are in the body. */
 
-  : K_primitive IDENTIFIER '(' udp_port_list ')' ';'
+  : K_primitive IDENTIFIER '(' list_of_identifiers ')' ';'
     udp_port_decls
     udp_init_opt
     udp_body
