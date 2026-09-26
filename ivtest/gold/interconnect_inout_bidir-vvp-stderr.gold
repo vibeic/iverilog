@@ -1,0 +1,1 @@
+Warning: inout port tb.dut.u_pad.PAD is driven from both sides (or the design was not compiled with '-ginterconnect'); an interconnect delay on it cannot be applied and is ignored.

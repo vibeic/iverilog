@@ -1,0 +1,2 @@
+ivltests/interconnect_inout_coerce.v:15: warning: input port i is coerced to inout.
+ivltests/interconnect_inout_coerce.v:16: warning: output port o is coerced to inout.

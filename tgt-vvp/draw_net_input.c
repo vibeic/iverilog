@@ -184,6 +184,12 @@ static int nexus_drive_is_strength_aware(ivl_nexus_ptr_t nptr)
 		  return 1;
 	    if (ivl_logic_type(logic) == IVL_LO_CMOS)
 		  return 1;
+	      /* A module port buffer (-ginterconnect) only isolates
+	         the port. It is transparent to strengths, so the net
+	         it drives must keep the strengths it passes on. */
+	    if (ivl_logic_type(logic) == IVL_LO_BUFT
+		&& ivl_logic_port_buffer(logic))
+		  return 1;
       }
 
       return 0;

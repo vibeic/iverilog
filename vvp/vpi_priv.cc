@@ -1761,6 +1761,30 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
       vvp_net_t* net2 = port2->get_port();
 
       if (net1 == nullptr || net2 == nullptr) {
+	      // With -ginterconnect the compiler gives an inout port a
+	      // directed buffer only when the design drives it from one
+	      // side. A delay on a port driven from both sides would need
+	      // a bidirectional delay element, which vvp does not have.
+	    vpiPortInfo*bidir = nullptr;
+	    if (net1 == nullptr && port1->get_direction() == vpiInout)
+		  bidir = port1;
+	    else if (net2 == nullptr && port2->get_direction() == vpiInout)
+		  bidir = port2;
+	    if (bidir) {
+		  vpiHandle bidir_scope = vpi_handle(vpiScope, bidir);
+		  std::string bidir_name;
+		  if (bidir_scope) {
+			bidir_name = vpi_get_str(vpiFullName, bidir_scope);
+			bidir_name += ".";
+		  }
+		  bidir_name += vpi_get_str(vpiName, bidir);
+		  fprintf(stderr, "Warning: inout port %s is driven from "
+			  "both sides (or the design was not compiled with "
+			  "'-ginterconnect'); an interconnect delay on it "
+			  "cannot be applied and is ignored.\n",
+			  bidir_name.c_str());
+		  return nullptr;
+	    }
 	    fprintf(stderr, "Error: Could not find net. "
 		    "Did you run iverilog with '-ginterconnect'?\n");
 	    return nullptr;

@@ -83,7 +83,6 @@ br_gh1181			vvp_tests/br_gh1181.json
 br_gh1184			vvp_tests/br_gh1184.json
 br_gh1242			vvp_tests/br_gh1242.json
 br_gh1248			vvp_tests/br_gh1248.json
-interconnect_inout		vvp_tests/interconnect_inout.json
 br_gh1256a			vvp_tests/br_gh1256a.json
 br_gh1256b			vvp_tests/br_gh1256b.json
 br_gh1258a			vvp_tests/br_gh1258a.json
@@ -260,6 +259,11 @@ sdf_interconnect1		vvp_tests/sdf_interconnect1.json
 sdf_interconnect2		vvp_tests/sdf_interconnect2.json
 sdf_interconnect3		vvp_tests/sdf_interconnect3.json
 sdf_interconnect4		vvp_tests/sdf_interconnect4.json
+interconnect_inout		vvp_tests/interconnect_inout.json
+interconnect_inout_bidir	vvp_tests/interconnect_inout_bidir.json
+interconnect_inout_coerce	vvp_tests/interconnect_inout_coerce.json
+interconnect_inout_in		vvp_tests/interconnect_inout_in.json
+interconnect_inout_strength	vvp_tests/interconnect_inout_strength.json
 sf_countbits_fail		vvp_tests/sf_countbits_fail.json
 sf_countones_fail		vvp_tests/sf_countones_fail.json
 sf_isunknown_fail		vvp_tests/sf_isunknown_fail.json

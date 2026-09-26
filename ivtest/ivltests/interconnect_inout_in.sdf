@@ -1,0 +1,16 @@
+(DELAYFILE
+ (SDFVERSION "3.0")
+ (DESIGN "top")
+ (DIVIDER .)
+ (TIMESCALE 1ns)
+ (CELL
+  (CELLTYPE "top")
+  (INSTANCE)
+  (DELAY
+   (ABSOLUTE
+    (INTERCONNECT a u_pa.PAD (0.700:0.700:0.700))
+    (INTERCONNECT b u_pb.PAD (1.200:1.200:1.200))
+   )
+  )
+ )
+)

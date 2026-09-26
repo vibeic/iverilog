@@ -1,0 +1,7 @@
+{
+    "__comment" : "Port coercion sees an inout port connection under -ginterconnect as the direct connection it stands for (the gold file is the output without -ginterconnect).",
+    "type"          : "normal",
+    "source"        : "interconnect_inout_coerce.v",
+    "gold"          : "interconnect_inout_coerce",
+    "iverilog-args" : [ "-ginterconnect" ]
+}

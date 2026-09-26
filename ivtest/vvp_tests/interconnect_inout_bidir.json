@@ -1,0 +1,7 @@
+{
+    "__comment" : "An SDF INTERCONNECT on an inout port driven from both sides is reported and ignored; values are those of an undelayed simulation.",
+    "type"          : "normal",
+    "source"        : "interconnect_inout_bidir.v",
+    "gold"          : "interconnect_inout_bidir",
+    "iverilog-args" : [ "-Ttyp", "-ginterconnect", "-gspecify" ]
+}

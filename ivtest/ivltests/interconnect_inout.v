@@ -1,7 +1,7 @@
 // An SDF INTERCONNECT whose driver is an INOUT port (a bidirectional pad
-// terminal wired to a top-level output) must carry its delay, as the one from
-// an output port does. Today -ginterconnect isolates only input and output
-// ports, so this is refused: "Could not find intermodpath!".
+// terminal wired to a top-level output) carries its delay, as the one from
+// an output port does. Nothing outside drives the pad's net, so
+// -ginterconnect gives the inout port a buffer from the inside out.
 `timescale 1ns/1ps
 
 module tb;
@@ -11,8 +11,8 @@ module tb;
   top dut(.a(a), .p(p), .q(q));
 
   initial begin
-    $monitor("%.3f: a=%b p=%b q=%b", $realtime, a, p, q);
     $sdf_annotate("ivltests/interconnect_inout.sdf", dut);
+    $monitor("%.3f: a=%b p=%b q=%b", $realtime, a, p, q);
     a = 1'b0;
     #10 a = 1'b1;
     #10 $finish(0);

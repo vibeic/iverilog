@@ -35,6 +35,8 @@
 # include  <iostream>
 # include  <sstream>
 # include  <list>
+# include  <map>
+# include  <vector>
 # include  "pform.h"
 # include  "PClass.h"
 # include  "PEvent.h"
@@ -1140,11 +1142,96 @@ NetNet*PGModule::resize_net_to_port_(Design*des, NetScope*scope,
       return tmp;
 }
 
+/*
+ * An SDF INTERCONNECT delay is carried by the port buffer that
+ * -ginterconnect places on a module port (vvp inserts the delay between
+ * the buffer of the driving port and the buffer of the loaded port). A
+ * buffer has a direction, and vvp has no bidirectional delay element, so
+ * an inout port can only be given one when the finished netlist proves
+ * that the port carries signal in one direction only: every possible
+ * driver of the net sits on one side of the port, and nothing on the
+ * other side can drive it. A buffer from the driven side to the undriven
+ * side is then value- and strength-identical to the direct connection.
+ *
+ * During elaboration each inout port of a single-instance module is
+ * connected through a zero-delay tran placeholder and recorded here;
+ * resolve_inout_interconnect_ports() decides each one once the whole
+ * design is elaborated.
+ */
+namespace {
+struct inout_interconnect_port_t {
+      NetTran*tran;       // placeholder: pin(0) outside, pin(1) inside
+      NetNet*port;        // the net of the port inside the instance
+      NetNet*sig;         // the net connected to the port outside
+      NetScope*scope;     // the instance scope (owner of the port info)
+      int port_idx;
+      bool keep_tran;     // isolated anyway (a delay path destination)
+      LineInfo line;
+};
+}
+static std::vector<inout_interconnect_port_t> inout_interconnect_ports;
+static std::map<const NetPins*, NetTran*> inout_interconnect_placeholders;
+
+/*
+ * The placeholders stand for direct connections until they are
+ * resolved, so the checks made while elaborating the rest of the design
+ * must see the nexus as if they were: the nexus and every nexus joined
+ * to it through a placeholder.
+ */
+static void nexus_across_placeholders(Nexus*nex, std::vector<Nexus*>&group)
+{
+      group.push_back(nex);
+      if (inout_interconnect_placeholders.empty())
+	    return;
+
+      for (size_t idx = 0; idx < group.size(); idx += 1) {
+	    for (const Link*cur = group[idx]->first_nlink(); cur; cur = cur->next_nlink()) {
+		  const NetPins*obj;
+		  unsigned pin;
+		  cur->cur_link(obj, pin);
+		  std::map<const NetPins*, NetTran*>::const_iterator ph
+			= inout_interconnect_placeholders.find(obj);
+		  if (ph == inout_interconnect_placeholders.end())
+			continue;
+		  Nexus*other = ph->second->pin(pin == 0 ? 1 : 0).nexus();
+		  if (std::find(group.begin(), group.end(), other) == group.end())
+			group.push_back(other);
+	    }
+      }
+}
+
+static bool drivers_present_across_placeholders(Nexus*nex)
+{
+      std::vector<Nexus*> group;
+      nexus_across_placeholders(nex, group);
+      for (size_t idx = 0; idx < group.size(); idx += 1) {
+	    if (group[idx]->drivers_present())
+		  return true;
+      }
+      return false;
+}
+
+static bool has_floating_input_across_placeholders(Nexus*nex)
+{
+      std::vector<Nexus*> group;
+      nexus_across_placeholders(nex, group);
+      bool found_input = false;
+      for (size_t idx = 0; idx < group.size(); idx += 1) {
+	    for (const Link*cur = group[idx]->first_nlink(); cur; cur = cur->next_nlink()) {
+		  if (cur->get_dir() == Link::OUTPUT)
+			return false;
+		  if (cur->get_dir() == Link::INPUT)
+			found_input = true;
+	    }
+      }
+      return found_input;
+}
+
 static bool need_bufz_for_input_port(const vector<NetNet*>&prts)
 {
       if (prts.empty()) return false;
       if (prts[0]->port_type() != NetNet::PINPUT) return false;
-      if (prts[0]->pin(0).nexus()->drivers_present()) return true;
+      if (drivers_present_across_placeholders(prts[0]->pin(0).nexus())) return true;
       return false;
 }
 
@@ -1199,6 +1286,131 @@ static void isolate_and_connect(Design*des, NetScope*scope, const PGModule*mod,
 	    ivl_assert(*mod, 0);
 	    break;
       }
+}
+
+/*
+ * Can anything other than the placeholder "self" drive this nexus? The
+ * answer must be conservative: anything that may put a value on the
+ * nexus, or that makes the nexus resolve differently when it is split
+ * from the other side, counts as a driver.
+ */
+static bool nexus_may_be_driven(const Nexus*nex, const NetTran*self)
+{
+      for (const Link*cur = nex->first_nlink(); cur; cur = cur->next_nlink()) {
+	    const NetPins*obj;
+	    unsigned pin;
+	    cur->cur_link(obj, pin);
+	    if (obj == self)
+		  continue;
+
+	    if (cur->get_dir() == Link::OUTPUT)
+		  return true;
+	    if (cur->get_dir() == Link::INPUT)
+		  continue;
+
+	    const NetNet*net = dynamic_cast<const NetNet*>(obj);
+	      // Any other passive object (a tran, a switch, another inout
+	      // placeholder, a branch) may carry a value onto the nexus.
+	    if (net == 0)
+		  return true;
+
+	    switch (net->type()) {
+		case NetNet::WIRE:
+		case NetNet::TRI:
+		case NetNet::UNRESOLVED_WIRE:
+		case NetNet::IMPLICIT:
+		  break;
+		default:
+		    // reg, wand/wor, tri0/tri1, supply0/supply1, trireg
+		    // and anything else with its own drive or resolution.
+		  return true;
+	    }
+
+	      // The net is the target of a procedural force or assign.
+	    if (net->peek_lref() > 0)
+		  return true;
+
+	      // An input or inout port of a root module is driven by
+	      // whatever sits outside the design (e.g. VPI).
+	    const NetScope*nscope = net->scope();
+	    if (nscope && nscope->parent() == 0
+		&& (net->port_type() == NetNet::PINPUT
+		    || net->port_type() == NetNet::PINOUT))
+		  return true;
+      }
+
+      return false;
+}
+
+static void resolve_inout_interconnect_ports(Design*des)
+{
+      const size_t count = inout_interconnect_ports.size();
+      std::vector<bool> done (count, false);
+
+	// Resolving a port turns its placeholder into a buffer, which
+	// drives only its own output side, so it can prove another port
+	// on its input side undriven. Iterate until nothing changes.
+      bool changed = true;
+      while (changed) {
+	    changed = false;
+	    for (size_t idx = 0; idx < count; idx += 1) {
+		  if (done[idx]) continue;
+		  inout_interconnect_port_t&cur = inout_interconnect_ports[idx];
+		  const Nexus*outside = cur.tran->pin(0).nexus();
+		  const Nexus*inside  = cur.tran->pin(1).nexus();
+
+		  bool inside_drives;
+		  if (! nexus_may_be_driven(outside, cur.tran))
+			inside_drives = true;
+		  else if (! nexus_may_be_driven(inside, cur.tran))
+			inside_drives = false;
+		  else
+			continue;
+
+		  unsigned wid = cur.sig->vector_width();
+		  inout_interconnect_placeholders.erase(cur.tran);
+		  delete cur.tran;
+		  cur.tran = 0;
+
+		  NetBUFZ*buf = new NetBUFZ(cur.scope, cur.scope->local_symbol(),
+					    wid, true, cur.port_idx);
+		  buf->set_line(cur.line);
+		  des->add_node(buf);
+		  if (inside_drives) {
+			connect(buf->pin(1), cur.port->pin(0));
+			connect(buf->pin(0), cur.sig->pin(0));
+		  } else {
+			connect(buf->pin(1), cur.sig->pin(0));
+			connect(buf->pin(0), cur.port->pin(0));
+		  }
+
+		  if (debug_elaborate) {
+			cerr << cur.line.get_fileline() << ": debug: inout port "
+			     << scope_path(cur.scope) << "." << cur.port->name()
+			     << " is driven only from the "
+			     << (inside_drives ? "inside" : "outside")
+			     << "; isolated with a directed port buffer." << endl;
+		  }
+
+		  done[idx] = true;
+		  changed = true;
+	    }
+      }
+
+	// The rest are (or may be) driven from both sides. Restore the
+	// connection they would have without -ginterconnect: the delay of
+	// an SDF INTERCONNECT on them is reported and ignored at run time.
+      for (size_t idx = 0; idx < count; idx += 1) {
+	    if (done[idx]) continue;
+	    inout_interconnect_port_t&cur = inout_interconnect_ports[idx];
+	    if (cur.keep_tran) continue;
+	    delete cur.tran;
+	    cur.tran = 0;
+	    connect(cur.port->pin(0), cur.sig->pin(0));
+      }
+
+      inout_interconnect_ports.clear();
+      inout_interconnect_placeholders.clear();
 }
 
 void elaborate_unpacked_port(Design *des, NetScope *scope, NetNet *port_net,
@@ -1892,7 +2104,7 @@ void PGModule::elaborate_mod_(Design*des, const Module*rmod, NetScope*scope) con
 	    ivl_assert(*this, prts_vector_width % instance.size() == 0);
 
 	    if (!prts.empty() && (prts[0]->port_type() == NetNet::PINPUT)
-	        && prts[0]->pin(0).nexus()->drivers_present()
+	        && drivers_present_across_placeholders(prts[0]->pin(0).nexus())
 	        && pins[idx]->is_collapsible_net(des, scope,
 	                                         prts[0]->port_type())) {
                   prts[0]->port_type(NetNet::PINOUT);
@@ -1903,7 +2115,7 @@ void PGModule::elaborate_mod_(Design*des, const Module*rmod, NetScope*scope) con
 
 	    if (!prts.empty() && (prts[0]->port_type() == NetNet::POUTPUT)
 	        && (prts[0]->type() != NetNet::REG)
-	        && prts[0]->pin(0).nexus()->has_floating_input()
+	        && has_floating_input_across_placeholders(prts[0]->pin(0).nexus())
 	        && pins[idx]->is_collapsible_net(des, scope,
 	                                         prts[0]->port_type())) {
                   prts[0]->port_type(NetNet::PINOUT);
@@ -2348,7 +2560,33 @@ void PGModule::elaborate_mod_(Design*des, const Module*rmod, NetScope*scope) con
 		    // that are a delay path destination, to avoid
 		    // the delay being applied to other drivers of
 		    // the external signal.
-		  if (prts[0]->delay_paths() > 0 || (gn_interconnect_flag == true && ptype == NetNet::POUTPUT)) {
+		  if (gn_interconnect_flag == true && ptype == NetNet::PINOUT
+		      && instance.size() == 1
+		      && sig->vector_width() == prts[0]->vector_width()) {
+			  // The direction of an inout port buffer is only
+			  // known once the whole design is elaborated; see
+			  // resolve_inout_interconnect_ports().
+			NetScope* inner_scope = scope->instance_arrays[get_name()][0];
+			NetTran*tmp = new NetTran(inner_scope, inner_scope->local_symbol(),
+						  sig->vector_width(),
+						  sig->vector_width(), 0);
+			tmp->set_line(*this);
+			des->add_node(tmp);
+			connect(tmp->pin(1), prts[0]->pin(0));
+			connect(tmp->pin(0), sig->pin(0));
+
+			inout_interconnect_port_t rec;
+			rec.tran = tmp;
+			rec.port = prts[0];
+			rec.sig = sig;
+			rec.scope = inner_scope;
+			rec.port_idx = idx;
+			rec.keep_tran = prts[0]->delay_paths() > 0;
+			rec.line = *this;
+			inout_interconnect_ports.push_back(rec);
+			inout_interconnect_placeholders[tmp] = tmp;
+
+		  } else if (prts[0]->delay_paths() > 0 || (gn_interconnect_flag == true && ptype == NetNet::POUTPUT)) {
 			  // FIXME improve this for multiple module instances
 			NetScope* inner_scope = scope->instance_arrays[get_name()][0];
 
@@ -8360,9 +8598,15 @@ Design* elaborate(list<perm_string>roots)
       }
 
       if (rc == false) {
+	    inout_interconnect_ports.clear();
+	    inout_interconnect_placeholders.clear();
 	    delete des;
 	    return 0;
       }
+
+	// With the netlist complete, give each inout port a directed
+	// buffer for -ginterconnect where only one side drives it.
+      resolve_inout_interconnect_ports(des);
 
 	// Now that everything is fully elaborated verify that we do
 	// not have an always block with no delay (an infinite loop),
