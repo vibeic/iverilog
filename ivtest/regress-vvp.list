@@ -95,6 +95,7 @@ br_gh1385			vvp_tests/br_gh1385.json
 br_gh1385a			vvp_tests/br_gh1385a.json
 br_gh1385b			vvp_tests/br_gh1385b.json
 br_gh1385c			vvp_tests/br_gh1385c.json
+br_gh1512			vvp_tests/br_gh1512.json
 ca_time_real			vvp_tests/ca_time_real.json
 case1				vvp_tests/case1.json
 case2				vvp_tests/case2.json
@@ -388,6 +389,7 @@ sv_class_prop_nest_real1	vvp_tests/sv_class_prop_nest_real1.json
 sv_class_prop_nest_str1		vvp_tests/sv_class_prop_nest_str1.json
 sv_class_prop_nest_vec1		vvp_tests/sv_class_prop_nest_vec1.json
 sv_class_queue_prop_methods	vvp_tests/sv_class_queue_prop_methods.json
+sv_class_static_array		vvp_tests/sv_class_static_array.json
 sv_class_task_expr_fail	vvp_tests/sv_class_task_expr_fail.json
 sv_const1			vvp_tests/sv_const1.json
 sv_const2			vvp_tests/sv_const2.json

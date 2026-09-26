@@ -596,8 +596,16 @@ NetExpr* PEAssignPattern::elaborate_expr_array_(Design *des, NetScope *scope,
       vector<NetExpr*> elem_exprs (parms_.size());
       size_t elem_idx = up ? 0 : parms_.size() - 1;
       for (size_t idx = 0 ; idx < parms_.size() ; idx += 1) {
-	    elem_exprs[elem_idx] = elaborate_rval_expr(des, scope, elem_type,
-						       parms_[idx], need_const);
+	    NetExpr* tmp = elaborate_rval_expr(des, scope, elem_type,
+	                                       parms_[idx], need_const);
+	      // Trim the expression if it is too large and a type that
+	      // can be trimmed.
+	    if ((tmp->expr_width() > elem_type->packed_width()) &&
+		((elem_type->base_type() == IVL_VT_LOGIC) ||
+		 (elem_type->base_type() == IVL_VT_BOOL))) {
+		  tmp = new NetESelect(tmp, 0, elem_type->packed_width());
+	    }
+	    elem_exprs[elem_idx] = tmp;
 	    if (up)
 		  elem_idx++;
 	    else
@@ -3126,17 +3134,6 @@ static NetExpr* check_for_struct_members(const LineInfo*li,
       return sel;
 }
 
-static NetExpr* class_static_property_expression(const LineInfo*li,
-						 const netclass_t*class_type,
-						 perm_string name)
-{
-      NetNet*sig = class_type->find_static_property(name);
-      ivl_assert(*li, sig);
-      NetESignal*expr = new NetESignal(sig);
-      expr->set_line(*li);
-      return expr;
-}
-
 NetExpr* PEIdent::elaborate_expr_class_field_(Design*des, NetScope*scope,
 					      const symbol_search_results &sr,
 					      unsigned expr_wid,
@@ -3193,8 +3190,11 @@ NetExpr* PEIdent::elaborate_expr_class_field_(Design*des, NetScope*scope,
 
       if (qual.test_static()) {
 	    perm_string prop_name = lex_strings.make(class_type->get_prop_name(pidx));
-	    return class_static_property_expression(this, class_type,
-						    prop_name);
+	    NetNet*sig = class_type->find_static_property(prop_name);
+	    ivl_assert(*this, sig);
+
+	    return elaborate_expr_net(des, scope, sig, sig->scope(),
+				      expr_wid, flags);
       }
 
       NetExpr *canon_index = nullptr;
