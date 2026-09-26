@@ -874,6 +874,8 @@ void compile_cleanup(void)
 
       compile_errors += nerrs;
 
+      compile_inout_port_buffers_resolve();
+
       if (verbose_flag) {
 	    fprintf(stderr, " ... Removing symbol tables\n");
 	    fflush(stderr);

@@ -663,6 +663,9 @@ void compile_functor(char*label, char*type, unsigned width,
       vvp_net_t*net = new vvp_net_t;
       net->fun = obj;
 
+      if (dynamic_cast<vvp_fun_buft*>(obj) && argc >= 1)
+	    compile_note_buft_input(net, argv[0].text);
+
       inputs_connect(net, argc, argv);
       free(argv);
 

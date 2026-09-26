@@ -801,6 +801,10 @@ void __vpiSignal::get_bit_value(const struct __vpiBit*bit, p_vpi_value vp)
       };
 }
 
+static void inout_port_sources(vvp_net_t*node, std::vector<vvp_net_t*>&out);
+static void PV_put_node_(vvp_net_t*net, bool net_flag, int flags,
+			 const vvp_vector4_t&val, int base, unsigned width);
+
 vpiHandle __vpiSignal::put_bit_value(struct __vpiBit*bit, p_vpi_value vp, int flags)
 {
       unsigned index = bit->get_norm_index();
@@ -812,6 +816,15 @@ vpiHandle __vpiSignal::put_bit_value(struct __vpiBit*bit, p_vpi_value vp, int fl
 	                    "currently support force/release.\n",
 	                    bit->as_bit.vpi_get_str(vpiFullName));
 	    return NULL;
+      }
+
+	// Also deposit on the nets behind -ginterconnect inout port
+	// buffers (see signal_put_value).
+      if (get_type_code() == vpiNet) {
+	    std::vector<vvp_net_t*> sources;
+	    inout_port_sources(node, sources);
+	    for (size_t idx = sources.size() ; idx > 0 ; idx -= 1)
+		  PV_put_node_(sources[idx-1], true, flags, val, index, 1);
       }
 
       if ((get_type_code() == vpiNet) &&
@@ -958,6 +971,48 @@ static vvp_vector4_t from_stringval(const char*str, unsigned wid)
       return val;
 }
 
+/*
+ * A VPI write on a net across an inout port that -ginterconnect gave a
+ * directed buffer must act as it does on the single net of the direct
+ * connection. Collect the nodes of the nets that the buffers read,
+ * nearest first: the write is applied to them (farthest first) before
+ * the node that was written. The buffers then carry the new value
+ * onward, and the written net takes it at once even if an SDF
+ * INTERCONNECT delays the buffer.
+ */
+static void inout_port_sources(vvp_net_t*node, std::vector<vvp_net_t*>&out)
+{
+      for (vvp_net_t*cur = vpip_inout_port_source(node)
+		 ; cur && out.size() < 4096
+		 ; cur = vpip_inout_port_source(cur)) {
+	    if (dynamic_cast<vvp_wire_base*>(cur->fil) == 0)
+		  break;
+	    if (node->fil && cur->fil->filter_size() != node->fil->filter_size())
+		  break;
+	    out.push_back(cur);
+      }
+}
+
+static void signal_put_node_(vvp_net_t*node, bool net_flag, int flags,
+			     const vvp_vector4_t&val)
+{
+      vvp_net_ptr_t dest(node, 0);
+
+      if (flags == vpiReleaseFlag) {
+	    assert(node->fil);
+	    node->fil->force_unlink();
+	    node->fil->release(dest, net_flag);
+	    node->fun->force_flag(true);
+      } else if (flags == vpiForceFlag) {
+	    vvp_vector2_t mask (vvp_vector2_t::FILL1, val.size());
+	    node->force_vec4(val, mask);
+      } else if (net_flag && !dynamic_cast<vvp_island_port*>(node->fun)) {
+	    node->send_vec4(val, vthread_get_wt_context());
+      } else {
+	    vvp_send_vec4(dest, val, vthread_get_wt_context());
+      }
+}
+
 static vpiHandle signal_put_value(vpiHandle ref, s_vpi_value*vp, int flags)
 {
       unsigned wid;
@@ -967,6 +1022,10 @@ static vpiHandle signal_put_value(vpiHandle ref, s_vpi_value*vp, int flags)
 
       bool net_flag = ref->get_type_code()==vpiNet;
 
+      std::vector<vvp_net_t*> sources;
+      if (net_flag)
+	    inout_port_sources(rfp->node, sources);
+
 	/* If this is a release, then we are not really putting a
 	   value. Instead, issue a release "command" to the signal
 	   node to cause it to release a forced value. Note that
@@ -974,6 +1033,8 @@ static vpiHandle signal_put_value(vpiHandle ref, s_vpi_value*vp, int flags)
 	   the calculations immediately so we can return the
 	   released value. */
       if (flags == vpiReleaseFlag) {
+	    for (size_t idx = sources.size() ; idx > 0 ; idx -= 1)
+		  signal_put_node_(sources[idx-1], net_flag, flags, vvp_vector4_t());
 	    assert(rfp->node->fil);
 	    rfp->node->fil->force_unlink();
 	    rfp->node->fil->release(dest, net_flag);
@@ -990,6 +1051,9 @@ static vpiHandle signal_put_value(vpiHandle ref, s_vpi_value*vp, int flags)
 	    : (rfp->lsb.get_value() - rfp->msb.get_value() + 1);
 
       vvp_vector4_t val = vec4_from_vpi_value(vp, wid);
+
+      for (size_t idx = sources.size() ; idx > 0 ; idx -= 1)
+	    signal_put_node_(sources[idx-1], net_flag, flags, val);
 
       if (flags == vpiForceFlag) {
 	    vvp_vector2_t mask (vvp_vector2_t::FILL1, wid);
@@ -1469,6 +1533,75 @@ static void PV_get_value(vpiHandle ref, p_vpi_value vp)
       }
 }
 
+/*
+ * Put a part-select value (or release it) on the net of this node; the
+ * value, base and width are already clipped to the net.
+ */
+static void PV_put_node_(vvp_net_t*net, bool net_flag, int flags,
+			 const vvp_vector4_t&val, int base, unsigned width)
+{
+      vvp_signal_value*sig = dynamic_cast<vvp_signal_value*>(net->fil);
+      assert(sig);
+      unsigned sig_size = sig->value_size();
+      bool full_sig = base == 0 && width == sig_size;
+
+      vvp_net_ptr_t dest(net, 0);
+
+	/* If this is a release, then we are not really putting a
+	   value. Instead, issue a release "command" to the signal
+	   node to cause it to release a forced value.  Note that
+	   if this net is attached to an island, we need to rerun
+	   the calculations immediately so we can return the
+	   released value.*/
+      if (flags == vpiReleaseFlag) {
+	    assert(net->fil);
+	      // XXXX Can't really do this if this is a partial release?
+	    net->fil->force_unlink();
+	    if (full_sig) {
+		  net->fil->release(dest, net_flag);
+	    } else {
+		  net->fil->release_pv(dest, base, width, net_flag);
+	    }
+	    net->fun->force_flag(true);
+	    return;
+      }
+
+      if (flags == vpiForceFlag) {
+	    if (full_sig) {
+		  vvp_vector2_t mask (vvp_vector2_t::FILL1, sig_size);
+		  net->force_vec4(val, mask);
+	    } else {
+		  vvp_vector2_t mask (vvp_vector2_t::FILL0, sig_size);
+		  for (unsigned idx = 0 ; idx < width ; idx += 1)
+		        mask.set_bit(base+idx, 1);
+
+		  vvp_vector4_t tmp (sig_size, BIT4_Z);
+
+		    // vvp_net_t::force_vec4 propagates all the bits of the
+		    // forced vector value, regardless of the mask. This
+		    // ensures the unforced bits retain their current value.
+		  sig->vec4_value(tmp);
+
+		  tmp.set_vec(base, val);
+		  net->force_vec4(tmp, mask);
+	    }
+      } else if (net_flag && !dynamic_cast<vvp_island_port*>(net->fun)) {
+	    if (full_sig) {
+		  net->send_vec4(val, vthread_get_wt_context());
+	    } else {
+		  net->send_vec4_pv(val, base, sig_size,
+		                    vthread_get_wt_context());
+	    }
+      } else {
+	    if (full_sig) {
+		  vvp_send_vec4(dest, val, vthread_get_wt_context());
+	    } else {
+		  vvp_send_vec4_pv(dest, val, base, sig_size,
+	                           vthread_get_wt_context());
+	    }
+      }
+}
+
 static vpiHandle PV_put_value(vpiHandle ref, p_vpi_value vp, int flags)
 {
       struct __vpiPV*rfp = dynamic_cast<__vpiPV*>(ref);
@@ -1512,63 +1645,18 @@ static vpiHandle PV_put_value(vpiHandle ref, p_vpi_value vp, int flags)
 
       assert(rfp->parent);
       bool net_flag = rfp->parent->get_type_code()==vpiNet;
-      bool full_sig = base == 0 && width == sig_size;
 
-      vvp_net_ptr_t dest(rfp->net, 0);
+      std::vector<vvp_net_t*> sources;
+      if (net_flag)
+	    inout_port_sources(rfp->net, sources);
+      for (size_t idx = sources.size() ; idx > 0 ; idx -= 1)
+	    PV_put_node_(sources[idx-1], net_flag, flags, val, base, width);
 
-	/* If this is a release, then we are not really putting a
-	   value. Instead, issue a release "command" to the signal
-	   node to cause it to release a forced value.  Note that
-	   if this net is attached to an island, we need to rerun
-	   the calculations immediately so we can return the
-	   released value.*/
+      PV_put_node_(rfp->net, net_flag, flags, val, base, width);
+
       if (flags == vpiReleaseFlag) {
-	    assert(rfp->net->fil);
-	      // XXXX Can't really do this if this is a partial release?
-	    rfp->net->fil->force_unlink();
-	    if (full_sig) {
-		  rfp->net->fil->release(dest, net_flag);
-	    } else {
-		  rfp->net->fil->release_pv(dest, base, width, net_flag);
-	    }
-	    rfp->net->fun->force_flag(true);
 	    PV_get_value(ref, vp);
 	    return ref;
-      }
-
-      if (flags == vpiForceFlag) {
-	    if (full_sig) {
-		  vvp_vector2_t mask (vvp_vector2_t::FILL1, sig_size);
-		  rfp->net->force_vec4(val, mask);
-	    } else {
-		  vvp_vector2_t mask (vvp_vector2_t::FILL0, sig_size);
-		  for (unsigned idx = 0 ; idx < width ; idx += 1)
-		        mask.set_bit(base+idx, 1);
-
-		  vvp_vector4_t tmp (sig_size, BIT4_Z);
-
-		    // vvp_net_t::force_vec4 propagates all the bits of the
-		    // forced vector value, regardless of the mask. This
-		    // ensures the unforced bits retain their current value.
-		  sig->vec4_value(tmp);
-
-		  tmp.set_vec(base, val);
-		  rfp->net->force_vec4(tmp, mask);
-	    }
-      } else if (net_flag && !dynamic_cast<vvp_island_port*>(rfp->net->fun)) {
-	    if (full_sig) {
-		  rfp->net->send_vec4(val, vthread_get_wt_context());
-	    } else {
-		  rfp->net->send_vec4_pv(val, base, sig_size,
-		                         vthread_get_wt_context());
-	    }
-      } else {
-	    if (full_sig) {
-		  vvp_send_vec4(dest, val, vthread_get_wt_context());
-	    } else {
-		  vvp_send_vec4_pv(dest, val, base, sig_size,
-	                           vthread_get_wt_context());
-	    }
       }
       return 0;
 }

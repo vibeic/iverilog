@@ -36,6 +36,7 @@
 # include  <sstream>
 # include  <list>
 # include  <map>
+# include  <set>
 # include  <vector>
 # include  "pform.h"
 # include  "PClass.h"
@@ -1166,6 +1167,7 @@ struct inout_interconnect_port_t {
       NetScope*scope;     // the instance scope (owner of the port info)
       int port_idx;
       bool keep_tran;     // isolated anyway (a delay path destination)
+      bool inside_drives; // the direction of the resolved buffer
       LineInfo line;
 };
 }
@@ -1184,6 +1186,9 @@ static void nexus_across_placeholders(Nexus*nex, std::vector<Nexus*>&group)
       if (inout_interconnect_placeholders.empty())
 	    return;
 
+      std::set<Nexus*> seen;
+      seen.insert(nex);
+
       for (size_t idx = 0; idx < group.size(); idx += 1) {
 	    for (const Link*cur = group[idx]->first_nlink(); cur; cur = cur->next_nlink()) {
 		  const NetPins*obj;
@@ -1194,7 +1199,7 @@ static void nexus_across_placeholders(Nexus*nex, std::vector<Nexus*>&group)
 		  if (ph == inout_interconnect_placeholders.end())
 			continue;
 		  Nexus*other = ph->second->pin(pin == 0 ? 1 : 0).nexus();
-		  if (std::find(group.begin(), group.end(), other) == group.end())
+		  if (seen.insert(other).second)
 			group.push_back(other);
 	    }
       }
@@ -1289,100 +1294,161 @@ static void isolate_and_connect(Design*des, NetScope*scope, const PGModule*mod,
 }
 
 /*
- * Can anything other than the placeholder "self" drive this nexus? The
- * answer must be conservative: anything that may put a value on the
- * nexus, or that makes the nexus resolve differently when it is split
- * from the other side, counts as a driver.
+ * Can this link, which is not an inout port placeholder, drive its
+ * nexus? The answer must be conservative: anything that may put a value
+ * on the nexus, or that makes the nexus resolve differently when it is
+ * split from the other side, counts as a driver.
  */
-static bool nexus_may_be_driven(const Nexus*nex, const NetTran*self)
+static bool link_may_drive(const Link*cur)
 {
-      for (const Link*cur = nex->first_nlink(); cur; cur = cur->next_nlink()) {
-	    const NetPins*obj;
-	    unsigned pin;
-	    cur->cur_link(obj, pin);
-	    if (obj == self)
-		  continue;
+      const NetPins*obj;
+      unsigned pin;
+      cur->cur_link(obj, pin);
 
-	    if (cur->get_dir() == Link::OUTPUT)
-		  return true;
-	    if (cur->get_dir() == Link::INPUT)
-		  continue;
+      if (cur->get_dir() == Link::OUTPUT)
+	    return true;
+      if (cur->get_dir() == Link::INPUT)
+	    return false;
 
-	    const NetNet*net = dynamic_cast<const NetNet*>(obj);
-	      // Any other passive object (a tran, a switch, another inout
-	      // placeholder, a branch) may carry a value onto the nexus.
-	    if (net == 0)
-		  return true;
+      const NetNet*net = dynamic_cast<const NetNet*>(obj);
+	// Any other passive object (a tran, a switch, a branch) may carry
+	// a value onto the nexus.
+      if (net == 0)
+	    return true;
 
-	    switch (net->type()) {
-		case NetNet::WIRE:
-		case NetNet::TRI:
-		case NetNet::UNRESOLVED_WIRE:
-		case NetNet::IMPLICIT:
-		  break;
-		default:
-		    // reg, wand/wor, tri0/tri1, supply0/supply1, trireg
-		    // and anything else with its own drive or resolution.
-		  return true;
-	    }
-
-	      // The net is the target of a procedural force or assign.
-	    if (net->peek_lref() > 0)
-		  return true;
-
-	      // An input or inout port of a root module is driven by
-	      // whatever sits outside the design (e.g. VPI).
-	    const NetScope*nscope = net->scope();
-	    if (nscope && nscope->parent() == 0
-		&& (net->port_type() == NetNet::PINPUT
-		    || net->port_type() == NetNet::PINOUT))
-		  return true;
+      switch (net->type()) {
+	  case NetNet::WIRE:
+	  case NetNet::TRI:
+	  case NetNet::UNRESOLVED_WIRE:
+	  case NetNet::IMPLICIT:
+	    break;
+	  default:
+	      // reg, wand/wor, tri0/tri1, supply0/supply1, trireg
+	      // and anything else with its own drive or resolution.
+	    return true;
       }
 
+	// The net is the target of a procedural force or assign.
+      if (net->peek_lref() > 0)
+	    return true;
+
+	// An input or inout port of a root module is driven by
+	// whatever sits outside the design (e.g. VPI).
+      const NetScope*nscope = net->scope();
+      if (nscope && nscope->parent() == 0
+	  && (net->port_type() == NetNet::PINPUT
+	      || net->port_type() == NetNet::PINOUT))
+	    return true;
+
       return false;
+}
+
+static bool link_is_placeholder(const Link*cur, const void*)
+{
+      const NetPins*obj;
+      unsigned pin;
+      cur->cur_link(obj, pin);
+      return inout_interconnect_placeholders.find(obj)
+	    != inout_interconnect_placeholders.end();
+}
+
+/*
+ * The decision below needs, for each nexus that an inout placeholder
+ * touches, the number of things that may drive it: the other links
+ * that may (counted once), the placeholders still unresolved (each of
+ * which may carry a value from its other side) and the port buffers
+ * already resolved to drive it. Nothing else in the netlist changes
+ * while the ports are resolved, so counting is exact, and each
+ * decision costs O(1) instead of a scan of the nexus. The nexus of a
+ * power or clock net carries one placeholder per instance, so a scan
+ * per port per pass made the pass quadratic (or worse) in the design
+ * size.
+ */
+namespace {
+struct inout_nexus_info_t {
+      unsigned drivers = 0;          // everything that may drive it
+      std::vector<size_t> ports;     // placeholders touching it
+};
 }
 
 static void resolve_inout_interconnect_ports(Design*des)
 {
       const size_t count = inout_interconnect_ports.size();
-      std::vector<bool> done (count, false);
+      if (count == 0) {
+	    inout_interconnect_placeholders.clear();
+	    return;
+      }
 
-	// Resolving a port turns its placeholder into a buffer, which
-	// drives only its own output side, so it can prove another port
-	// on its input side undriven. Iterate until nothing changes.
-      bool changed = true;
-      while (changed) {
-	    changed = false;
-	    for (size_t idx = 0; idx < count; idx += 1) {
+      std::map<const NetPins*, size_t> port_of_tran;
+      for (size_t idx = 0; idx < count; idx += 1)
+	    port_of_tran[inout_interconnect_ports[idx].tran] = idx;
+
+	// The nexus of each placeholder pin, found with one walk of each
+	// nexus (Link::nexus() walks the nexus, so asking every pin would
+	// be quadratic), and what may drive each of those nexa.
+      std::vector<Nexus*> nex_of (2*count, 0);
+      std::map<Nexus*, inout_nexus_info_t> info;
+      for (size_t idx = 0; idx < 2*count; idx += 1) {
+	    if (nex_of[idx]) continue;
+	    Nexus*nex = inout_interconnect_ports[idx/2].tran->pin(idx%2).nexus();
+	    inout_nexus_info_t&ni = info[nex];
+	    for (const Link*cur = nex->first_nlink(); cur; cur = cur->next_nlink()) {
+		  const NetPins*obj;
+		  unsigned pin;
+		  cur->cur_link(obj, pin);
+		  std::map<const NetPins*, size_t>::const_iterator ph
+			= port_of_tran.find(obj);
+		  if (ph != port_of_tran.end()) {
+			nex_of[2*ph->second + pin] = nex;
+			ni.ports.push_back(ph->second);
+			ni.drivers += 1;
+		  } else if (link_may_drive(cur)) {
+			ni.drivers += 1;
+		  }
+	    }
+      }
+
+      std::vector<bool> done (count, false);
+      std::vector<size_t> order;
+
+	// Resolve the ports in the order the original fixed-point loop
+	// did: passes in index order, where a port that a resolution
+	// may have freed is looked at again later in the same pass if it
+	// comes after the current one, else in the next pass. A port
+	// whose nexa did not change cannot change its answer.
+      std::set<size_t> pass;
+      for (size_t idx = 0; idx < count; idx += 1)
+	    pass.insert(idx);
+
+      while (! pass.empty()) {
+	    std::set<size_t> next;
+	    while (! pass.empty()) {
+		  size_t idx = *pass.begin();
+		  pass.erase(pass.begin());
 		  if (done[idx]) continue;
+
 		  inout_interconnect_port_t&cur = inout_interconnect_ports[idx];
-		  const Nexus*outside = cur.tran->pin(0).nexus();
-		  const Nexus*inside  = cur.tran->pin(1).nexus();
+		  Nexus*outside = nex_of[2*idx + 0];
+		  Nexus*inside  = nex_of[2*idx + 1];
+		  inout_nexus_info_t&out_info = info[outside];
+		  inout_nexus_info_t&in_info  = info[inside];
+		  unsigned own = (outside == inside) ? 2 : 1;
 
 		  bool inside_drives;
-		  if (! nexus_may_be_driven(outside, cur.tran))
+		  if (out_info.drivers <= own)
 			inside_drives = true;
-		  else if (! nexus_may_be_driven(inside, cur.tran))
+		  else if (in_info.drivers <= own)
 			inside_drives = false;
 		  else
 			continue;
 
-		  unsigned wid = cur.sig->vector_width();
-		  inout_interconnect_placeholders.erase(cur.tran);
-		  delete cur.tran;
-		  cur.tran = 0;
+		  done[idx] = true;
 
-		  NetBUFZ*buf = new NetBUFZ(cur.scope, cur.scope->local_symbol(),
-					    wid, true, cur.port_idx);
-		  buf->set_line(cur.line);
-		  des->add_node(buf);
-		  if (inside_drives) {
-			connect(buf->pin(1), cur.port->pin(0));
-			connect(buf->pin(0), cur.sig->pin(0));
-		  } else {
-			connect(buf->pin(1), cur.sig->pin(0));
-			connect(buf->pin(0), cur.port->pin(0));
-		  }
+		    // The placeholder no longer counts on either side;
+		    // the buffer drives its output side instead. So only
+		    // the input side has one possible driver less.
+		  inout_nexus_info_t&src_info = inside_drives ? in_info : out_info;
+		  src_info.drivers -= 1;
 
 		  if (debug_elaborate) {
 			cerr << cur.line.get_fileline() << ": debug: inout port "
@@ -1392,21 +1458,90 @@ static void resolve_inout_interconnect_ports(Design*des)
 			     << "; isolated with a directed port buffer." << endl;
 		  }
 
-		  done[idx] = true;
-		  changed = true;
+		  cur.inside_drives = inside_drives;
+		  order.push_back(idx);
+
+		    // A port on that nexus can only now find it undriven
+		    // (besides its own placeholder, at most two links).
+		  if (src_info.drivers <= 2) {
+			for (size_t jdx : src_info.ports) {
+			      if (done[jdx]) continue;
+			      if (jdx > idx) pass.insert(jdx);
+			      else next.insert(jdx);
+			}
+		  }
 	    }
+	    pass.swap(next);
+      }
+
+	// Now change the netlist. Take every placeholder that goes away
+	// out of its nexa with a single walk of each (unlinking a link
+	// one at a time walks the whole nexus).
+      std::set<const NetPins*> gone;
+      for (size_t idx = 0; idx < count; idx += 1) {
+	    if (done[idx] || !inout_interconnect_ports[idx].keep_tran)
+		  gone.insert(inout_interconnect_ports[idx].tran);
+      }
+      for (size_t idx = 0; idx < count; idx += 1)
+	    if (! gone.count(inout_interconnect_ports[idx].tran))
+		  inout_interconnect_placeholders.erase(inout_interconnect_ports[idx].tran);
+      for (std::map<Nexus*, inout_nexus_info_t>::iterator cur = info.begin()
+		 ; cur != info.end() ; ++ cur)
+	    cur->first->unlink_matching(link_is_placeholder, 0);
+
+	// The buffers go in in the order the ports were resolved, so the
+	// netlist is the one the port-by-port loop produced.
+      for (size_t idx : order) {
+	    inout_interconnect_port_t&cur = inout_interconnect_ports[idx];
+	    delete cur.tran;
+	    cur.tran = 0;
+
+	    NetBUFZ*buf = new NetBUFZ(cur.scope, cur.scope->local_symbol(),
+				      cur.sig->vector_width(), true, cur.port_idx);
+	    buf->set_line(cur.line);
+	    des->add_node(buf);
+	    Nexus*outside = nex_of[2*idx + 0];
+	    Nexus*inside  = nex_of[2*idx + 1];
+	    if (cur.inside_drives) {
+		  connect(inside, buf->pin(1));
+		  connect(outside, buf->pin(0));
+	    } else {
+		  connect(outside, buf->pin(1));
+		  connect(inside, buf->pin(0));
+	    }
+      }
+      for (size_t idx = 0; idx < count; idx += 1) {
+	    inout_interconnect_port_t&cur = inout_interconnect_ports[idx];
+	    if (done[idx] || cur.keep_tran) continue;
+	    delete cur.tran;
+	    cur.tran = 0;
       }
 
 	// The rest are (or may be) driven from both sides. Restore the
 	// connection they would have without -ginterconnect: the delay of
 	// an SDF INTERCONNECT on them is reported and ignored at run time.
+	// Joining two nexa deletes one of them, so track where each of
+	// the nexa above went.
+      std::map<Nexus*, Nexus*> joined;
+      struct {
+	    std::map<Nexus*, Nexus*>*joined;
+	    Nexus* operator() (Nexus*nex) const {
+		  std::map<Nexus*, Nexus*>::iterator cur;
+		  while ((cur = joined->find(nex)) != joined->end())
+			nex = cur->second;
+		  return nex;
+	    }
+      } find_nexus = { &joined };
       for (size_t idx = 0; idx < count; idx += 1) {
 	    if (done[idx]) continue;
-	    inout_interconnect_port_t&cur = inout_interconnect_ports[idx];
-	    if (cur.keep_tran) continue;
-	    delete cur.tran;
-	    cur.tran = 0;
-	    connect(cur.port->pin(0), cur.sig->pin(0));
+	    if (inout_interconnect_ports[idx].keep_tran) continue;
+	    Nexus*outside = find_nexus(nex_of[2*idx + 0]);
+	    Nexus*inside  = find_nexus(nex_of[2*idx + 1]);
+	    if (outside == inside) continue;
+	      // As connect(port->pin(0), sig->pin(0)) would: the links
+	      // of the outside join those of the inside.
+	    inside->absorb(outside);
+	    joined[outside] = inside;
       }
 
       inout_interconnect_ports.clear();
@@ -2572,7 +2707,15 @@ void PGModule::elaborate_mod_(Design*des, const Module*rmod, NetScope*scope) con
 						  sig->vector_width(), 0);
 			tmp->set_line(*this);
 			des->add_node(tmp);
+			  // Join each side as a nexus of its own that takes in
+			  // the net (as connect(port, sig) does), rather than
+			  // appending the placeholder pin to the net: that
+			  // moves the end of the nexus that finding the nexus
+			  // of a link walks to, and the nexus of a power net
+			  // gets one placeholder per instance.
+			tmp->pin(1).nexus();
 			connect(tmp->pin(1), prts[0]->pin(0));
+			tmp->pin(0).nexus();
 			connect(tmp->pin(0), sig->pin(0));
 
 			inout_interconnect_port_t rec;

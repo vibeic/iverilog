@@ -1,0 +1,26 @@
+Compiling vpi/interconnect_inout_vpi.c...
+Making interconnect_inout_vpi.vpi from  interconnect_inout_vpi.o...
+0 io=HiZ r1=HiZ i=HiZ r2=HiZ o=HiZ r3=HiZ w=HiZ r4=HiZ w2=St0 r5=St0 s5=St0 w3=HiZ m6=HiZ leaf=HiZ y3=HiZ bus=zzzz v7=zzzz by=zzzz
+1 io=St1 r1=St1 i=HiZ r2=HiZ o=HiZ r3=HiZ w=HiZ r4=HiZ w2=St0 r5=St0 s5=St0 w3=HiZ m6=HiZ leaf=HiZ y3=HiZ bus=zzzz v7=zzzz by=zzzz
+2 io=St1 r1=St1 i=St0 r2=St0 o=HiZ r3=HiZ w=HiZ r4=HiZ w2=St0 r5=St0 s5=St0 w3=HiZ m6=HiZ leaf=HiZ y3=HiZ bus=zzzz v7=zzzz by=zzzz
+3 io=St1 r1=St1 i=St0 r2=St0 o=St1 r3=St1 w=HiZ r4=HiZ w2=St0 r5=St0 s5=St0 w3=HiZ m6=HiZ leaf=HiZ y3=HiZ bus=zzzz v7=zzzz by=zzzz
+4 io=St1 r1=St1 i=St0 r2=St0 o=St1 r3=St1 w=St1 r4=St1 w2=St0 r5=St0 s5=St0 w3=HiZ m6=HiZ leaf=HiZ y3=HiZ bus=zzzz v7=zzzz by=zzzz
+5 io=St1 r1=St1 i=St0 r2=St0 o=St1 r3=St1 w=St0 r4=St0 w2=St0 r5=St0 s5=St0 w3=HiZ m6=HiZ leaf=HiZ y3=HiZ bus=zzzz v7=zzzz by=zzzz
+6 io=St1 r1=St1 i=St0 r2=St0 o=St1 r3=St1 w=St0 r4=St0 w2=St1 r5=St1 s5=St1 w3=HiZ m6=HiZ leaf=HiZ y3=HiZ bus=zzzz v7=zzzz by=zzzz
+7 io=St1 r1=St1 i=St0 r2=St0 o=St1 r3=St1 w=St0 r4=St0 w2=St0 r5=St0 s5=St0 w3=HiZ m6=HiZ leaf=HiZ y3=HiZ bus=zzzz v7=zzzz by=zzzz
+8 io=St1 r1=St1 i=St0 r2=St0 o=St1 r3=St1 w=St0 r4=St0 w2=St1 r5=St1 s5=St1 w3=HiZ m6=HiZ leaf=HiZ y3=HiZ bus=zzzz v7=zzzz by=zzzz
+9 io=St1 r1=St1 i=St0 r2=St0 o=St1 r3=St1 w=St0 r4=St0 w2=St0 r5=St0 s5=St0 w3=HiZ m6=HiZ leaf=HiZ y3=HiZ bus=zzzz v7=zzzz by=zzzz
+10 io=St1 r1=St1 i=St0 r2=St0 o=St1 r3=St1 w=St0 r4=St0 w2=St1 r5=St1 s5=St1 w3=HiZ m6=HiZ leaf=HiZ y3=HiZ bus=zzzz v7=zzzz by=zzzz
+11 io=St1 r1=St1 i=St0 r2=St0 o=St1 r3=St1 w=St0 r4=St0 w2=St0 r5=St0 s5=St0 w3=HiZ m6=HiZ leaf=HiZ y3=HiZ bus=zzzz v7=zzzz by=zzzz
+12 io=St0 r1=St0 i=St0 r2=St0 o=St1 r3=St1 w=St0 r4=St0 w2=St0 r5=St0 s5=St0 w3=HiZ m6=HiZ leaf=HiZ y3=HiZ bus=zzzz v7=zzzz by=zzzz
+13 io=St1 r1=St1 i=St0 r2=St0 o=St1 r3=St1 w=St0 r4=St0 w2=St0 r5=St0 s5=St0 w3=HiZ m6=HiZ leaf=HiZ y3=HiZ bus=zzzz v7=zzzz by=zzzz
+14 io=St1 r1=St1 i=St0 r2=St0 o=St1 r3=St1 w=St0 r4=St0 w2=St0 r5=St0 s5=St0 w3=St1 m6=St1 leaf=St1 y3=St1 bus=zzzz v7=zzzz by=zzzz
+15 io=St1 r1=St1 i=St0 r2=St0 o=St1 r3=St1 w=St0 r4=St0 w2=St0 r5=St0 s5=St0 w3=HiZ m6=HiZ leaf=HiZ y3=HiZ bus=zzzz v7=zzzz by=zzzz
+16 io=St1 r1=St1 i=St0 r2=St0 o=St1 r3=St1 w=St0 r4=St0 w2=St0 r5=St0 s5=St0 w3=St0 m6=St0 leaf=St0 y3=St0 bus=zzzz v7=zzzz by=zzzz
+17 io=St1 r1=St1 i=St0 r2=St0 o=St1 r3=St1 w=St0 r4=St0 w2=St0 r5=St0 s5=St0 w3=St0 m6=St0 leaf=St0 y3=St0 bus=zzzz v7=zzzz by=zzzz
+18 io=St1 r1=St1 i=St0 r2=St0 o=St1 r3=St1 w=St0 r4=St0 w2=St0 r5=St0 s5=St0 w3=St1 m6=St1 leaf=St1 y3=St1 bus=zzzz v7=zzzz by=zzzz
+19 io=St1 r1=St1 i=St0 r2=St0 o=St1 r3=St1 w=St0 r4=St0 w2=St0 r5=St0 s5=St0 w3=St1 m6=St1 leaf=St1 y3=St1 bus=zz1z v7=zz1z by=zz1z
+20 io=St1 r1=St1 i=St0 r2=St0 o=St1 r3=St1 w=St0 r4=St0 w2=St0 r5=St0 s5=St0 w3=St1 m6=St1 leaf=St1 y3=St1 bus=z01z v7=z01z by=z01z
+21 io=St1 r1=St1 i=St0 r2=St0 o=St1 r3=St1 w=St0 r4=St0 w2=St0 r5=St0 s5=St0 w3=St1 m6=St1 leaf=St1 y3=St1 bus=0101 v7=0101 by=0101
+22 io=St1 r1=St1 i=St0 r2=St0 o=St1 r3=St1 w=St0 r4=St0 w2=St0 r5=St0 s5=St0 w3=St1 m6=St1 leaf=St1 y3=St1 bus=0101 v7=0101 by=0101
+23 io=St1 r1=St1 i=St0 r2=St0 o=St1 r3=St1 w=St0 r4=St0 w2=St0 r5=St0 s5=St0 w3=St1 m6=St1 leaf=St1 y3=St1 bus=101z v7=101z by=101z

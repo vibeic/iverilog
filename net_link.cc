@@ -90,6 +90,56 @@ void Nexus::connect(Link&r)
       delete r_nexus;
 }
 
+void Nexus::absorb(Nexus*that)
+{
+      assert(that != this);
+      assert(that->list_);
+	// that->list_ is the link that points back to that nexus, so
+	// connect() finds the nexus without walking it.
+      connect(*that->list_);
+}
+
+void Nexus::unlink_matching(bool (*pred)(const Link*, const void*), const void*arg)
+{
+      if (list_ == 0)
+	    return;
+
+      delete[] name_;
+      name_ = 0;
+
+      Link*tail = list_;
+      Link*prev = tail;
+      Link*cur = tail->next_;
+      for (;;) {
+	    Link*next = cur->next_;
+	    bool last = cur == tail;
+	    if (pred(cur, arg)) {
+		  if (cur->get_dir() != Link::INPUT)
+			driven_ = NO_GUESS;
+		  if (cur == prev) {
+			  // It was the only link left.
+			list_ = 0;
+			driven_ = NO_GUESS;
+			cur->nexus_ = 0;
+			cur->next_ = 0;
+			break;
+		  }
+		  prev->next_ = next;
+		  if (cur == list_) {
+			list_ = prev;
+			list_->nexus_ = this;
+		  }
+		  cur->nexus_ = 0;
+		  cur->next_ = 0;
+	    } else {
+		  prev = cur;
+	    }
+	    if (last)
+		  break;
+	    cur = next;
+      }
+}
+
 void connect(Link&l, Link&r)
 {
       Nexus*tmp;
