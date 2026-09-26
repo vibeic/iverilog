@@ -86,7 +86,14 @@ static void draw_modpath_record(const char*label, const char*driver,
 	    ivl_delaypath_t path = ivl_signal_path(path_sig, idx);
 	    int ppos = ivl_path_source_posedge(path);
 	    int pneg = ivl_path_source_negedge(path);
-	    const char*edge = ppos? " +" : pneg ? " -" : "";
+	      /* An edge-sensitive path with no edge identifier, e.g.
+	         (A => (Z:A)), has both edge flags set. IEEE 1364 makes
+	         such a path active on any transition of the source, which
+	         is what a source without an edge qualifier does, so only a
+	         single edge gets one. Writing "+" for both made the path
+	         posedge-only: every fall of A then used the stale rise
+	         time and landed with zero delay. */
+	    const char*edge = (ppos && pneg) ? "" : ppos ? " +" : pneg ? " -" : "";
 	    ivl_signal_t src_sig;
 
 	    fprintf(vvp_out, ",\n   %s%s", src_drivers[idx], edge);
@@ -109,7 +116,21 @@ static void draw_modpath_record(const char*label, const char*driver,
 		    ivl_path_delay(path, IVL_PE_zx));
 
 	    if (con_drivers[idx]) {
+		  const char*text = ivl_path_condit_text(path);
 		  fprintf(vvp_out, " ? %s", con_drivers[idx]);
+		    /* The canonical condition text lets the run time
+		       match the path to an SDF COND. It is only written
+		       for a path that has a condition net. */
+		  if (text && con_drivers[idx][0]) {
+			const char*cp;
+			fputs(" \"", vvp_out);
+			for (cp = text ; *cp ; cp += 1) {
+			      if (*cp == '"' || *cp == '\\')
+				    fputc('\\', vvp_out);
+			      fputc(*cp, vvp_out);
+			}
+			fputc('"', vvp_out);
+		  }
 	    }
 
 	    fprintf(vvp_out, ")");

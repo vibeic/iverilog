@@ -1957,6 +1957,12 @@ extern "C" int ivl_path_is_condit(ivl_delaypath_t obj)
       return obj->conditional ? 1 : 0;
 }
 
+extern "C" const char* ivl_path_condit_text(ivl_delaypath_t obj)
+{
+      assert(obj);
+      return obj->condit_text;
+}
+
 extern "C" int ivl_path_is_parallel(ivl_delaypath_t obj)
 {
       assert(obj);

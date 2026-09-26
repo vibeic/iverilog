@@ -531,10 +531,18 @@ struct __vpiModPathSrc : public __vpiHandle {
       vpiHandle vpi_index(int idx) override;
       void vpi_get_delays(p_vpi_delay del) override;
       void vpi_put_delays(p_vpi_delay del) override;
+      char* vpi_get_str(int code) override;
       free_object_fun_t free_object_fun(void) override;
 
       struct __vpiModPath *dest;
       int   type;
+
+	/* The path is an ifnone path (vpiModPathHasIfNone). */
+      bool ifnone;
+	/* The path has an if() condition. */
+      bool conditional;
+	/* The canonical text of that condition, or nil. */
+      char*condit_text;
 
 	/* This is the input expression for this modpath. */
       struct __vpiModPathTerm path_term_in;

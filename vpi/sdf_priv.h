@@ -105,19 +105,13 @@ extern void sdf_iopath_delays(int vpi_edge, const char*src, const char*dst,
                               const int sdf_lineno);
 
 /* Conditional IOPATH: (COND <expr> (IOPATH ...)) and (CONDELSE (IOPATH ...)).
- * The SDF condition selects a state-dependent (conditional) module path.
- * iverilog's VPI layer does not expose the modpath condition, so the SDF
- * condition expression cannot in general be matched to a specific
- * conditional modpath. This annotates the UNAMBIGUOUS case exactly: when
- * the src/dst/edge selects a single modpath, that modpath (its own runtime
- * condition already gates when the delay applies) is annotated. When more
- * than one modpath matches, the correct one cannot be picked without
- * condition matching, so it is skipped with a warning rather than
- * annotating the wrong path(s). cond_kind is "COND" or "CONDELSE" for
- * diagnostics. */
+ * cond_text is the COND expression in the canonical form of
+ * ivl_path_condit_text(), or nil for CONDELSE. A COND annotates the
+ * if() path(s) whose condition is equivalent to the expression, a
+ * CONDELSE the ifnone path(s); see sys_sdf.c for the details. */
 extern void sdf_cond_iopath_delays(int vpi_edge, const char*src, const char*dst,
                                    const struct sdf_delval_list_s*delval,
-                                   const int sdf_lineno, const char*cond_kind);
+                                   const int sdf_lineno, const char*cond_text);
 
 extern void sdf_interconnect_delays(struct interconnect_port_s port1,
                                     struct interconnect_port_s port2,

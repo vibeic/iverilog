@@ -636,10 +636,17 @@ class NetDelaySrc  : public NetObj {
 
       bool is_parallel() const;
 
+	// The condition of an if() path in a canonical, target-neutral
+	// text form (see PSpecPath::elaborate), or empty if the path has
+	// no condition or the condition cannot be written that way.
+      void set_condit_text(const std::string&text);
+      const std::string& condit_text() const;
+
       void dump(std::ostream&, unsigned ind) const;
 
     private:
       uint64_t transition_delays_[12];
+      std::string condit_text_;
       bool condit_flag_;
       bool conditional_;
       bool parallel_;

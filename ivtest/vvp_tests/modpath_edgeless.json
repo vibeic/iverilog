@@ -1,0 +1,10 @@
+{
+    "type"          : "normal",
+    "source"        : "modpath_edgeless.v",
+    "iverilog-args" : [ "-Ttyp", "-gspecify" ],
+    "gold"          : "modpath_edgeless",
+    "vlog95" : {
+        "__comment" : "Specify blocks are not translated to vlog95.",
+        "type"      : "TE"
+    }
+}

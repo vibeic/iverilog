@@ -2766,6 +2766,8 @@ bool dll_target::signal_paths(const NetNet*net)
 		  obj->path[ptr].src = nex->t_cookie();
 		  obj->path[ptr].condit = path_condit;
 		  obj->path[ptr].conditional = src->is_condit();
+		  obj->path[ptr].condit_text = src->condit_text().empty()
+			? 0 : strings_.add(src->condit_text().c_str());
 		  obj->path[ptr].parallel = src->is_parallel();
 		  obj->path[ptr].posedge = src->is_posedge();
 		  obj->path[ptr].negedge = src->is_negedge();

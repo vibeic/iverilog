@@ -388,6 +388,74 @@ void sdf_interconnect_delays(struct interconnect_port_s port1,
       }
 }
 
+/*
+ * Write the SDF delays into one module path.
+ */
+static void sdf_put_path_delays(vpiHandle path,
+                                const struct sdf_delval_list_s*delval_list)
+{
+      s_vpi_delay delays;
+      struct t_vpi_time delay_vals[12];
+      int idx;
+
+      delays.da = delay_vals;
+      delays.no_of_delays = delval_list->count;
+      delays.time_type = vpiScaledRealTime;
+      delays.mtm_flag = 0;
+      delays.append_flag = 0;
+      delays.pulsere_flag = 0;
+      vpi_get_delays(path, &delays);
+
+	/* vpi_get_delays() above left the delays currently on the
+	   path in delay_vals, which is what an increment adds to. */
+      for (idx = 0 ; idx < delval_list->count ; idx += 1) {
+	    delay_vals[idx].type = vpiScaledRealTime;
+	    if (delval_list->val[idx].defined) {
+		  if (sdf_delay_increment)
+			delay_vals[idx].real += delval_list->val[idx].value;
+		  else
+			delay_vals[idx].real = delval_list->val[idx].value;
+	    }
+      }
+
+      vpi_put_delays(path, &delays);
+}
+
+/*
+ * Does the module path match the IOPATH src/dst/edge?
+ */
+static int sdf_path_matches(vpiHandle path, int vpi_edge, const char*src,
+                            const char*dst)
+{
+      vpiHandle path_t_in = vpi_handle(vpiModPathIn,path);
+      vpiHandle path_t_out = vpi_handle(vpiModPathOut,path);
+
+      vpiHandle path_in = vpi_handle(vpiExpr,path_t_in);
+      vpiHandle path_out = vpi_handle(vpiExpr,path_t_out);
+
+	/* The expressions for the path terms must be signals,
+	   vpiNet or vpiReg. */
+      assert(vpi_get(vpiType,path_in) == vpiNet);
+      assert(vpi_get(vpiType,path_out) == vpiNet
+	     || vpi_get(vpiType,path_out) == vpiReg);
+
+	/* If the src name doesn't match, go on. */
+      if (strcmp(src,vpi_get_str(vpiName,path_in)) != 0)
+	    return 0;
+	/* The edge type must match too. But note that if this
+	   IOPATH has no edge, then it matches with all edges of
+	   the modpath object. */
+/* --> Is this correct in the context of the 10, 01, etc. edges? */
+      if (vpi_edge != vpiNoEdge && vpi_get(vpiEdge,path_t_in) != vpi_edge)
+	    return 0;
+
+	/* If the dst name doesn't match, go on. */
+      if (strcmp(dst,vpi_get_str(vpiName,path_out)) != 0)
+	    return 0;
+
+      return 1;
+}
+
 static void sdf_iopath_delays_one(int vpi_edge, const char*src, const char*dst,
                                   const struct sdf_delval_list_s*delval_list,
                                   const int sdf_lineno)
@@ -404,58 +472,11 @@ static void sdf_iopath_delays_one(int vpi_edge, const char*src, const char*dst,
 	   for the modpath that uses the same ports as the ports that
 	   the parser has found. */
       if (iter) while ( (path = vpi_scan(iter)) ) {
-	    s_vpi_delay delays;
-	    struct t_vpi_time delay_vals[12];
-	    int idx;
-
-	    vpiHandle path_t_in = vpi_handle(vpiModPathIn,path);
-	    vpiHandle path_t_out = vpi_handle(vpiModPathOut,path);
-
-	    vpiHandle path_in = vpi_handle(vpiExpr,path_t_in);
-	    vpiHandle path_out = vpi_handle(vpiExpr,path_t_out);
-
-	      /* The expressions for the path terms must be signals,
-	         vpiNet or vpiReg. */
-	    assert(vpi_get(vpiType,path_in) == vpiNet);
-	    assert(vpi_get(vpiType,path_out) == vpiNet
-		   || vpi_get(vpiType,path_out) == vpiReg);
-
-	      /* If the src name doesn't match, go on. */
-	    if (strcmp(src,vpi_get_str(vpiName,path_in)) != 0)
-		  continue;
-	      /* The edge type must match too. But note that if this
-	         IOPATH has no edge, then it matches with all edges of
-	         the modpath object. */
-/* --> Is this correct in the context of the 10, 01, etc. edges? */
-	    if (vpi_edge != vpiNoEdge && vpi_get(vpiEdge,path_t_in) != vpi_edge)
-		  continue;
-
-	      /* If the dst name doesn't match, go on. */
-	    if (strcmp(dst,vpi_get_str(vpiName,path_out)) != 0)
+	    if (! sdf_path_matches(path, vpi_edge, src, dst))
 		  continue;
 
 	      /* Ah, this must be a match! */
-	    delays.da = delay_vals;
-	    delays.no_of_delays = delval_list->count;
-	    delays.time_type = vpiScaledRealTime;
-	    delays.mtm_flag = 0;
-	    delays.append_flag = 0;
-	    delays.pulsere_flag = 0;
-	    vpi_get_delays(path, &delays);
-
-	      /* vpi_get_delays() above left the delays currently on the
-	         path in delay_vals, which is what an increment adds to. */
-	    for (idx = 0 ; idx < delval_list->count ; idx += 1) {
-		  delay_vals[idx].type = vpiScaledRealTime;
-		  if (delval_list->val[idx].defined) {
-			if (sdf_delay_increment)
-			      delay_vals[idx].real += delval_list->val[idx].value;
-			else
-			      delay_vals[idx].real = delval_list->val[idx].value;
-		  }
-	    }
-
-	    vpi_put_delays(path, &delays);
+	    sdf_put_path_delays(path, delval_list);
 	    match_count += 1;
       }
 
@@ -485,58 +506,353 @@ void sdf_iopath_delays(int vpi_edge, const char*src, const char*dst,
 }
 
 /*
- * Count the module paths in the current cell that match src/dst/edge,
- * using the same matching rules as sdf_iopath_delays_one().
+ * Conditions of state-dependent paths.
+ *
+ * A COND expression from the SDF file and the condition of an if()
+ * module path (vpi_get_str(_vpiModPathCondition, path)) are both text
+ * in the canonical form of ivl_path_condit_text(): identifiers, the
+ * constants 1'b0/1'b1 (also 'b0, 0, 1 ...), ! and ~, and the binary
+ * operators || && | ^ ~^ & == != === !==. The two are the same
+ * condition when they agree for every 0/1 value of the ports they
+ * name, so "D===1'b1 && SE===1'b1" matches "(SE)&&(D)" too.
  */
-static int sdf_count_matching_modpaths(int vpi_edge, const char*src,
-                                       const char*dst)
+enum sdf_cond_op_e {
+      SDF_COND_CONST, SDF_COND_VAR, SDF_COND_NOT,
+      SDF_COND_LAND, SDF_COND_LOR, SDF_COND_AND, SDF_COND_OR,
+      SDF_COND_XOR, SDF_COND_XNOR, SDF_COND_EQ, SDF_COND_NE
+};
+
+struct sdf_cond_node_s {
+      enum sdf_cond_op_e op;
+      int value;    /* SDF_COND_CONST: 0/1, SDF_COND_VAR: variable index */
+      struct sdf_cond_node_s*l;
+      struct sdf_cond_node_s*r;
+};
+
+/* The largest number of distinct ports two conditions may name. */
+#define SDF_COND_MAX_VARS 16
+
+struct sdf_cond_parse_s {
+      const char*cp;
+      int error;
+      unsigned nvars;
+      char*vars[SDF_COND_MAX_VARS];
+};
+
+static void sdf_cond_free(struct sdf_cond_node_s*node)
 {
-      vpiHandle iter, path;
-      int match_count = 0;
+      if (node == 0) return;
+      sdf_cond_free(node->l);
+      sdf_cond_free(node->r);
+      free(node);
+}
 
-      if (sdf_cur_cell == 0)
+static struct sdf_cond_node_s* sdf_cond_node(enum sdf_cond_op_e op,
+                                             struct sdf_cond_node_s*l,
+                                             struct sdf_cond_node_s*r)
+{
+      struct sdf_cond_node_s*node = malloc(sizeof(*node));
+      node->op = op;
+      node->value = 0;
+      node->l = l;
+      node->r = r;
+      return node;
+}
+
+static void sdf_cond_skip_space(struct sdf_cond_parse_s*ps)
+{
+      while (isspace((unsigned char)*ps->cp)) ps->cp += 1;
+}
+
+/* Consume the operator tok if it is next, but not when it is only the
+   start of the longer operator notlong (e.g. "&" in "&&"). */
+static int sdf_cond_accept(struct sdf_cond_parse_s*ps, const char*tok,
+                           const char*notlong)
+{
+      size_t len = strlen(tok);
+      sdf_cond_skip_space(ps);
+      if (strncmp(ps->cp, tok, len) != 0) return 0;
+      if (notlong && strncmp(ps->cp, notlong, strlen(notlong)) == 0)
 	    return 0;
+      ps->cp += len;
+      return 1;
+}
 
-      iter = vpi_iterate(vpiModPath, sdf_cur_cell);
-      if (iter) while ( (path = vpi_scan(iter)) ) {
-	    vpiHandle path_t_in = vpi_handle(vpiModPathIn,path);
-	    vpiHandle path_t_out = vpi_handle(vpiModPathOut,path);
-	    vpiHandle path_in = vpi_handle(vpiExpr,path_t_in);
-	    vpiHandle path_out = vpi_handle(vpiExpr,path_t_out);
+static int sdf_cond_is_ident_char(int ch)
+{
+      return isalnum(ch) || ch == '_' || ch == '$' || ch == '[' || ch == ']'
+	    || ch == '.' || ch == '\\' || ch == '/';
+}
 
-	    if (strcmp(src,vpi_get_str(vpiName,path_in)) != 0)
-		  continue;
-	    if (vpi_edge != vpiNoEdge && vpi_get(vpiEdge,path_t_in) != vpi_edge)
-		  continue;
-	    if (strcmp(dst,vpi_get_str(vpiName,path_out)) != 0)
-		  continue;
+static struct sdf_cond_node_s* sdf_cond_parse_lor(struct sdf_cond_parse_s*ps);
 
-	    match_count += 1;
+static struct sdf_cond_node_s* sdf_cond_parse_primary(struct sdf_cond_parse_s*ps)
+{
+      const char*start;
+      size_t len;
+      char*text;
+      struct sdf_cond_node_s*node;
+      unsigned idx;
+
+      sdf_cond_skip_space(ps);
+      if (sdf_cond_accept(ps, "!", "!=")) {
+	    return sdf_cond_node(SDF_COND_NOT, sdf_cond_parse_primary(ps), 0);
+      }
+      if (sdf_cond_accept(ps, "~", "~^")) {
+	    return sdf_cond_node(SDF_COND_NOT, sdf_cond_parse_primary(ps), 0);
+      }
+      if (sdf_cond_accept(ps, "(", 0)) {
+	    node = sdf_cond_parse_lor(ps);
+	    if (! sdf_cond_accept(ps, ")", 0)) ps->error = 1;
+	    return node;
       }
 
-      return match_count;
+	/* A scalar constant: 0, 1, 'b0, 1'b1, 1'd0 ... (an identifier
+	   cannot start with a digit or a quote). The value must be 0 or
+	   1, leading zeros allowed. */
+      if (isdigit((unsigned char)*ps->cp) || *ps->cp == '\'') {
+	    const char*digits = ps->cp;
+	    while (isdigit((unsigned char)*ps->cp)) ps->cp += 1;
+	    if (*ps->cp == '\'') {
+		  ps->cp += 1;
+		  if (*ps->cp == 's' || *ps->cp == 'S') ps->cp += 1;
+		  if (*ps->cp == 0 || strchr("bBdDoOhH", *ps->cp) == 0) {
+			ps->error = 1;
+			return 0;
+		  }
+		  ps->cp += 1;
+		  digits = ps->cp;
+		  while (isalnum((unsigned char)*ps->cp)) ps->cp += 1;
+	    }
+	    while (digits < ps->cp-1 && *digits == '0') digits += 1;
+	    if (sdf_cond_is_ident_char((unsigned char)*ps->cp)
+		|| ps->cp - digits != 1
+		|| (digits[0] != '0' && digits[0] != '1')) {
+		  ps->error = 1;
+		  return 0;
+	    }
+	    node = sdf_cond_node(SDF_COND_CONST, 0, 0);
+	    node->value = digits[0] - '0';
+	    return node;
+      }
+
+	/* Otherwise it is a port name. */
+      start = ps->cp;
+      while (*ps->cp && sdf_cond_is_ident_char((unsigned char)*ps->cp))
+	    ps->cp += 1;
+      len = ps->cp - start;
+      if (len == 0) {
+	    ps->error = 1;
+	    return 0;
+      }
+
+      for (idx = 0 ; idx < ps->nvars ; idx += 1) {
+	    if (strlen(ps->vars[idx]) == len
+		&& strncmp(ps->vars[idx], start, len) == 0)
+		  break;
+      }
+      if (idx == ps->nvars) {
+	    if (ps->nvars == SDF_COND_MAX_VARS) {
+		  ps->error = 1;
+		  return 0;
+	    }
+	    text = malloc(len + 1);
+	    memcpy(text, start, len);
+	    text[len] = 0;
+	    ps->vars[ps->nvars++] = text;
+      }
+      node = sdf_cond_node(SDF_COND_VAR, 0, 0);
+      node->value = (int)idx;
+      return node;
+}
+
+static struct sdf_cond_node_s* sdf_cond_parse_eq(struct sdf_cond_parse_s*ps)
+{
+      struct sdf_cond_node_s*node = sdf_cond_parse_primary(ps);
+      for (;;) {
+	    if (sdf_cond_accept(ps, "===", 0) || sdf_cond_accept(ps, "==", 0))
+		  node = sdf_cond_node(SDF_COND_EQ, node, sdf_cond_parse_primary(ps));
+	    else if (sdf_cond_accept(ps, "!==", 0) || sdf_cond_accept(ps, "!=", 0))
+		  node = sdf_cond_node(SDF_COND_NE, node, sdf_cond_parse_primary(ps));
+	    else
+		  return node;
+      }
+}
+
+static struct sdf_cond_node_s* sdf_cond_parse_and(struct sdf_cond_parse_s*ps)
+{
+      struct sdf_cond_node_s*node = sdf_cond_parse_eq(ps);
+      while (sdf_cond_accept(ps, "&", "&&"))
+	    node = sdf_cond_node(SDF_COND_AND, node, sdf_cond_parse_eq(ps));
+      return node;
+}
+
+static struct sdf_cond_node_s* sdf_cond_parse_xor(struct sdf_cond_parse_s*ps)
+{
+      struct sdf_cond_node_s*node = sdf_cond_parse_and(ps);
+      for (;;) {
+	    if (sdf_cond_accept(ps, "~^", 0) || sdf_cond_accept(ps, "^~", 0))
+		  node = sdf_cond_node(SDF_COND_XNOR, node, sdf_cond_parse_and(ps));
+	    else if (sdf_cond_accept(ps, "^", 0))
+		  node = sdf_cond_node(SDF_COND_XOR, node, sdf_cond_parse_and(ps));
+	    else
+		  return node;
+      }
+}
+
+static struct sdf_cond_node_s* sdf_cond_parse_or(struct sdf_cond_parse_s*ps)
+{
+      struct sdf_cond_node_s*node = sdf_cond_parse_xor(ps);
+      while (sdf_cond_accept(ps, "|", "||"))
+	    node = sdf_cond_node(SDF_COND_OR, node, sdf_cond_parse_xor(ps));
+      return node;
+}
+
+static struct sdf_cond_node_s* sdf_cond_parse_land(struct sdf_cond_parse_s*ps)
+{
+      struct sdf_cond_node_s*node = sdf_cond_parse_or(ps);
+      while (sdf_cond_accept(ps, "&&", 0))
+	    node = sdf_cond_node(SDF_COND_LAND, node, sdf_cond_parse_or(ps));
+      return node;
+}
+
+static struct sdf_cond_node_s* sdf_cond_parse_lor(struct sdf_cond_parse_s*ps)
+{
+      struct sdf_cond_node_s*node = sdf_cond_parse_land(ps);
+      while (sdf_cond_accept(ps, "||", 0))
+	    node = sdf_cond_node(SDF_COND_LOR, node, sdf_cond_parse_land(ps));
+      return node;
+}
+
+/*
+ * Parse a condition, adding the ports it names to ps->vars. Returns
+ * nil if the text is not a condition this can evaluate.
+ */
+static struct sdf_cond_node_s* sdf_cond_parse(struct sdf_cond_parse_s*ps,
+                                              const char*text)
+{
+      struct sdf_cond_node_s*node;
+
+      if (text == 0) return 0;
+      ps->cp = text;
+      ps->error = 0;
+      node = sdf_cond_parse_lor(ps);
+      sdf_cond_skip_space(ps);
+      if (ps->error || *ps->cp != 0) {
+	    sdf_cond_free(node);
+	    return 0;
+      }
+      return node;
+}
+
+static int sdf_cond_eval(const struct sdf_cond_node_s*node, unsigned long vals)
+{
+      switch (node->op) {
+	  case SDF_COND_CONST: return node->value;
+	  case SDF_COND_VAR:   return (vals >> node->value) & 1;
+	  case SDF_COND_NOT:   return ! sdf_cond_eval(node->l, vals);
+	  case SDF_COND_LAND:
+	  case SDF_COND_AND:
+	    return sdf_cond_eval(node->l, vals) && sdf_cond_eval(node->r, vals);
+	  case SDF_COND_LOR:
+	  case SDF_COND_OR:
+	    return sdf_cond_eval(node->l, vals) || sdf_cond_eval(node->r, vals);
+	  case SDF_COND_XOR:
+	  case SDF_COND_NE:
+	    return sdf_cond_eval(node->l, vals) != sdf_cond_eval(node->r, vals);
+	  case SDF_COND_XNOR:
+	  case SDF_COND_EQ:
+	    return sdf_cond_eval(node->l, vals) == sdf_cond_eval(node->r, vals);
+      }
+      assert(0);
+      return 0;
+}
+
+/*
+ * Compare an SDF COND expression with the condition text of a module
+ * path. Returns 1 if they are the same condition, 0 if they differ and
+ * -1 if either cannot be evaluated.
+ */
+static int sdf_cond_equivalent(const char*sdf_text, const char*path_text)
+{
+      struct sdf_cond_parse_s ps;
+      struct sdf_cond_node_s*a, *b;
+      unsigned long vals, lim;
+      unsigned idx;
+      int res = 1;
+
+      ps.nvars = 0;
+      a = sdf_cond_parse(&ps, sdf_text);
+      b = a ? sdf_cond_parse(&ps, path_text) : 0;
+      if (a == 0 || b == 0) {
+	    res = -1;
+      } else {
+	    lim = 1UL << ps.nvars;
+	    for (vals = 0 ; vals < lim ; vals += 1) {
+		  if (sdf_cond_eval(a, vals) != sdf_cond_eval(b, vals)) {
+			res = 0;
+			break;
+		  }
+	    }
+      }
+
+      sdf_cond_free(a);
+      sdf_cond_free(b);
+      for (idx = 0 ; idx < ps.nvars ; idx += 1) free(ps.vars[idx]);
+      return res;
 }
 
 /*
  * Apply a conditional IOPATH -- (COND <expr> (IOPATH ...)) or
- * (CONDELSE (IOPATH ...)) -- to every cell the current (CELL ...) entry
- * selected. See the header comment on sdf_cond_iopath_delays() for why
- * this only annotates when the selection is unambiguous (a single match).
+ * (CONDELSE (IOPATH ...)) -- to the current cell.
+ *
+ * Of the module paths that match src/dst/edge:
+ *
+ *   CONDELSE annotates the ifnone path(s), the path(s) that apply when
+ *   no condition of the arc holds. It never annotates an if() path.
+ *
+ *   COND annotates the if() path(s) whose condition is the COND
+ *   expression (compared as logic, see sdf_cond_equivalent()). It
+ *   never annotates an ifnone path. When a path condition cannot be
+ *   compared, a lone if() path per edge is still unambiguously the
+ *   one meant; two or more are skipped with a warning (-sdf-warn).
+ *
+ * A cell whose paths for the arc are all unconditional has no state
+ * dependence to choose from, so either form annotates those, as a
+ * plain IOPATH would.
  */
 static void sdf_cond_iopath_delays_one(int vpi_edge, const char*src,
                                        const char*dst,
                                        const struct sdf_delval_list_s*delval_list,
                                        const int sdf_lineno,
-                                       const char*cond_kind)
+                                       const char*cond_text)
 {
-      int match_count;
+      const char*cond_kind = cond_text ? "COND" : "CONDELSE";
+      vpiHandle iter, path;
+      vpiHandle*paths = 0;
+      int*pick = 0;
+      unsigned npaths = 0, maxpaths = 0, idx, jdx;
+      unsigned n_plain = 0, n_ifnone = 0, n_condit = 0;
+      unsigned n_pick = 0, n_unknown = 0;
 
       if (sdf_cur_cell == 0)
 	    return;
 
-      match_count = sdf_count_matching_modpaths(vpi_edge, src, dst);
+      iter = vpi_iterate(vpiModPath, sdf_cur_cell);
+      if (iter) while ( (path = vpi_scan(iter)) ) {
+	    if (! sdf_path_matches(path, vpi_edge, src, dst))
+		  continue;
+	    if (npaths == maxpaths) {
+		  maxpaths = maxpaths ? 2*maxpaths : 8;
+		  paths = realloc(paths, maxpaths*sizeof(vpiHandle));
+	    }
+	    paths[npaths++] = path;
+	    if (vpi_get(vpiModPathHasIfNone, path)) n_ifnone += 1;
+	    else if (vpi_get(_vpiModPathCondition, path)) n_condit += 1;
+	    else n_plain += 1;
+      }
 
-      if (match_count == 0) {
+      if (npaths == 0) {
 	    vpi_printf("SDF ERROR: %s:%d: Unable to match %s ModPath %s%s -> %s in %s\n",
 	               sdf_fname, sdf_lineno, cond_kind,
 	               edge_str(vpi_edge), src, dst,
@@ -544,39 +860,110 @@ static void sdf_cond_iopath_delays_one(int vpi_edge, const char*src,
 	    return;
       }
 
-      if (match_count > 1) {
-	      /* More than one modpath uses these ports (e.g. an if()
-	         path and its ifnone default, or several conditional
-	         variants). Without matching the SDF condition to a
-	         specific modpath the correct one cannot be chosen, so
-	         annotate none rather than the wrong one(s). */
-	    if (sdf_flag_warning)
-		  vpi_printf("SDF WARNING: %s:%d: %s selects %d module paths "
-		             "%s%s -> %s in %s; cannot disambiguate the "
-		             "conditional path -- skipped.\n",
-		             sdf_fname, sdf_lineno, cond_kind, match_count,
-		             edge_str(vpi_edge), src, dst,
-		             vpi_get_str(vpiFullName, sdf_cur_cell));
+      pick = calloc(npaths, sizeof(int));
+
+      if (cond_text == 0 && n_ifnone > 0) {
+	      /* CONDELSE: the ifnone path(s). */
+	    for (idx = 0 ; idx < npaths ; idx += 1) {
+		  if (vpi_get(vpiModPathHasIfNone, paths[idx])) {
+			pick[idx] = 1;
+			n_pick += 1;
+		  }
+	    }
+
+      } else if (cond_text && n_condit > 0) {
+	      /* COND: the if() path(s) with an equivalent condition. A
+	         path whose condition cannot be compared is marked -1. */
+	    for (idx = 0 ; idx < npaths ; idx += 1) {
+		  int eq;
+		  if (vpi_get(vpiModPathHasIfNone, paths[idx])
+		      || ! vpi_get(_vpiModPathCondition, paths[idx]))
+			continue;
+		  eq = sdf_cond_equivalent(cond_text,
+		                  vpi_get_str(_vpiModPathCondition, paths[idx]));
+		  if (eq > 0) {
+			pick[idx] = 1;
+			n_pick += 1;
+		  } else if (eq < 0) {
+			pick[idx] = -1;
+			n_unknown += 1;
+		  }
+	    }
+
+	    if (n_pick == 0 && n_unknown > 0) {
+		    /* Nothing compared equal, but some conditions could
+		       not be compared. If there is one such path per
+		       edge it is the one meant, otherwise the choice is
+		       ambiguous. */
+		  for (idx = 0 ; idx < npaths ; idx += 1) {
+			if (pick[idx] != -1) continue;
+			for (jdx = idx+1 ; jdx < npaths ; jdx += 1) {
+			      if (pick[jdx] == -1
+			          && vpi_get(vpiEdge, vpi_handle(vpiModPathIn, paths[idx]))
+			          == vpi_get(vpiEdge, vpi_handle(vpiModPathIn, paths[jdx])))
+				    break;
+			}
+			if (jdx < npaths) break;
+		  }
+		  if (idx < npaths) {
+			if (sdf_flag_warning)
+			      vpi_printf("SDF WARNING: %s:%d: %s selects %u module paths "
+			                 "%s%s -> %s in %s; cannot disambiguate the "
+			                 "conditional path -- skipped.\n",
+			                 sdf_fname, sdf_lineno, cond_kind, n_unknown,
+			                 edge_str(vpi_edge), src, dst,
+			                 vpi_get_str(vpiFullName, sdf_cur_cell));
+			free(pick);
+			free(paths);
+			return;
+		  }
+		  for (idx = 0 ; idx < npaths ; idx += 1) {
+			if (pick[idx] == -1) {
+			      pick[idx] = 1;
+			      n_pick += 1;
+			}
+		  }
+	    }
+
+      } else if (n_plain > 0 && n_ifnone == 0 && n_condit == 0) {
+	      /* Only unconditional paths: annotate them. */
+	    for (idx = 0 ; idx < npaths ; idx += 1) pick[idx] = 1;
+	    n_pick = npaths;
+      }
+
+      if (n_pick == 0) {
+	    vpi_printf("SDF ERROR: %s:%d: Unable to match %s ModPath %s%s -> %s in %s"
+	               " (%s)\n",
+	               sdf_fname, sdf_lineno, cond_kind,
+	               edge_str(vpi_edge), src, dst,
+	               vpi_get_str(vpiFullName, sdf_cur_cell),
+	               cond_text == 0 ? "no ifnone path"
+	               : n_condit == 0 ? "no if() path"
+	               : "no if() path has this condition");
+	    free(pick);
+	    free(paths);
 	    return;
       }
 
-	/* Exactly one modpath matches, so it is unambiguously the one the
-	   condition refers to. sdf_iopath_delays_one() re-scans and, since
-	   the match is unique, applies the delay to precisely that path --
-	   the same annotation a plain IOPATH would perform. */
-      sdf_iopath_delays_one(vpi_edge, src, dst, delval_list, sdf_lineno);
+      for (idx = 0 ; idx < npaths ; idx += 1) {
+	    if (pick[idx] == 1)
+		  sdf_put_path_delays(paths[idx], delval_list);
+      }
+
+      free(pick);
+      free(paths);
 }
 
 void sdf_cond_iopath_delays(int vpi_edge, const char*src, const char*dst,
                             const struct sdf_delval_list_s*delval_list,
-                            const int sdf_lineno, const char*cond_kind)
+                            const int sdf_lineno, const char*cond_text)
 {
       unsigned idx;
 
       for (idx = 0 ; idx < sdf_cur_cells_cnt ; idx += 1) {
 	    sdf_cur_cell = sdf_cur_cells[idx];
 	    sdf_cond_iopath_delays_one(vpi_edge, src, dst, delval_list,
-	                               sdf_lineno, cond_kind);
+	                               sdf_lineno, cond_text);
       }
 }
 

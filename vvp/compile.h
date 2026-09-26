@@ -246,6 +246,7 @@ extern void compile_modpath_src(__vpiModPath*dst,
 				const struct symb_s&src,
 				struct numbv_s&vals,
 				const struct symb_s&condit_src,
+				char*condit_text, /* may be nil */
 				const struct symb_s&path_term_in);
 extern void compile_modpath_src(__vpiModPath*dst,
 				char edge_c,

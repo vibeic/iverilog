@@ -202,6 +202,8 @@ struct ivl_delaypath_s {
       bool posedge;
       bool negedge;
       uint64_t delay[12];
+	/* Canonical text of the if() condition, or nil. */
+      const char*condit_text;
 };
 
 struct ivl_event_s {
