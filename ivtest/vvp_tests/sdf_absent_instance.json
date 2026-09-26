@@ -1,0 +1,6 @@
+{
+    "__comment" : "vvp aborts (NULL handle passed to vpi_scan; vpi_iter.cc Assertion) when an SDF INTERCONNECT names a port of an instance absent from the design. When fixed: an SDF ERROR per record, then z=1.",
+    "type"          : "NI",
+    "source"        : "sdf_absent_instance.v",
+    "iverilog-args" : [ "-Ttyp", "-ginterconnect", "-gspecify" ]
+}
