@@ -1,0 +1,7 @@
+{
+    "__comment" : "Port buffers under -ginterconnect leave port nets as they are without it (the gold file is the output without -ginterconnect).",
+    "type"          : "normal",
+    "source"        : "interconnect_port_real.v",
+    "gold"          : "interconnect_port_real",
+    "iverilog-args" : [ "-g2012", "-ginterconnect" ]
+}

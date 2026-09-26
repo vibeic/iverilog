@@ -160,6 +160,77 @@ static struct vvp_nexus_data*new_nexus_data(void)
       return data;
 }
 
+static int nexus_drive_is_strength_aware(ivl_nexus_ptr_t nptr);
+
+/*
+ * Can the value on this nexus carry strengths other than the standard
+ * "6" (strong)? This is the test draw_net_input_x() makes to mark a net
+ * strength-aware (.net8): a tri0/tri1 resolution, a switch terminal or
+ * a strength-aware driver. It is only ever true for a 4-state nexus;
+ * real and 2-state values have no strength (and vvp has no .net8/real).
+ *
+ * The answer is cached in the nexus data, because a nexus that feeds
+ * many port buffers (a clock or a power net) is asked once per buffer.
+ */
+enum { CARRIES_UNKNOWN = 0, CARRIES_NO, CARRIES_YES, CARRIES_BUSY };
+
+static int nexus_carries_strength(ivl_nexus_t nex)
+{
+      struct vvp_nexus_data*nex_data = (struct vvp_nexus_data*)
+	    ivl_nexus_get_private(nex);
+      int result = CARRIES_NO;
+      unsigned idx;
+
+      if (nex_data == 0) {
+	    nex_data = new_nexus_data();
+	    ivl_nexus_set_private(nex, nex_data);
+      }
+      switch (nex_data->carries_strength) {
+	  case CARRIES_NO:
+	  case CARRIES_BUSY: /* A loop of port buffers adds nothing. */
+	    return 0;
+	  case CARRIES_YES:
+	    return 1;
+	  default:
+	    break;
+      }
+      nex_data->carries_strength = CARRIES_BUSY;
+
+      if (signal_data_type_of_nexus(nex) != IVL_VT_LOGIC) {
+	    nex_data->carries_strength = CARRIES_NO;
+	    return 0;
+      }
+
+      switch (signal_type_of_nexus(nex)) {
+	  case IVL_SIT_TRI0:
+	  case IVL_SIT_TRI1:
+	    result = CARRIES_YES;
+	    break;
+	  default:
+	    break;
+      }
+
+      for (idx = 0 ;  result == CARRIES_NO && idx < ivl_nexus_ptrs(nex) ;  idx += 1) {
+	    ivl_nexus_ptr_t nptr = ivl_nexus_ptr(nex, idx);
+	    ivl_switch_t sw = ivl_nexus_ptr_switch(nptr);
+
+	    if (sw && (nex == ivl_switch_a(sw) || nex == ivl_switch_b(sw))) {
+		  result = CARRIES_YES;
+		  break;
+	    }
+
+	    if ((ivl_nexus_ptr_drive0(nptr) == IVL_DR_HiZ)
+		&& (ivl_nexus_ptr_drive1(nptr) == IVL_DR_HiZ))
+		  continue;
+
+	    if (nexus_drive_is_strength_aware(nptr))
+		  result = CARRIES_YES;
+      }
+
+      nex_data->carries_strength = result;
+      return result == CARRIES_YES;
+}
+
 static int nexus_drive_is_strength_aware(ivl_nexus_ptr_t nptr)
 {
       ivl_net_logic_t logic;
@@ -186,10 +257,17 @@ static int nexus_drive_is_strength_aware(ivl_nexus_ptr_t nptr)
 		  return 1;
 	      /* A module port buffer (-ginterconnect) only isolates
 	         the port. It is transparent to strengths, so the net
-	         it drives must keep the strengths it passes on. */
+	         it drives must keep the strengths it passes on, but
+	         only if its input can carry any: the net is then
+	         strength-aware exactly when the net of the direct
+	         connection would be. Otherwise it must stay what it
+	         would have been: a .net/real for a real port, and a
+	         vec4 net for a 4-state one, which (unlike a vec8
+	         net) also takes the part-select values a port can
+	         pass on. */
 	    if (ivl_logic_type(logic) == IVL_LO_BUFT
 		&& ivl_logic_port_buffer(logic))
-		  return 1;
+		  return nexus_carries_strength(ivl_logic_pin(logic, 1));
       }
 
       return 0;

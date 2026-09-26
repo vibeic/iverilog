@@ -270,6 +270,9 @@ interconnect_inout_bidir	vvp_tests/interconnect_inout_bidir.json
 interconnect_inout_coerce	vvp_tests/interconnect_inout_coerce.json
 interconnect_inout_in		vvp_tests/interconnect_inout_in.json
 interconnect_inout_strength	vvp_tests/interconnect_inout_strength.json
+interconnect_port_partsel	vvp_tests/interconnect_port_partsel.json
+interconnect_port_real		vvp_tests/interconnect_port_real.json
+interconnect_port_wreal		vvp_tests/interconnect_port_wreal.json
 sf_countbits_fail		vvp_tests/sf_countbits_fail.json
 sf_countones_fail		vvp_tests/sf_countones_fail.json
 sf_isunknown_fail		vvp_tests/sf_isunknown_fail.json
