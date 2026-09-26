@@ -1,0 +1,7 @@
+SDF ERROR: ivltests/sdf_absent_path.sdf:11: INTERCONNECT destination port u2.x9.A: Cannot find instance x9 in scope tb.dut.u2.
+SDF ERROR: ivltests/sdf_absent_path.sdf:12: INTERCONNECT destination port x9.b0.A: Cannot find instance x9 in scope tb.dut.
+SDF ERROR: ivltests/sdf_absent_path.sdf:28: Cannot find x9 in scope tb.dut.
+SDF ERROR: ivltests/sdf_absent_path.sdf:37: Cannot find x9 in scope tb.dut.u2.
+SDF ERROR: ivltests/sdf_absent_path.sdf:46: Unable to find x9 in scope tb.dut.u2.
+SDF ERROR: ivltests/sdf_absent_path.sdf:55: Cannot find xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx in scope tb.dut.
+z=1 after 3.0

@@ -1,0 +1,7 @@
+{
+    "__comment"     : "An SDF INTERCONNECT naming a cell-level name that is not a port (absent, a plain net, a path through a net): an SDF ERROR per record, the valid record still lands.",
+    "type"          : "normal",
+    "source"        : "sdf_absent_net.v",
+    "iverilog-args" : [ "-Ttyp", "-ginterconnect", "-gspecify" ],
+    "gold"          : "sdf_absent_net"
+}

@@ -1,0 +1,4 @@
+SDF ERROR: ivltests/sdf_absent_net.sdf:11: INTERCONNECT source port nosuch: Cannot find port nosuch on tb.dut.
+SDF ERROR: ivltests/sdf_absent_net.sdf:12: INTERCONNECT source port w: Cannot find port w on tb.dut.
+SDF ERROR: ivltests/sdf_absent_net.sdf:13: INTERCONNECT destination port w.A: Cannot find instance w in scope tb.dut.
+z=1 after 3.5

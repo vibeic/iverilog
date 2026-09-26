@@ -127,8 +127,6 @@ void sdf_warn_file_line(const int sdf_lineno)
 
 void sdf_select_instance(const char*celltype, const char*cellinst, const int sdf_lineno)
 {
-      char buffer[128];
-
       sdf_cells_clear();
 
 	/* Test for wildcard character. The wildcard selects every
@@ -155,24 +153,24 @@ void sdf_select_instance(const char*celltype, const char*cellinst, const int sdf
       }
 
 	/* First follow the hierarchical parts of the cellinst name to
-	   get to the cell that I'm looking for. */
+	   get to the cell that I'm looking for. A part that is not there
+	   ends the search: the record names no cell of this design, so
+	   it is reported and nothing is selected. */
       vpiHandle scope = sdf_scope;
-      const char*src = cellinst;
-      const char*dp;
+      char*path = strdup(cellinst);
+      char*src = path;
+      char*dp;
       while ( (dp=strchr(src, '.')) ) {
-	    unsigned len = dp - src;
-	    assert(dp >= src);
-	    assert(len < sizeof buffer);
-	    strncpy(buffer, src, len);
-	    buffer[len] = 0;
+	    *dp = 0;
 
-	    vpiHandle tmp_scope = find_scope(scope, buffer);
+	    vpiHandle tmp_scope = find_scope(scope, src);
 	    if (tmp_scope == 0) {
 		  vpi_printf("SDF ERROR: %s:%d: Cannot find %s in scope %s.\n",
-		             sdf_fname, sdf_lineno, buffer, vpi_get_str(vpiFullName, scope));
-		  break;
+		             sdf_fname, sdf_lineno, src, vpi_get_str(vpiFullName, scope));
+		  sdf_cur_cell = 0;
+		  free(path);
+		  return;
 	    }
-	    assert(tmp_scope);
 	    scope = tmp_scope;
 
 	    src = dp + 1;
@@ -186,6 +184,7 @@ void sdf_select_instance(const char*celltype, const char*cellinst, const int sdf
       if (sdf_cur_cell == 0) {
 	    vpi_printf("SDF ERROR: %s:%d: Unable to find %s in scope %s.\n",
 	               sdf_fname, sdf_lineno, src, vpi_get_str(vpiFullName, scope));
+	    free(path);
 	    return;
       }
 
@@ -204,6 +203,7 @@ void sdf_select_instance(const char*celltype, const char*cellinst, const int sdf
 
 	/* An explicit instance path selects exactly this one cell. */
       sdf_cells_add(sdf_cur_cell);
+      free(path);
 }
 
 static const char*edge_str(int vpi_edge)
@@ -217,148 +217,146 @@ static const char*edge_str(int vpi_edge)
       return "edge.. ";
 }
 
-static vpiHandle get_port_handle(char* port_name, const int sdf_lineno)
+/*
+ * Find the port an INTERCONNECT names, relative to the current cell:
+ * "A" is a port of the cell, "u1.u2.A" a port of instance u2 in
+ * instance u1 below it, and a bit index selects one bit of the port.
+ * Whatever part of that is missing from the design -- an instance on
+ * the path, the port, the bit -- is reported as an SDF ERROR naming it
+ * and the scope it was looked for in, and NULL is returned so that the
+ * caller skips the record. Nothing here hands vpi_scan() an iterator
+ * that vpi_iterate() did not return.
+ */
+static vpiHandle get_port_handle(const struct interconnect_port_s*port,
+                                 const char*role, const int sdf_lineno)
 {
       vpiHandle scope = sdf_cur_cell;
+      char*name = strdup(port->name);
+      char*token = name;
+      char*dp;
 
-	// Get occurences of '.' in the name
-      int submodules = 0;
-
-      for (int i=0; port_name[i] != '\0'; i++) {
-	    if (port_name[i] == '.') submodules++;
+      while ( (dp = strchr(token, '.')) ) {
+	    *dp = 0;
+	    vpiHandle sub = token[0] ? find_scope(scope, token) : 0;
+	    if (sub == 0) {
+		  vpi_printf("SDF ERROR: %s:%d: INTERCONNECT %s port %s: "
+		             "Cannot find instance %s in scope %s.\n",
+		             sdf_fname, sdf_lineno, role, port->name, token,
+		             vpi_get_str(vpiFullName, scope));
+		  free(name);
+		  return 0;
+	    }
+	    scope = sub;
+	    token = dp + 1;
       }
 
-	// Extract the first token
-      char* token = strtok(port_name, ".");;
-
-	// Change scope into submodule
-      while (submodules--) {
-	    scope = vpi_handle_by_name(token, scope);
-
-	    if (!scope) vpi_printf("SDF ERROR: %s:%d: Submodule %s in port path not found!\n", sdf_fname, sdf_lineno, token);
-
-	      // Extract next token
-	    token = strtok(NULL, ".");
-      }
-
-	// Iterate over ports
-      vpiHandle port_i = vpi_iterate(vpiPort, scope) ;
-      vpiHandle port;
-      vpiHandle port_handle = NULL;
-
-      while ((port=vpi_scan(port_i)) != NULL) {
-	    const char *port_name_ = vpi_get_str(vpiName, port) ;
-
-	    if (strcmp(port_name_, token) == 0) {
-		  if (port_handle != NULL) {
-			if (sdf_flag_warning) vpi_printf("SDF WARNING: %s:%d: Found multiple matching ports for %s !\n", sdf_fname, sdf_lineno, token);
-		  }
-		  port_handle = port;
+      vpiHandle port_handle = 0;
+      vpiHandle port_i = vpi_iterate(vpiPort, scope);
+      if (port_i) {
+	    vpiHandle cur;
+	    while ( (cur = vpi_scan(port_i)) ) {
+		  const char*cur_name = vpi_get_str(vpiName, cur);
+		  if (cur_name == 0 || strcmp(cur_name, token) != 0)
+			continue;
+		  if (port_handle != 0 && sdf_flag_warning)
+			vpi_printf("SDF WARNING: %s:%d: Found multiple "
+			           "matching ports for %s !\n",
+			           sdf_fname, sdf_lineno, token);
+		  port_handle = cur;
 	    }
       }
+      if (port_handle == 0) {
+	    vpi_printf("SDF ERROR: %s:%d: INTERCONNECT %s port %s: "
+	               "Cannot find port %s on %s.\n",
+	               sdf_fname, sdf_lineno, role, port->name, token,
+	               vpi_get_str(vpiFullName, scope));
+	    free(name);
+	    return 0;
+      }
 
+      if (port->has_index) {
+	    vpiHandle bit_handle = 0;
+	    vpiHandle iter = vpi_iterate(vpiBit, port_handle);
+	    if (iter) {
+		  vpiHandle cur;
+		  while ( (cur = vpi_scan(iter)) ) {
+			if (vpi_get(vpiBit, cur) == port->index) {
+			      bit_handle = cur;
+			      vpi_free_object(iter);
+			      break;
+			}
+		  }
+	    }
+	    if (bit_handle == 0) {
+		  vpi_printf("SDF ERROR: %s:%d: INTERCONNECT %s port %s[%d]: "
+		             "Cannot find bit %d of port %s on %s.\n",
+		             sdf_fname, sdf_lineno, role, port->name,
+		             port->index, port->index, token,
+		             vpi_get_str(vpiFullName, scope));
+		  free(name);
+		  return 0;
+	    }
+	    if (sdf_flag_inform)
+		  vpi_printf("SDF INFO: %s:%d: Substituting vpiPort with "
+		             "vpiPortBit for %s port\n",
+		             sdf_fname, sdf_lineno, role);
+	    port_handle = bit_handle;
+      }
+
+      free(name);
       return port_handle;
 }
 
 
-static void sdf_interconnect_delays_one(struct interconnect_port_s port1,
-                                        struct interconnect_port_s port2,
+static void sdf_interconnect_delays_one(const struct interconnect_port_s*port1,
+                                        const struct interconnect_port_s*port2,
                                         const struct sdf_delval_list_s*delval_list,
                                         const int sdf_lineno)
 {
+	/* Look both ports up, so that a record with both of them missing
+	   reports both, then skip the record if either is missing. */
+      vpiHandle port1_handle = get_port_handle(port1, "source", sdf_lineno);
+      vpiHandle port2_handle = get_port_handle(port2, "destination", sdf_lineno);
+      if (port1_handle == 0 || port2_handle == 0)
+	    return;
 
-	// Get handles for both ports
-	// After calling get_port_handle, the name is invalid
-      vpiHandle port1_handle = get_port_handle(port1.name, sdf_lineno);
-      vpiHandle port2_handle = get_port_handle(port2.name, sdf_lineno);
+	/* Get interModPath for the two ports */
+      vpiHandle intermodpath = vpi_handle_multi(vpiInterModPath, port1_handle, port2_handle);
+      if (intermodpath == 0) {
+	    vpi_printf("SDF ERROR: %s:%d: Could not find intermodpath!\n", sdf_fname, sdf_lineno);
+	    return;
+      }
 
-	// Check whether we have a single bit of a port for port1
-      if (port1.has_index) {
-	    vpiHandle iter, vpi_port_bit;
-	    iter = vpi_iterate(vpiBit, port1_handle);
+      if (sdf_flag_inform) vpi_printf("SDF INFO: %s:%d: Created a vpiInterModPath\n", sdf_fname, sdf_lineno);
 
-	    if (!iter) {
-		  vpi_printf("SDF ERROR: %s:%d: Could not find vpiBit iterator for port1!\n", sdf_fname, sdf_lineno);
-		  return;
-	    }
+      s_vpi_delay delays;
+      struct t_vpi_time delay_vals[12];
 
-	    while ((vpi_port_bit = vpi_scan(iter))) {
-		  int bit = vpi_get(vpiBit, vpi_port_bit);
+	/* Initialize delay structure */
+      delays.da = delay_vals;
+      delays.no_of_delays = delval_list->count;
+      delays.time_type = vpiScaledRealTime;
+      delays.mtm_flag = 0;
+      delays.append_flag = 0;
+      delays.pulsere_flag = 0;
+      vpi_get_delays(intermodpath, &delays);
 
-		    // If we found the correct vpiPortBit, replace the port with it
-		  if (port1.index == bit) {
-			if (sdf_flag_inform) vpi_printf("SDF INFO: %s:%d: Substituting vpiPort with vpiPortBit for port1\n", sdf_fname, sdf_lineno);
-			port1_handle = vpi_port_bit;
-			vpi_release_handle(iter); // Free the iterator
-			break;
-		  }
+	/* As for an IOPATH, an increment adds to the delay
+	   vpi_get_delays() just returned. */
+      for (int idx = 0 ; idx < delval_list->count ; idx += 1) {
+	    delay_vals[idx].type = vpiScaledRealTime;
+	    if (delval_list->val[idx].defined) {
+		  if (sdf_flag_inform) vpi_printf("SDF INFO: %s:%d: Putting delay: %f for index %d\n",
+		                                  sdf_fname, sdf_lineno, delval_list->val[idx].value, idx);
+		  if (sdf_delay_increment)
+			delay_vals[idx].real += delval_list->val[idx].value;
+		  else
+			delay_vals[idx].real = delval_list->val[idx].value;
 	    }
       }
 
-	// Check whether we have a single bit of a port for port2
-      if (port2.has_index) {
-	    vpiHandle iter, vpi_port_bit;
-	    iter = vpi_iterate(vpiBit, port2_handle);
-
-	    if (!iter) {
-		  vpi_printf("SDF ERROR: %s:%d: Could not find vpiBit iterator for port2!\n", sdf_fname, sdf_lineno);
-		  return;
-	    }
-
-	    while ((vpi_port_bit = vpi_scan(iter))) {
-		  int bit = vpi_get(vpiBit, vpi_port_bit);
-
-		    // If we found the correct vpiPortBit, replace the port with it
-		  if (port2.index == bit) {
-			if (sdf_flag_inform) vpi_printf("SDF INFO: %s:%d: Substituting vpiPort with vpiPortBit for port2\n", sdf_fname, sdf_lineno);
-			port2_handle = vpi_port_bit;
-			vpi_release_handle(iter); // Free the iterator
-			break;
-		  }
-	    }
-      }
-
-      if (port1_handle && port2_handle) {
-	      // Get interModPath for the two ports
-	    vpiHandle intermodpath = vpi_handle_multi(vpiInterModPath, port1_handle, port2_handle);
-
-	    if (intermodpath) {
-		  if (sdf_flag_inform) vpi_printf("SDF INFO: %s:%d: Created a vpiInterModPath\n", sdf_fname, sdf_lineno);
-
-		  s_vpi_delay delays;
-		  struct t_vpi_time delay_vals[12];
-
-		    // Initialize delay structure
-		  delays.da = delay_vals;
-		  delays.no_of_delays = delval_list->count;
-		  delays.time_type = vpiScaledRealTime;
-		  delays.mtm_flag = 0;
-		  delays.append_flag = 0;
-		  delays.pulsere_flag = 0;
-		  vpi_get_delays(intermodpath, &delays);
-
-		    /* As for an IOPATH, an increment adds to the delay
-		       vpi_get_delays() just returned. */
-		  for (int idx = 0 ; idx < delval_list->count ; idx += 1) {
-			delay_vals[idx].type = vpiScaledRealTime;
-			if (delval_list->val[idx].defined) {
-			      if (sdf_flag_inform) vpi_printf("SDF INFO: %s:%d: Putting delay: %f for index %d\n",
-			                                      sdf_fname, sdf_lineno, delval_list->val[idx].value, idx);
-			      if (sdf_delay_increment)
-				    delay_vals[idx].real += delval_list->val[idx].value;
-			      else
-				    delay_vals[idx].real = delval_list->val[idx].value;
-			}
-		  }
-
-		    // Put the new delays
-		  vpi_put_delays(intermodpath, &delays);
-	    } else {
-		  vpi_printf("SDF ERROR: %s:%d: Could not find intermodpath!\n", sdf_fname, sdf_lineno);
-	    }
-      } else {
-	    vpi_printf("SDF ERROR: %s:%d: Could not find handles for both ports!\n", sdf_fname, sdf_lineno);
-      }
+	/* Put the new delays */
+      vpi_put_delays(intermodpath, &delays);
 }
 
 /*
@@ -373,18 +371,8 @@ void sdf_interconnect_delays(struct interconnect_port_s port1,
       unsigned idx;
 
       for (idx = 0 ; idx < sdf_cur_cells_cnt ; idx += 1) {
-	      /* get_port_handle() splits the port name in place, so each
-	         cell needs its own copy to work from. */
-	    struct interconnect_port_s p1 = port1;
-	    struct interconnect_port_s p2 = port2;
-	    p1.name = port1.name ? strdup(port1.name) : NULL;
-	    p2.name = port2.name ? strdup(port2.name) : NULL;
-
 	    sdf_cur_cell = sdf_cur_cells[idx];
-	    sdf_interconnect_delays_one(p1, p2, delval_list, sdf_lineno);
-
-	    free(p1.name);
-	    free(p2.name);
+	    sdf_interconnect_delays_one(&port1, &port2, delval_list, sdf_lineno);
       }
 }
 

@@ -1,7 +1,7 @@
 // An SDF that names an instance absent from the design (a CELL INSTANCE and an
-// INTERCONNECT port on it) must be reported and
-// skipped. Today vvp aborts: "ERROR: NULL handle passed to vpi_scan." then
-// vpi_iter.cc: vpi_scan: Assertion `0' failed.
+// INTERCONNECT port on it) must be reported and skipped, and the simulation
+// continue. vvp used to abort on the INTERCONNECT: "ERROR: NULL handle
+// passed to vpi_scan." then vpi_iter.cc: vpi_scan: Assertion `0' failed.
 `timescale 1ns/1ps
 
 module tb;

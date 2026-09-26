@@ -83,7 +83,6 @@ br_gh1181			vvp_tests/br_gh1181.json
 br_gh1184			vvp_tests/br_gh1184.json
 br_gh1242			vvp_tests/br_gh1242.json
 br_gh1248			vvp_tests/br_gh1248.json
-sdf_absent_instance		vvp_tests/sdf_absent_instance.json
 br_gh1256a			vvp_tests/br_gh1256a.json
 br_gh1256b			vvp_tests/br_gh1256b.json
 br_gh1258a			vvp_tests/br_gh1258a.json
@@ -258,6 +257,11 @@ real_unary_minus_nan		vvp_tests/real_unary_minus_nan.json
 real_unary_minus_zero		vvp_tests/real_unary_minus_zero.json
 scaled_real			vvp_tests/scaled_real.json
 scan-invalid			vvp_tests/scan-invalid.json
+sdf_absent_ic_end		vvp_tests/sdf_absent_ic_end.json
+sdf_absent_instance		vvp_tests/sdf_absent_instance.json
+sdf_absent_net			vvp_tests/sdf_absent_net.json
+sdf_absent_path			vvp_tests/sdf_absent_path.json
+sdf_absent_port			vvp_tests/sdf_absent_port.json
 sdf_cond_escaped		vvp_tests/sdf_cond_escaped.json
 sdf_cond_fallback		vvp_tests/sdf_cond_fallback.json
 sdf_cond_ifnone			vvp_tests/sdf_cond_ifnone.json
