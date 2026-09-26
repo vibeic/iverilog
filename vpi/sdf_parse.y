@@ -47,6 +47,33 @@ static char* cond_text_binary(char*left, const char*op, char*right)
       return res;
 }
 
+/*
+ * A port name in the canonical form: as is if it is a simple
+ * identifier, else as a Verilog escaped identifier (backslash, name,
+ * space). The lexor has already removed the SDF escapes, so "x\&y" in
+ * the file arrives here as "x&y" and is written "\x&y ". The name is
+ * consumed.
+ */
+static char* cond_text_name(char*name)
+{
+      size_t len = strlen(name);
+      int simple = len > 0;
+      size_t idx;
+      char*res;
+      for (idx = 0 ; simple && idx < len ; idx += 1) {
+	    char ch = name[idx];
+	    simple = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
+		  || ch == '_' || (idx > 0 && ((ch >= '0' && ch <= '9')
+					      || ch == '$'));
+      }
+      if (simple)
+	    return name;
+      res = malloc(len + 3);
+      snprintf(res, len + 3, "\\%s ", name);
+      free(name);
+      return res;
+}
+
 static char* cond_text_unary(const char*op, char*arg)
 {
       size_t len = strlen(op) + strlen(arg) + 3;
@@ -493,7 +520,7 @@ conditional_port_expr
 
 cond_primary
   : port
-      { $$ = $1; }
+      { $$ = cond_text_name($1); }
   | scalar_constant
       { $$ = strdup($1 ? "1'b1" : "1'b0"); }
   | '(' conditional_port_expr ')'

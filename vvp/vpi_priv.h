@@ -542,7 +542,7 @@ struct __vpiModPathSrc : public __vpiHandle {
 	/* The path has an if() condition. */
       bool conditional;
 	/* The canonical text of that condition, or nil. */
-      char*condit_text;
+      const char*condit_text;
 
 	/* This is the input expression for this modpath. */
       struct __vpiModPathTerm path_term_in;
