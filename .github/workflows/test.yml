@@ -52,7 +52,10 @@ jobs:
       fail-fast: false
       matrix:
         os: ['22.04', '24.04']
-        # libvvp: [false, true]
+        # vibeic: build Linux both with and without libvvp. ngspice d_cosim
+        # and other embedding hosts need the shared-library build, and upstream
+        # CI only exercised it on macOS.
+        libvvp: [false, true]
         # suffix: [false, true]
     runs-on: ubuntu-${{ matrix.os }}
     name: 🐧 Ubuntu ${{ matrix.os }}${{ matrix.libvvp && ' +libvvp' || '' }}${{ matrix.suffix && ' +suffix' || '' }}
@@ -86,6 +89,11 @@ jobs:
     - name: Test
       run:
         make check-installed
+
+    - name: libvvp embedding smoke test
+      if: ${{ matrix.libvvp }}
+      run: |
+        sh vibeic-tests/libvvp_embed_smoke.sh /usr/local
 
     - name: Documentation
       run: |
