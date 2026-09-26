@@ -1389,6 +1389,12 @@ static PLI_INT32 sys_sdf_annotate_calltf(ICARUS_VPI_CONST PLI_BYTE8*name)
       sdf_callh = callh;
       sdf_process_file(sdf_fd, fname);
       sdf_cond_cache_clear();
+	/* The cell list is only used while a file is processed. Free
+	   it, since the module (and so the pointer) is gone at exit. */
+      free(sdf_cur_cells);
+      sdf_cur_cells = NULL;
+      sdf_cur_cells_cnt = 0;
+      sdf_cur_cells_max = 0;
       sdf_callh = 0;
 
       fclose(sdf_fd);
