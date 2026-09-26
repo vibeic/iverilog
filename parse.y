@@ -6849,8 +6849,18 @@ specify_item
 	pform_module_specify_path(tmp);
       }
   | K_ifnone specify_edge_path_decl ';'
-      { yywarn(@1, "sorry: ifnone with an edge-sensitive path is not supported.");
-	yyerrok;
+      /* IEEE 1364-2005 A.7.4 allows ifnone only before a simple path,
+	 but cell libraries (e.g. gf180mcu_fd_sc_mcu*) put it before
+	 edge-sensitive paths and other simulators accept that. Treat it
+	 as the default (ifnone) edge-sensitive path. Dropping it left the
+	 cell with no module path from that input, so every SDF IOPATH for
+	 the arc failed "Unable to match ModPath" and its delay was lost. */
+      { PSpecPath*tmp = $2;
+	if (tmp) {
+	      tmp->conditional = true;
+	      tmp->condition = 0;
+	}
+	pform_module_specify_path(tmp);
       }
   | K_Sfullskew '(' spec_reference_event ',' spec_reference_event
     ',' delay_value ',' delay_value fullskew_opt_args ')' ';'

@@ -1,0 +1,10 @@
+{
+    "type"          : "normal",
+    "source"        : "ifnone_edge_path.v",
+    "iverilog-args" : [ "-Ttyp", "-gspecify" ],
+    "gold"          : "ifnone_edge_path",
+    "vlog95" : {
+        "__comment" : "Specify blocks are not translated to vlog95.",
+        "type"      : "TE"
+    }
+}
