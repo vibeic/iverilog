@@ -1,0 +1,7 @@
+{
+    "__comment" : "Directed buffers on inout ports under -ginterconnect keep strengths, high impedance, pulls and wired resolution identical to the design compiled without it (the gold file is that output).",
+    "type"          : "normal",
+    "source"        : "interconnect_inout_strength.v",
+    "gold"          : "interconnect_inout_strength",
+    "iverilog-args" : [ "-ginterconnect" ]
+}

@@ -1,0 +1,7 @@
+SDF ERROR: ivltests/interconnect_inout_bidir.sdf:11: Could not find intermodpath!
+0.000: a=0 oe=1 rio=z io=St0 y=0
+10.000: a=1 oe=1 rio=z io=St1 y=1
+20.000: a=1 oe=1 rio=0 io=StX y=x
+30.000: a=1 oe=0 rio=0 io=St0 y=0
+40.000: a=1 oe=0 rio=z io=HiZ y=x
+50.000: a=1 oe=0 rio=1 io=St1 y=1

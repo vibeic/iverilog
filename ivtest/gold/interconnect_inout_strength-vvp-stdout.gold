@@ -1,0 +1,5 @@
+1000: a=0 oe=1 | weak We0/We0/We0 | pull St0/St0/St0 | bidir St0/St0/St0 | wand St0/St0/St0 | in HiZ/HiZ/HiZ
+2000: a=1 oe=1 | weak We1/We1/We1 | pull St1/St1/St1 | bidir St1/St1/St1 | wand St1/St1/St1 | in HiZ/HiZ/HiZ
+3000: a=1 oe=0 | weak HiZ/HiZ/HiZ | pull Pu1/Pu1/Pu1 | bidir PuX/PuX/PuX | wand St1/St1/St1 | in We1/We1/We1
+4000: a=1 oe=x | weak WeH/WeH/WeH | pull 651/651/651 | bidir 56X/56X/56X | wand StX/StX/StX | in We0/We0/We0
+5000: a=0 oe=1 | weak We0/We0/We0 | pull St0/St0/St0 | bidir St0/St0/St0 | wand St0/St0/St0 | in We0/We0/We0

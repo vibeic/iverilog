@@ -1,0 +1,7 @@
+{
+    "__comment" : "An SDF INTERCONNECT from an inout port driven only from inside is annotated: p follows a after 0.7 ns, as q does.",
+    "type"          : "normal",
+    "source"        : "interconnect_inout.v",
+    "gold"          : "interconnect_inout",
+    "iverilog-args" : [ "-Ttyp", "-ginterconnect", "-gspecify" ]
+}
