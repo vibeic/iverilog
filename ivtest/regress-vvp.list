@@ -83,7 +83,6 @@ br_gh1181			vvp_tests/br_gh1181.json
 br_gh1184			vvp_tests/br_gh1184.json
 br_gh1242			vvp_tests/br_gh1242.json
 br_gh1248			vvp_tests/br_gh1248.json
-ifnone_edge_path		vvp_tests/ifnone_edge_path.json
 br_gh1256a			vvp_tests/br_gh1256a.json
 br_gh1256b			vvp_tests/br_gh1256b.json
 br_gh1258a			vvp_tests/br_gh1258a.json
@@ -168,6 +167,7 @@ hier_index_empty_fail		vvp_tests/hier_index_empty_fail.json
 hier_index_module_name_fail	vvp_tests/hier_index_module_name_fail.json
 hier_index_queue_fail		vvp_tests/hier_index_queue_fail.json
 hier_index_root_name_fail		vvp_tests/hier_index_root_name_fail.json
+ifnone_edge_path		vvp_tests/ifnone_edge_path.json
 line_directive			vvp_tests/line_directive.json
 localparam_type			vvp_tests/localparam_type.json
 macro_str_esc			vvp_tests/macro_str_esc.json
@@ -188,6 +188,7 @@ memsynth9			vvp_tests/memsynth9.json
 memsynth9-synth			vvp_tests/memsynth9-synth.json
 mix_reset			vvp_tests/mix_reset.json
 mix_reset-synth			vvp_tests/mix_reset-synth.json
+modpath_edgeless		vvp_tests/modpath_edgeless.json
 module_instance_initializer_fail	vvp_tests/module_instance_initializer_fail.json
 module_instance_no_ports_duplicate_fail	vvp_tests/module_instance_no_ports_duplicate_fail.json
 module_instance_no_ports_fail	vvp_tests/module_instance_no_ports_fail.json
