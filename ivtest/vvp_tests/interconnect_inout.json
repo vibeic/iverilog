@@ -1,0 +1,6 @@
+{
+    "__comment" : "-ginterconnect cannot delay an inout port's net yet (SDF ERROR: Could not find intermodpath!). When it can, p follows a after the 0.7 ns INTERCONNECT delay, as q does.",
+    "type"          : "NI",
+    "source"        : "interconnect_inout.v",
+    "iverilog-args" : [ "-Ttyp", "-ginterconnect", "-gspecify" ]
+}
