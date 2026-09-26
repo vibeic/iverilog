@@ -145,6 +145,8 @@ struct vvp_nexus_data {
 	/* */
       unsigned drivers_count;
       int flags;
+	/* nexus_carries_strength() caches its answer here. */
+      int carries_strength;
 	/* draw_net_in_scope uses these to identify the controlling word. */
       ivl_signal_t net;
       unsigned net_word;
