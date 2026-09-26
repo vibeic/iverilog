@@ -339,6 +339,13 @@ class vpiScopeFunction  : public __vpiScope {
 extern __vpiScope* vpip_peek_current_scope(void);
 extern void vpip_attach_to_scope(__vpiScope*scope, vpiHandle obj);
 extern void vpip_attach_to_current_scope(vpiHandle obj);
+
+/*
+ * If this node is the directed buffer that -ginterconnect put on an
+ * inout port, return the node of the net that the buffer reads.
+ * Otherwise return 0.
+ */
+extern vvp_net_t* vpip_inout_port_source(vvp_net_t*net);
 extern __vpiScope* vpip_peek_context_scope(void);
 extern unsigned vpip_add_item_to_context(automatic_hooks_s*item,
                                          __vpiScope*scope);

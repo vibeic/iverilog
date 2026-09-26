@@ -410,6 +410,16 @@ class Nexus {
 
       void connect(Link&r);
 
+	/* Move all the links of that nexus into this one (appended to
+	   the links of this nexus, as connect() does) and delete that
+	   nexus. */
+      void absorb(Nexus*that);
+
+	/* Remove from this nexus, with a single walk of it, every link
+	   for which pred(link, arg) is true. Unlinking the links one at
+	   a time walks the nexus for each of them. */
+      void unlink_matching(bool (*pred)(const Link*, const void*), const void*arg);
+
       const char* name() const;
 
       void drivers_delays(const delay_exprs_t &delays);

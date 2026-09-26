@@ -525,6 +525,16 @@ extern void compile_var_queue(char*label, char*name, unsigned size);
 
 extern void compile_port_info( unsigned index, int vpi_port_type, unsigned width, const char *name, char* buffer );
 
+/*
+ * With -ginterconnect the compiler may replace the connection of an
+ * inout port by a directed port buffer (BUFT). compile_functor()
+ * records the input label of every BUFT, and compile_port_info() every
+ * inout port that names a buffer; compile_cleanup() then maps each such
+ * buffer to the node of the net it reads (see vpip_inout_port_source).
+ */
+extern void compile_note_buft_input(vvp_net_t*net, const char*label);
+extern void compile_inout_port_buffers_resolve(void);
+
 
 /*
  * The compile_net function is called to create a .net vector with a

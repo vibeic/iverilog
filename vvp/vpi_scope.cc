@@ -26,6 +26,7 @@
 # include  "vvp_cleanup.h"
 #endif
 # include  <vector>
+# include  <map>
 # include  <cstring>
 # include  <cstdlib>
 # include  <cassert>
@@ -807,11 +808,64 @@ int vpiPortBitInfo::vpi_get(int code)
  * code-generators etc.  There are no actual nets corresponding to instances of module ports
  * as elaboration directly connects nets connected through module ports.
  */
+/*
+ * An inout port that -ginterconnect gave a directed buffer (the
+ * compiler does that only where one side of the port cannot drive it)
+ * splits what is one net without the buffer into two: the net the
+ * buffer reads and the net it drives. The design itself never writes
+ * the driven side, but VPI can write any net. To keep a VPI write on
+ * either side acting on the whole connection, as it does on the one
+ * net of the direct connection, the write is also applied to the net
+ * the buffer reads (and on through further such buffers); see
+ * vpip_inout_port_source() and signal_put_value().
+ */
+static std::vector<vpiPortInfo*> inout_port_buffers;
+static std::map<vvp_net_t*, char*> buft_input_labels;
+static std::map<vvp_net_t*, vvp_net_t*> inout_port_sources;
+
+void compile_note_buft_input(vvp_net_t*net, const char*label)
+{
+	// A constant input has no net to write to.
+      if (strchr(label, '<')) return;
+      buft_input_labels[net] = strdup(label);
+}
+
+void compile_inout_port_buffers_resolve(void)
+{
+      for (vpiPortInfo*port : inout_port_buffers) {
+	    vvp_net_t*buf = port->get_port();
+	    if (buf == 0) continue;
+	    std::map<vvp_net_t*, char*>::const_iterator cur
+		  = buft_input_labels.find(buf);
+	    if (cur == buft_input_labels.end()) continue;
+	    vvp_net_t*src = vvp_net_lookup(cur->second);
+	    if (src && src != buf)
+		  inout_port_sources[buf] = src;
+      }
+
+      for (std::map<vvp_net_t*, char*>::iterator cur = buft_input_labels.begin()
+		 ; cur != buft_input_labels.end() ; ++ cur)
+	    free(cur->second);
+      buft_input_labels.clear();
+      inout_port_buffers.clear();
+}
+
+vvp_net_t* vpip_inout_port_source(vvp_net_t*net)
+{
+      if (inout_port_sources.empty()) return 0;
+      std::map<vvp_net_t*, vvp_net_t*>::const_iterator cur
+	    = inout_port_sources.find(net);
+      if (cur == inout_port_sources.end()) return 0;
+      return cur->second;
+}
+
 void compile_port_info( unsigned index, int vpi_direction, unsigned width, const char *name, char* buffer )
 {
       vpiPortInfo* obj = new vpiPortInfo( vpip_peek_current_scope(),
                                           index, vpi_direction, width, name, buffer );
       vpip_attach_to_current_scope(obj);
+      if (vpi_direction == vpiInout && buffer)
+	    inout_port_buffers.push_back(obj);
 
 	// Create vpiPortBit objects
       for (unsigned i=0; i<width; i++) {
