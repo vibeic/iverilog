@@ -6850,6 +6850,91 @@ bool PProcess::elaborate(Design*des, NetScope*scope) const
       return true;
 }
 
+/*
+ * Write the condition of an if() module path as a small canonical
+ * expression (see ivl_path_condit_text in ivl_target.h) so that the
+ * run time can tell the conditional paths of one src/dst pair apart,
+ * e.g. to match an SDF (COND <expr> (IOPATH ...)) to its if(<expr>)
+ * path. Only one-bit operands are accepted, so the text evaluates the
+ * same as the Verilog expression over 0/1 port values; anything else
+ * returns false and the path gets no condition text.
+ */
+static bool spec_path_condit_text(const NetExpr*expr, std::ostream&out)
+{
+      if (const NetESignal*sig = dynamic_cast<const NetESignal*>(expr)) {
+	    if (sig->expr_width() != 1 || sig->word_index())
+		  return false;
+	    out << sig->name();
+	    return true;
+      }
+
+      if (const NetEConst*con = dynamic_cast<const NetEConst*>(expr)) {
+	    const verinum&val = con->value();
+	    if (! val.is_defined() || val.is_string())
+		  return false;
+	    unsigned long bits = val.as_ulong();
+	    for (unsigned idx = 1 ; idx < val.len() ; idx += 1) {
+		  if (val.get(idx) != verinum::V0)
+			return false;
+	    }
+	    if (bits > 1)
+		  return false;
+	    out << (bits ? "1'b1" : "1'b0");
+	    return true;
+      }
+
+      if (const NetEUnary*una = dynamic_cast<const NetEUnary*>(expr)) {
+	    if (dynamic_cast<const NetECast*>(expr))
+		  return false;
+	    switch (una->op()) {
+		case '!':
+		  break;
+		case '~':
+		  if (una->expr_width() != 1)
+			return false;
+		  break;
+		default:
+		  return false;
+	    }
+	    out << una->op() << "(";
+	    if (! spec_path_condit_text(una->expr(), out))
+		  return false;
+	    out << ")";
+	    return true;
+      }
+
+      if (const NetEBinary*bin = dynamic_cast<const NetEBinary*>(expr)) {
+	    const char*op;
+	    bool bitwise = false;
+	    switch (bin->op()) {
+		case 'a': op = "&&";  break;
+		case 'o': op = "||";  break;
+		case 'e': op = "==";  break;
+		case 'n': op = "!=";  break;
+		case 'E': op = "==="; break;
+		case 'N': op = "!=="; break;
+		case '&': op = "&";  bitwise = true; break;
+		case '|': op = "|";  bitwise = true; break;
+		case '^': op = "^";  bitwise = true; break;
+		case 'X': op = "~^"; bitwise = true; break;
+		default:
+		  return false;
+	    }
+	    if (bitwise && bin->expr_width() != 1)
+		  return false;
+	    out << "(";
+	    if (! spec_path_condit_text(bin->left(), out))
+		  return false;
+	    out << ")" << op << "(";
+	    if (! spec_path_condit_text(bin->right(), out))
+		  return false;
+	    out << ")";
+	    return true;
+      }
+
+      return false;
+}
+
 void PSpecPath::elaborate(Design*des, NetScope*scope) const
 {
       uint64_t delay_value[12];
@@ -6906,10 +6991,15 @@ void PSpecPath::elaborate(Design*des, NetScope*scope) const
       }
 
       NetNet*condit_sig = 0;
+      std::string condit_text;
       if (conditional && condition) {
 
 	    NetExpr*tmp = elab_and_eval(des, scope, condition, -1);
 	    ivl_assert(*condition, tmp);
+
+	    std::ostringstream text;
+	    if (spec_path_condit_text(tmp, text))
+		  condit_text = text.str();
 
 	      // FIXME: Look for constant expressions here?
 
@@ -6986,6 +7076,7 @@ void PSpecPath::elaborate(Design*des, NetScope*scope) const
 					       src.size(), condit_sig,
 					       conditional, !full_flag_);
 	    path->set_line(*this);
+	    path->set_condit_text(condit_text);
 
 	      // The presence of the data_source_expression indicates
 	      // that this is an edge sensitive path. If so, then set

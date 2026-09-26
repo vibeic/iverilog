@@ -1704,6 +1704,7 @@ static struct __vpiModPathSrc*make_modpath_src(struct __vpiModPath*path,
       srcobj->path_term_in.edge = vpi_edge;
       input_connect(net, 0, src.text);
       dst->add_modpath_src(obj, ifnone);
+      srcobj->ifnone = ifnone;
 
       return srcobj;
 }
@@ -1712,10 +1713,13 @@ void compile_modpath_src(struct __vpiModPath*dst, char edge_c,
 			 const struct symb_s&src,
 			 struct numbv_s&vals,
 			 const struct symb_s&condit_src,
+			 char*condit_text,
 			 const struct symb_s&path_term_in)
 {
       struct __vpiModPathSrc*obj =
 	    make_modpath_src(dst, edge_c, src, vals, false);
+      obj->conditional = true;
+      obj->condit_text = condit_text;
       input_connect(obj->net, 1, condit_src.text);
       compile_vpi_lookup(&obj->path_term_in.expr, path_term_in.text);
 }

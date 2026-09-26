@@ -486,6 +486,16 @@ bool NetDelaySrc::is_parallel() const
       return parallel_;
 }
 
+void NetDelaySrc::set_condit_text(const std::string&text)
+{
+      condit_text_ = text;
+}
+
+const std::string& NetDelaySrc::condit_text() const
+{
+      return condit_text_;
+}
+
 PortType::Enum PortType::merged( Enum lhs, Enum rhs )
 {
     if( lhs == NOT_A_PORT || rhs == NOT_A_PORT )

@@ -32,6 +32,30 @@ static void yyerror(const char*msg);
 /* This is the hierarchy separator to use. */
 char sdf_use_hchar = '.';
 
+/*
+ * Build the text of a COND expression in the canonical form that
+ * sdf_cond_iopath_delays() compares against the module path condition
+ * (every operand parenthesized). The operands are consumed.
+ */
+static char* cond_text_binary(char*left, const char*op, char*right)
+{
+      size_t len = strlen(left) + strlen(op) + strlen(right) + 5;
+      char*res = malloc(len);
+      snprintf(res, len, "(%s)%s(%s)", left, op, right);
+      free(left);
+      free(right);
+      return res;
+}
+
+static char* cond_text_unary(const char*op, char*arg)
+{
+      size_t len = strlen(op) + strlen(arg) + 3;
+      char*res = malloc(len);
+      snprintf(res, len, "%s(%s)", op, arg);
+      free(arg);
+      return res;
+}
+
 %}
 
 %union {
@@ -76,8 +100,14 @@ char sdf_use_hchar = '.';
 
 %type <delval_list> delval_list
 
+%type <string_val> conditional_port_expr cond_primary
+%type <int_val> scalar_constant
+
 %left K_LOR
 %left K_LAND
+%left '|'
+%left '^'
+%left '&'
 %left K_EQ K_NE K_CEQ K_CNE
 
 %%
@@ -334,15 +364,17 @@ del_def
   | '(' K_COND conditional_port_expr
     '(' K_IOPATH port_spec port_instance delval_list ')' ')'
       { sdf_cond_iopath_delays($6.vpi_edge, $6.string_val, $7, &$8,
-                               @2.first_line, "COND");
+                               @2.first_line, $3);
+	free($3);
 	free($6.string_val);
 	free($7);
       }
   | '(' K_COND QSTRING conditional_port_expr
     '(' K_IOPATH port_spec port_instance delval_list ')' ')'
       { sdf_cond_iopath_delays($7.vpi_edge, $7.string_val, $8, &$9,
-                               @2.first_line, "COND");
+                               @2.first_line, $4);
 	free($3);
+	free($4);
 	free($7.string_val);
 	free($8);
       }
@@ -351,7 +383,7 @@ del_def
 	           sdf_parse_path, @2.first_line); }
   | '(' K_CONDELSE '(' K_IOPATH port_spec port_instance delval_list ')' ')'
       { sdf_cond_iopath_delays($5.vpi_edge, $5.string_val, $6, &$7,
-                               @2.first_line, "CONDELSE");
+                               @2.first_line, 0);
 	free($5.string_val);
 	free($6);
       }
@@ -434,18 +466,42 @@ timing_check_condition
       { free($1.name); }
   ;
 
-  /* This is not complete! */
+  /* This is not complete! The value is the expression text in the
+     canonical form (see cond_text_binary()). */
 conditional_port_expr
-  : port
-      { free($1); }
-  | scalar_constant
-  | '(' conditional_port_expr ')'
+  : cond_primary
+      { $$ = $1; }
   | conditional_port_expr K_LAND conditional_port_expr
+      { $$ = cond_text_binary($1, "&&", $3); }
   | conditional_port_expr K_LOR conditional_port_expr
+      { $$ = cond_text_binary($1, "||", $3); }
+  | conditional_port_expr '&' conditional_port_expr
+      { $$ = cond_text_binary($1, "&", $3); }
+  | conditional_port_expr '|' conditional_port_expr
+      { $$ = cond_text_binary($1, "|", $3); }
+  | conditional_port_expr '^' conditional_port_expr
+      { $$ = cond_text_binary($1, "^", $3); }
   | conditional_port_expr K_EQ conditional_port_expr
+      { $$ = cond_text_binary($1, "==", $3); }
   | conditional_port_expr K_NE conditional_port_expr
+      { $$ = cond_text_binary($1, "!=", $3); }
   | conditional_port_expr K_CEQ conditional_port_expr
+      { $$ = cond_text_binary($1, "===", $3); }
   | conditional_port_expr K_CNE conditional_port_expr
+      { $$ = cond_text_binary($1, "!==", $3); }
+  ;
+
+cond_primary
+  : port
+      { $$ = $1; }
+  | scalar_constant
+      { $$ = strdup($1 ? "1'b1" : "1'b0"); }
+  | '(' conditional_port_expr ')'
+      { $$ = $2; }
+  | '!' cond_primary
+      { $$ = cond_text_unary("!", $2); }
+  | '~' cond_primary
+      { $$ = cond_text_unary("~", $2); }
   ;
 
 equality_operator
@@ -456,8 +512,8 @@ equality_operator
   ;
 
 scalar_constant
-  : K_LOGICAL_ONE
-  | K_LOGICAL_ZERO
+  : K_LOGICAL_ONE  { $$ = 1; }
+  | K_LOGICAL_ZERO { $$ = 0; }
   ;
 
 input_output_path_opt

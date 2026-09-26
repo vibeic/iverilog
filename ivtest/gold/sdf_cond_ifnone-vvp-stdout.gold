@@ -1,0 +1,15 @@
+SDF ERROR: ivltests/sdf_cond_ifnone_ops.sdf:49: Unable to match COND ModPath posedge CK -> Q in tb.u3 (no if() path has this condition)
+SDF WARNING: ivltests/sdf_cond_ifnone_ops.sdf:58: COND selects 2 module paths A -> Z in tb.u4; cannot disambiguate the conditional path -- skipped.
+A rise C=1: Z after 11.0
+A fall C=1: Z after 13.0
+B rise C=1: Z after 17.0
+B fall C=1: Z after 19.0
+A rise C=0: Z after 5.0
+A fall C=0: Z after 6.0
+B rise C=0: Z after 21.0
+B fall C=0: Z after 23.0
+CK S=0 T=1: Q=1 after 31.0 (u2) 71.0 (u3)
+CK S=1 T=0: Q=0 after 42.0 (u2) 82.0 (u3)
+CK S=1 T=1: Q=1 after 51.0 (u2) 91.0 (u3)
+CK S=0 T=0: Q=0 after 62.0 (u2) 66.0 (u3)
+E rise V=01: Z after 1.0

@@ -399,6 +399,7 @@ typedef struct t_vpi_delay  {
 #define vpiConstantSelect 53
 #define vpiSigned         65
 #define vpiLocalParam     70
+#define vpiModPathHasIfNone 71
 /* IVL private properties, also see vvp/vpi_priv.h for other properties */
 #define _vpiNexusId        0x1000000
 /* used in vvp/vpi_priv.h  0x1000001 */
@@ -408,6 +409,10 @@ typedef struct t_vpi_delay  {
 #  define _vpiDelaySelMaximum 3
 /* used in vvp/vpi_priv.h  0x1000003 */
 /* used in vvp/vpi_priv.h  0x1000004 */
+/* vpiModPath: vpi_get() is true for a path with an if() condition
+   (not ifnone); vpi_get_str() returns that condition as a canonical
+   expression (see ivl_path_condit_text), or NULL if there is none. */
+#define _vpiModPathCondition 0x1000005
 
 /* DELAY MODES */
 #define vpiNoDelay            1

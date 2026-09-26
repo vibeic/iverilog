@@ -529,6 +529,15 @@ extern ivl_island_t ivl_branch_island(ivl_branch_t obj);
  *    delay. If the delay path is unconditional, this returns nil.
  * ivl_path_is_condit
  *    Is this a conditional structure? Needed for ifnone.
+ * ivl_path_condit_text
+ *    For a path with a condition (an if() path), this returns the
+ *    condition written as a small canonical expression over the
+ *    module ports: identifiers, the constants 1'b0 and 1'b1, the
+ *    unary operators ! and ~, and the binary operators && || & | ^
+ *    ~^ == != === !==, every operand parenthesized. It lets a target
+ *    identify the path by its condition (an SDF COND, for example).
+ *    Returns nil for an unconditional or ifnone path, and for a
+ *    condition that cannot be written in that form.
  *
  * ivl_path_is_parallel
  *    This returns true if the path is a parallel connection and
@@ -543,6 +552,7 @@ extern ivl_nexus_t ivl_path_source(ivl_delaypath_t obj);
 extern uint64_t ivl_path_delay(ivl_delaypath_t obj, ivl_path_edge_t pt);
 extern ivl_nexus_t ivl_path_condit(ivl_delaypath_t obj);
 extern int ivl_path_is_condit(ivl_delaypath_t obj);
+extern const char* ivl_path_condit_text(ivl_delaypath_t obj);
 
 extern int ivl_path_is_parallel(ivl_delaypath_t obj);
 

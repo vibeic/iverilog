@@ -757,10 +757,27 @@ bool vvp_fun_modpath_edge::test_vec4(const vvp_vector4_t&bit)
  * make some specific delays path operations
  *
  */
-static int modpath_src_get(int, vpiHandle ref)
+static int modpath_src_get(int code, vpiHandle ref)
 {
       struct __vpiModPathSrc*obj =dynamic_cast<__vpiModPathSrc*>(ref);
       assert(obj);
+
+      switch (code) {
+	  case vpiModPathHasIfNone:
+	    return obj->ifnone ? 1 : 0;
+	  case _vpiModPathCondition:
+	    return obj->conditional ? 1 : 0;
+      }
+      return 0;
+}
+
+static char* modpath_src_get_str(int code, vpiHandle ref)
+{
+      struct __vpiModPathSrc*obj =dynamic_cast<__vpiModPathSrc*>(ref);
+      assert(obj);
+
+      if (code == _vpiModPathCondition && obj->condit_text)
+	    return simple_set_rbuf_str(obj->condit_text);
       return 0;
 }
 
@@ -1033,6 +1050,9 @@ void __vpiModPathSrc::vpi_get_delays(p_vpi_delay del)
 void __vpiModPathSrc::vpi_put_delays(p_vpi_delay del)
 { modpath_src_put_delays(this, del); }
 
+char* __vpiModPathSrc::vpi_get_str(int code)
+{ return modpath_src_get_str(code, this); }
+
 static int modpath_src_free_object( vpiHandle ref )
 {
       delete ref;
@@ -1116,6 +1136,9 @@ struct __vpiModPathSrc* vpip_make_modpath_src(struct __vpiModPath*path,
 
       obj->dest = path;
       obj->type = 0;
+      obj->ifnone = false;
+      obj->conditional = false;
+      obj->condit_text = 0;
       obj->net = net;
       initialize_path_term(obj->path_term_in);
 

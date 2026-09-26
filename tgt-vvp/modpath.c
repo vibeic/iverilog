@@ -116,7 +116,21 @@ static void draw_modpath_record(const char*label, const char*driver,
 		    ivl_path_delay(path, IVL_PE_zx));
 
 	    if (con_drivers[idx]) {
+		  const char*text = ivl_path_condit_text(path);
 		  fprintf(vvp_out, " ? %s", con_drivers[idx]);
+		    /* The canonical condition text lets the run time
+		       match the path to an SDF COND. It is only written
+		       for a path that has a condition net. */
+		  if (text && con_drivers[idx][0]) {
+			const char*cp;
+			fputs(" \"", vvp_out);
+			for (cp = text ; *cp ; cp += 1) {
+			      if (*cp == '"' || *cp == '\\')
+				    fputc('\\', vvp_out);
+			      fputc(*cp, vvp_out);
+			}
+			fputc('"', vvp_out);
+		  }
 	    }
 
 	    fprintf(vvp_out, ")");

@@ -8,13 +8,9 @@
  * the annotated delay never reached the path -- a substantive hole for
  * real post-layout SDF, where state-dependent cell delays are routine.
  *
- * iverilog's VPI layer does not expose the modpath condition, so the SDF
- * condition expression cannot in general be matched to a specific
- * conditional modpath. The fix annotates the UNAMBIGUOUS case exactly:
- * when src/dst/edge selects a SINGLE modpath, that path (whose own runtime
- * condition already gates when the delay applies) is annotated; when more
- * than one modpath matches, the correct one cannot be chosen, so it is
- * skipped rather than annotating the wrong path(s).
+ * A COND annotates the if() path whose condition is the COND expression,
+ * and a CONDELSE the ifnone path; neither touches the other kind (see
+ * sdf_cond_ifnone in vvp_tests for the paired COND/CONDELSE form).
  *
  * All numbers are hand-computed. The cells buffer i to y with a specify
  * delay; the SDF then overrides it.
@@ -23,16 +19,15 @@
  *        c=1 rising:  base 1  ->  annotated 7                 (count==1: applied)
  *   cb (cell_condelse, single "ifnone" path): CONDELSE (IOPATH i y (5))
  *        rising:      base 2  ->  annotated 5                 (count==1: applied)
- *   cc (cell_amb, "if(c)" + "ifnone"):     COND     (IOPATH i y (7))
- *        c=1 rising:  stays 1  (count==2: COND declines, delay unchanged)
- *        c=0 falling: stays 3  (count==2: COND declines, delay unchanged)
+ *   cc (cell_amb, "if(c)" + "ifnone"):     COND c   (IOPATH i y (7))
+ *        c=1 rising:  1  ->  7  (the if(c) path gets the COND value)
+ *        c=0 falling: stays 3  (the ifnone path is not a COND c path)
  *   cd (cell_amb, same two paths):         plain    (IOPATH i y (7))
  *        c=1 rising:  1  ->  7  (plain IOPATH annotates BOTH matching paths)
  *
- * cd is the companion positive: it proves these very paths ARE annotatable,
- * so cc's "unchanged" result is a deliberate correct decline, not an
- * inability. Before the fix ca/cb read 1/2 (COND/CONDELSE dropped); cc/cd
- * are unaffected by the fix (cc declines either way, cd uses a plain path).
+ * Before COND/CONDELSE support ca/cb read 1/2 (COND/CONDELSE dropped).
+ * cc used to be skipped as ambiguous (1 and 3), since the two paths share
+ * src/dst/edge and the path condition was not visible to the annotator.
  */
 `timescale 1ns/1ns
 
@@ -56,7 +51,7 @@ module cell_amb(output y, input i, input c);
   reg yr; assign y = yr;
   always @(*) yr = i;
   specify
-    if (c) (i => y) = 1;   // two paths for i=>y => ambiguous
+    if (c) (i => y) = 1;   // two paths for i=>y, told apart by COND
     ifnone (i => y) = 3;
   endspecify
 endmodule
@@ -101,7 +96,7 @@ module tb;
     join
     expect_eq(da, 7, "COND (count==1) c=1 rise");
     expect_eq(db, 5, "CONDELSE (count==1) rise");
-    expect_eq(dc, 1, "COND ambiguous (count==2) declined, c=1");
+    expect_eq(dc, 7, "COND c, if(c)+ifnone, c=1");
     expect_eq(dd, 7, "plain IOPATH companion annotates both, c=1");
 
     // Phase B: falling edge with c=0 -> cc's ifnone path (unchanged=3).
@@ -109,7 +104,7 @@ module tb;
     c = 0; #1;
     te = $time; i = 0;
     @(negedge yc); dc = $time - te;
-    expect_eq(dc, 3, "COND ambiguous (count==2) declined, c=0 ifnone");
+    expect_eq(dc, 3, "COND c, if(c)+ifnone, c=0");
 
     if (pass) $display("PASSED");
     else      $display("FAILED");
