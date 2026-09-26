@@ -1,0 +1,5 @@
+SDF ERROR: ivltests/sdf_absent_ic_end.sdf:11: INTERCONNECT source port u9.Z: Cannot find instance u9 in scope tb.dut.
+SDF ERROR: ivltests/sdf_absent_ic_end.sdf:12: INTERCONNECT destination port u9.A: Cannot find instance u9 in scope tb.dut.
+SDF ERROR: ivltests/sdf_absent_ic_end.sdf:13: INTERCONNECT source port u8.Z: Cannot find instance u8 in scope tb.dut.
+SDF ERROR: ivltests/sdf_absent_ic_end.sdf:13: INTERCONNECT destination port u9.A: Cannot find instance u9 in scope tb.dut.
+z=1 after 3.5

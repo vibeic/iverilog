@@ -1,0 +1,7 @@
+{
+    "__comment"     : "An SDF CELL and an INTERCONNECT port on an instance absent from the design: each is an SDF ERROR naming the instance, and the simulation continues (vvp used to abort in vpi_scan).",
+    "type"          : "normal",
+    "source"        : "sdf_absent_instance.v",
+    "iverilog-args" : [ "-Ttyp", "-ginterconnect", "-gspecify" ],
+    "gold"          : "sdf_absent_instance"
+}

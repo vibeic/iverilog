@@ -1,0 +1,7 @@
+{
+    "__comment"     : "An SDF INTERCONNECT whose source, destination or both are absent: an SDF ERROR for each missing end, the valid record still lands.",
+    "type"          : "normal",
+    "source"        : "sdf_absent_ic_end.v",
+    "iverilog-args" : [ "-Ttyp", "-ginterconnect", "-gspecify" ],
+    "gold"          : "sdf_absent_ic_end"
+}

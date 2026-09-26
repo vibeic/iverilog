@@ -1,0 +1,7 @@
+{
+    "__comment"     : "An SDF INTERCONNECT naming an absent port (or bit) on a present instance, including an instance with no ports at all: an SDF ERROR per record, the valid record still lands.",
+    "type"          : "normal",
+    "source"        : "sdf_absent_port.v",
+    "iverilog-args" : [ "-Ttyp", "-ginterconnect", "-gspecify" ],
+    "gold"          : "sdf_absent_port"
+}

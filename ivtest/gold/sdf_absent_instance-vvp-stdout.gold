@@ -1,0 +1,3 @@
+SDF ERROR: ivltests/sdf_absent_instance.sdf:11: INTERCONNECT destination port u9.A: Cannot find instance u9 in scope tb.dut.
+SDF ERROR: ivltests/sdf_absent_instance.sdf:17: Unable to find u9 in scope tb.dut.
+z=1

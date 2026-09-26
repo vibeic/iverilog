@@ -1,0 +1,71 @@
+(DELAYFILE
+ (SDFVERSION "3.0")
+ (DESIGN "top")
+ (DIVIDER .)
+ (TIMESCALE 1ns)
+ (CELL
+  (CELLTYPE "top")
+  (INSTANCE)
+  (DELAY
+   (ABSOLUTE
+    (INTERCONNECT a u2.x9.A (0.500:0.500:0.500))
+    (INTERCONNECT a x9.b0.A (0.500:0.500:0.500))
+    (INTERCONNECT a u2.a (0.500:0.500:0.500))
+   )
+  )
+ )
+ (CELL
+  (CELLTYPE "wrap")
+  (INSTANCE u2)
+  (DELAY
+   (ABSOLUTE
+    (INTERCONNECT a b0.A (0.500:0.500:0.500))
+   )
+  )
+ )
+ (CELL
+  (CELLTYPE "bcell")
+  (INSTANCE x9.b0)
+  (DELAY
+   (ABSOLUTE
+    (IOPATH A Z (7.000:7.000:7.000) (7.000:7.000:7.000))
+   )
+  )
+ )
+ (CELL
+  (CELLTYPE "bcell")
+  (INSTANCE u2.x9.b0)
+  (DELAY
+   (ABSOLUTE
+    (IOPATH A Z (7.000:7.000:7.000) (7.000:7.000:7.000))
+   )
+  )
+ )
+ (CELL
+  (CELLTYPE "bcell")
+  (INSTANCE u2.x9)
+  (DELAY
+   (ABSOLUTE
+    (IOPATH A Z (7.000:7.000:7.000) (7.000:7.000:7.000))
+   )
+  )
+ )
+ (CELL
+  (CELLTYPE "bcell")
+  (INSTANCE xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.b0)
+  (DELAY
+   (ABSOLUTE
+    (IOPATH A Z (7.000:7.000:7.000) (7.000:7.000:7.000))
+   )
+  )
+ )
+ (CELL
+  (CELLTYPE "bcell")
+  (INSTANCE u2.b0)
+  (DELAY
+   (ABSOLUTE
+    (IOPATH A Z (2.000:2.000:2.000) (2.000:2.000:2.000))
+   )
+  )
+ )
+)

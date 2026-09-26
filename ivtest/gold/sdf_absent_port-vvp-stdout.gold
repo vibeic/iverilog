@@ -1,0 +1,4 @@
+SDF ERROR: ivltests/sdf_absent_port.sdf:11: INTERCONNECT destination port u0.Q: Cannot find port Q on tb.dut.u0.
+SDF ERROR: ivltests/sdf_absent_port.sdf:12: INTERCONNECT destination port np.A: Cannot find port A on tb.dut.np.
+SDF ERROR: ivltests/sdf_absent_port.sdf:13: INTERCONNECT destination port u0.A[3]: Cannot find bit 3 of port A on tb.dut.u0.
+z=1 after 3.5

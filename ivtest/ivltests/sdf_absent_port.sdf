@@ -1,0 +1,27 @@
+(DELAYFILE
+ (SDFVERSION "3.0")
+ (DESIGN "top")
+ (DIVIDER .)
+ (TIMESCALE 1ns)
+ (CELL
+  (CELLTYPE "top")
+  (INSTANCE)
+  (DELAY
+   (ABSOLUTE
+    (INTERCONNECT a u0.Q (0.500:0.500:0.500))
+    (INTERCONNECT a np.A (0.500:0.500:0.500))
+    (INTERCONNECT a u0.A[3] (0.500:0.500:0.500))
+    (INTERCONNECT u0.Z u1.A (0.500:0.500:0.500))
+   )
+  )
+ )
+ (CELL
+  (CELLTYPE "bcell")
+  (INSTANCE u1)
+  (DELAY
+   (ABSOLUTE
+    (IOPATH A Z (2.000:2.000:2.000) (2.000:2.000:2.000))
+   )
+  )
+ )
+)

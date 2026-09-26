@@ -1,0 +1,7 @@
+{
+    "__comment"     : "SDF CELL and INTERCONNECT paths that are only partly present: one SDF ERROR at the first missing part (no fixed-size buffer), the valid records still land.",
+    "type"          : "normal",
+    "source"        : "sdf_absent_path.v",
+    "iverilog-args" : [ "-Ttyp", "-ginterconnect", "-gspecify" ],
+    "gold"          : "sdf_absent_path"
+}
