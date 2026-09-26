@@ -1,0 +1,8 @@
+SDF WARNING: ivltests/sdf_cond_fallback.sdf:11: COND is the condition of no if() path A -> Z in tb.u1, but 1 if() path condition(s) cannot be compared -- skipped.
+SDF WARNING: ivltests/sdf_cond_fallback.sdf:21: COND is the condition of no if() path A -> Z in tb.u2, but 1 if() path condition(s) cannot be compared -- skipped.
+SDF WARNING: ivltests/sdf_cond_fallback.sdf:31: COND expression cannot be compared with the path conditions; annotating the only if() path A -> Z in tb.u3.
+u2 V[0]=1 C=0 D=1: Z after 1.0
+u1 V[0]=1 B=1: Z after 1.0
+u3 all 17 high: Z after 21.0
+u2 V[0]=0 C=1: Z after 7.0
+u1 V[0]=0: Z after 9.0

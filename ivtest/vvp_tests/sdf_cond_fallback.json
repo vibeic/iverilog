@@ -1,0 +1,11 @@
+{
+    "type"          : "normal",
+    "source"        : "sdf_cond_fallback.v",
+    "iverilog-args" : [ "-Ttyp", "-gspecify" ],
+    "gold"          : "sdf_cond_fallback",
+    "vvp-args-extended" : [ "-sdf-warn" ],
+    "vlog95" : {
+        "__comment" : "Specify blocks are not translated to vlog95.",
+        "type"      : "TE"
+    }
+}

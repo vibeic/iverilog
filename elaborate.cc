@@ -7089,6 +7089,29 @@ bool PProcess::elaborate(Design*des, NetScope*scope) const
 }
 
 /*
+ * Write a port name into the condition text. A name that is a simple
+ * identifier ([a-zA-Z_][a-zA-Z0-9_$]*) is written as is. Any other
+ * name (declared as an escaped identifier, e.g. \x&y ) is written in
+ * the Verilog escaped form, a backslash, the name and a terminating
+ * space, so that a reader of the text does not take its characters
+ * for operators. An escaped identifier cannot contain white space.
+ */
+static void spec_path_condit_name(perm_string name, std::ostream&out)
+{
+      const char*str = name.str();
+      bool simple = str[0] != 0;
+      for (const char*cp = str ; simple && *cp ; cp += 1) {
+	    simple = (*cp >= 'a' && *cp <= 'z') || (*cp >= 'A' && *cp <= 'Z')
+		  || *cp == '_' || (cp != str && ((*cp >= '0' && *cp <= '9')
+						  || *cp == '$'));
+      }
+      if (simple)
+	    out << name;
+      else
+	    out << "\\" << name << " ";
+}
+
+/*
  * Write the condition of an if() module path as a small canonical
  * expression (see ivl_path_condit_text in ivl_target.h) so that the
  * run time can tell the conditional paths of one src/dst pair apart,
@@ -7102,7 +7125,7 @@ static bool spec_path_condit_text(const NetExpr*expr, std::ostream&out)
       if (const NetESignal*sig = dynamic_cast<const NetESignal*>(expr)) {
 	    if (sig->expr_width() != 1 || sig->word_index())
 		  return false;
-	    out << sig->name();
+	    spec_path_condit_name(sig->name(), out);
 	    return true;
       }
 

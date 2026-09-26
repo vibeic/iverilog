@@ -1,0 +1,26 @@
+(DELAYFILE
+ (SDFVERSION "3.0")
+ (DESIGN "tb")
+ (DIVIDER .)
+ (TIMESCALE 1ns)
+ (CELL
+  (CELLTYPE "xp")
+  (INSTANCE u1)
+  (DELAY
+   (ABSOLUTE
+    (COND C (IOPATH A Z (7) (7)))
+    (CONDELSE (IOPATH A Z (9) (9)))
+   )
+  )
+ )
+ (CELL
+  (CELLTYPE "xpe")
+  (INSTANCE u2)
+  (DELAY
+   (ABSOLUTE
+    (COND C (IOPATH (posedge CK) Q (17) (17)))
+    (CONDELSE (IOPATH (posedge CK) Q (19) (19)))
+   )
+  )
+ )
+)

@@ -1,0 +1,7 @@
+u1 x&y=1 x=0 y=0: Z after 5.0
+u1 x&y=0 x=1 y=1: Z after 7.0
+u1 x&y=0 x=0 y=0: Z after 9.0
+u2 q"r=1 s\t=0 1a=0: Z after 11.0
+u2 q"r=0 s\t=1 1a=0: Z after 12.0
+u2 q"r=0 s\t=0 1a=1: Z after 13.0
+u2 q"r=0 s\t=0 1a=0: Z after 19.0

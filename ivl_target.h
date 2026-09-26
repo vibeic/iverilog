@@ -534,7 +534,9 @@ extern ivl_island_t ivl_branch_island(ivl_branch_t obj);
  *    condition written as a small canonical expression over the
  *    module ports: identifiers, the constants 1'b0 and 1'b1, the
  *    unary operators ! and ~, and the binary operators && || & | ^
- *    ~^ == != === !==, every operand parenthesized. It lets a target
+ *    ~^ == != === !==, every operand parenthesized. A port name that
+ *    is not a simple identifier is written as a Verilog escaped
+ *    identifier: a backslash, the name, then a space. It lets a target
  *    identify the path by its condition (an SDF COND, for example).
  *    Returns nil for an unconditional or ifnone path, and for a
  *    condition that cannot be written in that form.
