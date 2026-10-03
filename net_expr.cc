@@ -371,7 +371,7 @@ const netenum_t* NetENetenum::netenum() const
 }
 
 NetENew::NetENew(ivl_type_t t)
-: NetExpr(t), size_(0), init_val_(0)
+: NetExpr(t)
 {
 }
 
@@ -380,9 +380,7 @@ NetENew::NetENew(ivl_type_t t, NetExpr*size, NetExpr*init_val)
 {
 }
 
-NetENew::~NetENew()
-{
-}
+NetENew::~NetENew() = default;
 
 ivl_variable_type_t NetENew::expr_type() const
 {
@@ -413,9 +411,7 @@ NetEProperty::NetEProperty(NetNet*net, size_t pidx, NetExpr*idx)
       }
 }
 
-NetEProperty::~NetEProperty()
-{
-}
+NetEProperty::~NetEProperty() = default;
 
 NetESelect::NetESelect(NetExpr*exp, NetExpr*base, unsigned wid,
                        ivl_select_type_t sel_type)
@@ -431,20 +427,16 @@ NetESelect::NetESelect(NetExpr*exp, NetExpr*base, unsigned wid,
       expr_width(wid);
 }
 
-NetESelect::~NetESelect()
-{
-      delete expr_;
-      delete base_;
-}
+NetESelect::~NetESelect() = default;
 
 const NetExpr*NetESelect::sub_expr() const
 {
-      return expr_;
+      return expr_.get();
 }
 
 const NetExpr*NetESelect::select() const
 {
-      return base_;
+      return base_.get();
 }
 
 ivl_select_type_t NetESelect::select_type() const
@@ -470,25 +462,22 @@ ivl_variable_type_t NetESelect::expr_type() const
 
 NetESFunc::NetESFunc(const char*n, ivl_variable_type_t t,
 		     unsigned width, unsigned np, bool is_overridden)
-: name_(0), type_(t), parms_(np), is_overridden_(is_overridden)
+: name_(lex_strings.make(n)), type_(t), parms_(np),
+  is_overridden_(is_overridden)
 {
-      name_ = lex_strings.add(n);
       expr_width(width);
 }
 
 NetESFunc::NetESFunc(const char*n, ivl_type_t rtype, unsigned np)
-: NetExpr(rtype), name_(0), type_(rtype->base_type()), parms_(np),
-  is_overridden_(false)
+: NetExpr(rtype), name_(lex_strings.make(n)),
+  type_(rtype->base_type()), parms_(np), is_overridden_(false)
 {
-      name_ = lex_strings.add(n);
 }
 
 NetESFunc::~NetESFunc()
 {
       for (unsigned idx = 0 ;  idx < parms_.size() ;  idx += 1)
 	    if (parms_[idx]) delete parms_[idx];
-
-	/* name_ string ls lex_strings allocated. */
 }
 
 const char* NetESFunc::name() const
@@ -531,9 +520,7 @@ NetEShallowCopy::NetEShallowCopy(NetExpr*arg1, NetExpr*arg2)
 {
 }
 
-NetEShallowCopy::~NetEShallowCopy()
-{
-}
+NetEShallowCopy::~NetEShallowCopy() = default;
 
 ivl_variable_type_t NetEShallowCopy::expr_type() const
 {

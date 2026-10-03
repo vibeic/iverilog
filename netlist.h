@@ -2142,6 +2142,8 @@ class NetTran  : public NetNode, public IslandBranch {
  */
 class NetExpr  : public LineInfo {
     public:
+      using Ptr = std::unique_ptr<NetExpr>;
+
       explicit NetExpr(unsigned w =0);
       explicit NetExpr(ivl_type_t t);
       virtual ~NetExpr() override =0;
@@ -4007,7 +4009,7 @@ class NetSTask  : public NetProc {
                                      std::map<perm_string,LocalVar>&ctx) const override;
 
     private:
-      const char* name_;
+      perm_string name_;
       ivl_sfunc_as_task_t sfunc_as_task_;
       std::vector<NetExpr*>parms_;
 };
@@ -4646,8 +4648,8 @@ class NetESelect  : public NetExpr {
       virtual void dump(std::ostream&) const override;
 
     private:
-      NetExpr*expr_;
-      NetExpr*base_;
+      NetExpr::Ptr expr_;
+      NetExpr::Ptr base_;
       ivl_select_type_t sel_type_;
 };
 
@@ -4705,8 +4707,8 @@ class NetENew : public NetExpr {
       explicit NetENew(ivl_type_t, NetExpr*size, NetExpr* init_val=0);
       ~NetENew() override;
 
-      inline const NetExpr*size_expr() const { return size_; }
-      inline const NetExpr*init_expr() const { return init_val_; }
+      inline const NetExpr*size_expr() const { return size_.get(); }
+      inline const NetExpr*init_expr() const { return init_val_.get(); }
 
       virtual ivl_variable_type_t expr_type() const override;
 
@@ -4718,8 +4720,8 @@ class NetENew : public NetExpr {
       virtual void dump(std::ostream&os) const override;
 
     private:
-      NetExpr*size_;
-      NetExpr*init_val_;
+      NetExpr::Ptr size_;
+      NetExpr::Ptr init_val_;
 };
 
 /*
@@ -4755,7 +4757,7 @@ class NetEProperty : public NetExpr {
 
       inline const NetNet* get_sig() const { return net_; }
       inline size_t property_idx() const { return pidx_; }
-      inline const NetExpr*get_index() const { return index_; }
+      inline const NetExpr*get_index() const { return index_.get(); }
 
     public: // Overridden methods
       virtual void expr_scan(struct expr_scan_t*) const override;
@@ -4768,7 +4770,7 @@ class NetEProperty : public NetExpr {
     private:
       NetNet*net_;
       size_t pidx_;
-      NetExpr*index_;
+      NetExpr::Ptr index_;
 };
 
 /*
@@ -4895,7 +4897,7 @@ class NetESFunc  : public NetExpr {
 	    return func & (1U << (nargs + 16));
       }
 
-      const char* name_;
+      perm_string name_;
       ivl_variable_type_t type_;
       std::vector<NetExpr*>parms_;
       bool is_overridden_;
@@ -4963,8 +4965,8 @@ class NetEShallowCopy : public NetExpr {
       void expr_scan_oper2(struct expr_scan_t*) const;
 
     private:
-      NetExpr*arg1_;
-      NetExpr*arg2_;
+      NetExpr::Ptr arg1_;
+      NetExpr::Ptr arg2_;
 };
 
 /*
@@ -5001,9 +5003,9 @@ class NetETernary  : public NetExpr {
     private:
       NetExpr* blended_arguments_(const NetExpr*t, const NetExpr*f) const;
 
-      NetExpr*cond_;
-      NetExpr*true_val_;
-      NetExpr*false_val_;
+      NetExpr::Ptr cond_;
+      NetExpr::Ptr true_val_;
+      NetExpr::Ptr false_val_;
 };
 
 /*
@@ -5036,7 +5038,7 @@ class NetEUnary  : public NetExpr {
       ~NetEUnary() override;
 
       char op() const { return op_; }
-      const NetExpr* expr() const { return expr_; }
+      const NetExpr* expr() const { return expr_.get(); }
 
       virtual NetEUnary* dup_expr() const override;
       virtual NetExpr* eval_tree() override;
@@ -5052,7 +5054,7 @@ class NetEUnary  : public NetExpr {
 
     protected:
       char op_;
-      NetExpr* expr_;
+      NetExpr::Ptr expr_;
 
     private:
       virtual NetExpr* eval_arguments_(const NetExpr*ex) const;
