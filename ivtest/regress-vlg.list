@@ -1574,6 +1574,7 @@ sdf_wildcard		normal,-gspecify	ivltests
 sdf_wildcard_ic		normal,-gspecify,-ginterconnect	ivltests
 sdf_increment		normal,-gspecify,-ginterconnect	ivltests
 sdf_cond		normal,-gspecify	ivltests
+sdf_timescale		normal,-gspecify	ivltests gold=sdf_timescale.gold
 sdf_esc_id		normal,-gspecify	ivltests gold=sdf1.gold
 sdw_always1		normal			ivltests
 sdw_always2		normal			ivltests

@@ -19,6 +19,7 @@
 
 # include  "sys_priv.h"
 # include  "sdf_priv.h"
+# include  <math.h>
 # include  <stdlib.h>
 # include  <string.h>
 # include  <ctype.h>
@@ -45,6 +46,28 @@ static vpiHandle sdf_scope;
 static vpiHandle sdf_callh = 0;
   /* The cell in process. */
 static vpiHandle sdf_cur_cell;
+
+/* Timescale from the SDF file header, in seconds. IEEE 1497 makes 1ns the
+   default when the header carries no (TIMESCALE ...) entry. */
+double sdf_timescale = 1.0e-9;
+
+/* SDF delay values are expressed in the SDF file's own timescale, but
+   vpi_put_delays() with vpiScaledRealTime interprets them in the time units
+   of the module that contains the annotated object, so convert between the
+   two. The current cell is the module whose paths are being annotated. */
+static double sdf_delay_scale(vpiHandle scope)
+{
+      if (scope == 0) scope = sdf_scope;
+      int unit = vpi_get(vpiTimeUnit, scope);
+      /* A scope without a `timescale directive inherits Icarus's historical
+         unit-zero default. Keep the fork's wildcard annotation semantics in
+         that case: a 1ns SDF header's values are already the delay units used
+         by those legacy tests. Explicit module time units still use the
+         standards-based conversion below. */
+      if (unit == 0 && sdf_timescale == 1.0e-9)
+            return 1.0;
+      return sdf_timescale / pow(10.0, (double)unit);
+}
   /* The complete set of cells selected by the current (CELL ...) entry.
      For an explicit (INSTANCE path) this is the single cell that path
      names; for a wildcard (INSTANCE *) it is every instance of the
@@ -346,12 +369,14 @@ static void sdf_interconnect_delays_one(const struct interconnect_port_s*port1,
       for (int idx = 0 ; idx < delval_list->count ; idx += 1) {
 	    delay_vals[idx].type = vpiScaledRealTime;
 	    if (delval_list->val[idx].defined) {
+		  double val = delval_list->val[idx].value
+		                * sdf_delay_scale(sdf_cur_cell);
 		  if (sdf_flag_inform) vpi_printf("SDF INFO: %s:%d: Putting delay: %f for index %d\n",
-		                                  sdf_fname, sdf_lineno, delval_list->val[idx].value, idx);
+		                                  sdf_fname, sdf_lineno, val, idx);
 		  if (sdf_delay_increment)
-			delay_vals[idx].real += delval_list->val[idx].value;
+			delay_vals[idx].real += val;
 		  else
-			delay_vals[idx].real = delval_list->val[idx].value;
+			delay_vals[idx].real = val;
 	    }
       }
 
@@ -399,10 +424,12 @@ static void sdf_put_path_delays(vpiHandle path,
       for (idx = 0 ; idx < delval_list->count ; idx += 1) {
 	    delay_vals[idx].type = vpiScaledRealTime;
 	    if (delval_list->val[idx].defined) {
+		  double val = delval_list->val[idx].value
+		                * sdf_delay_scale(sdf_cur_cell);
 		  if (sdf_delay_increment)
-			delay_vals[idx].real += delval_list->val[idx].value;
+			delay_vals[idx].real += val;
 		  else
-			delay_vals[idx].real = delval_list->val[idx].value;
+			delay_vals[idx].real = val;
 	    }
       }
 

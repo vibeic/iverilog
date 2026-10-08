@@ -71,6 +71,11 @@ extern int    sdf_scale_type;
  * path; an increment adds to it. */
 extern int sdf_delay_increment;
 
+/* The timescale given in the SDF file header, expressed in seconds
+   (for example 1ps is 1.0e-12). IEEE 1497 makes 1ns the default when the
+   header contains no (TIMESCALE ...) entry. */
+extern double sdf_timescale;
+
 /* ****
  * These functions are called by the parser to process the SDF file as
  * it is parsed.
@@ -119,4 +124,3 @@ extern void sdf_interconnect_delays(struct interconnect_port_s port1,
                                     const int sdf_lineno);
 
 #endif /* IVL_sdf_priv_h */
-
