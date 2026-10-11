@@ -356,7 +356,13 @@ bool NetAssign::eval_func_lval_(const LineInfo&loc,
 	    const NetEConst*base_const = dynamic_cast<NetEConst*>(base_result);
 	    ivl_assert(loc, base_const);
 
-	    long base = base_const->value().as_long();
+	    long base;
+	      // If the base does not fit in a long, assume it is out of bounds.
+	    if (!base_const->value().try_long(base)) {
+		  delete base_result;
+		  delete rval_result;
+		  return true;
+	    }
 
 	    if (old_lval == 0)
 		  old_lval = make_const_x(lval->sig()->vector_width());
@@ -603,6 +609,7 @@ bool NetCase::evaluate_function_vect_(const LineInfo&loc,
             }
             if (!match) continue;
 
+            if (!item->statement) return true;
             return item->statement->evaluate_function(loc, context_map);
       }
 
@@ -647,6 +654,7 @@ bool NetCase::evaluate_function_real_(const LineInfo&loc,
 
             if (item_val != case_val) continue;
 
+            if (!item->statement) return true;
             return item->statement->evaluate_function(loc, context_map);
       }
 
@@ -1055,6 +1063,7 @@ NetExpr* NetESelect::evaluate_function(const LineInfo&loc,
 
       verinum::V pad = expr_type() == IVL_VT_BOOL ? verinum::V0 : verinum::Vx;
       verinum res(pad, expr_width());
+      res.has_sign(has_sign());
       long base = 0;
       if (base_) {
 	    NetExpr*base_val = base_->evaluate_function(loc, context_map);
