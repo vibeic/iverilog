@@ -249,6 +249,8 @@ partsel_reversed_idx6		vvp_tests/partsel_reversed_idx6.json
 param_test3			vvp_tests/param_test3.json
 param-width			vvp_tests/param-width.json
 parameter_type			vvp_tests/parameter_type.json
+port_duplicate_after_empty_fail	vvp_tests/port_duplicate_after_empty_fail.json
+port_duplicate_empty_fail	vvp_tests/port_duplicate_empty_fail.json
 pr1388974			vvp_tests/pr1388974.json
 pr1701890			vvp_tests/pr1701890.json
 pr1864110a			vvp_tests/pr1864110a.json
@@ -406,6 +408,7 @@ sv_class_prop_task_dup_fail	vvp_tests/sv_class_prop_task_dup_fail.json
 sv_class_prop_type_dup_fail	vvp_tests/sv_class_prop_type_dup_fail.json
 sv_class_prop_type_name	vvp_tests/sv_class_prop_type_name.json
 sv_class_prop_wildcard_type_name	vvp_tests/sv_class_prop_wildcard_type_name.json
+sv_class_property_reference	vvp_tests/sv_class_property_reference.json
 sv_class_queue_prop_locators	vvp_tests/sv_class_queue_prop_locators.json
 sv_class_prop_nest_darray1	vvp_tests/sv_class_prop_nest_darray1.json
 sv_class_prop_nest_obj1		vvp_tests/sv_class_prop_nest_obj1.json
@@ -435,6 +438,7 @@ sv_darray_min_max		vvp_tests/sv_darray_min_max.json
 sv_darray_min_max_with		vvp_tests/sv_darray_min_max_with.json
 sv_darray_product		vvp_tests/sv_darray_product.json
 sv_darray_product_with		vvp_tests/sv_darray_product_with.json
+sv_darray_reduction		vvp_tests/sv_darray_reduction.json
 sv_darray_reverse		vvp_tests/sv_darray_reverse.json
 sv_darray_sort			vvp_tests/sv_darray_sort.json
 sv_darray_sum			vvp_tests/sv_darray_sum.json
@@ -476,6 +480,7 @@ sv_function_statement_recursive	vvp_tests/sv_function_statement_recursive.json
 sv_function_statement_unit_precedence	vvp_tests/sv_function_statement_unit_precedence.json
 sv_gate_instance_enum_range_shadow_fail	vvp_tests/sv_gate_instance_enum_range_shadow_fail.json
 sv_gate_instance_parameter_shadow_fail	vvp_tests/sv_gate_instance_parameter_shadow_fail.json
+sv_generate_case_import		vvp_tests/sv_generate_case_import.json
 sv_interface			vvp_tests/sv_interface.json
 sv_interface_identifier_block_name	vvp_tests/sv_interface_identifier_block_name.json
 sv_interface_identifier_instance_name	vvp_tests/sv_interface_identifier_instance_name.json
@@ -582,6 +587,8 @@ sv_parameter_named_type_fail	vvp_tests/sv_parameter_named_type_fail.json
 sv_parameter_named_type_omitted_keyword_fail	vvp_tests/sv_parameter_named_type_omitted_keyword_fail.json
 sv_parameter_type		vvp_tests/sv_parameter_type.json
 sv_partsel_var_negative_packed	vvp_tests/sv_partsel_var_negative_packed.json
+sv_port_duplicate_empty_wildcard_fail	vvp_tests/sv_port_duplicate_empty_wildcard_fail.json
+sv_port_empty_wildcard		vvp_tests/sv_port_empty_wildcard.json
 sv_port_named_type_fail		vvp_tests/sv_port_named_type_fail.json
 sv_port_named_type_initializer_fail	vvp_tests/sv_port_named_type_initializer_fail.json
 sv_port_named_type_packed_fail	vvp_tests/sv_port_named_type_packed_fail.json
@@ -602,6 +609,7 @@ sv_queue_min_max_with		vvp_tests/sv_queue_min_max_with.json
 sv_queue_pop_2state		vvp_tests/sv_queue_pop_2state.json
 sv_queue_product		vvp_tests/sv_queue_product.json
 sv_queue_product_with		vvp_tests/sv_queue_product_with.json
+sv_queue_reduction		vvp_tests/sv_queue_reduction.json
 sv_queue_reverse		vvp_tests/sv_queue_reverse.json
 sv_queue_sort			vvp_tests/sv_queue_sort.json
 sv_queue_sum			vvp_tests/sv_queue_sum.json
