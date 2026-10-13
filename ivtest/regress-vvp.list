@@ -127,6 +127,8 @@ constfunc20			vvp_tests/constfunc20.json
 constfunc_2state_oob		vvp_tests/constfunc_2state_oob.json
 constfunc_case_null		vvp_tests/constfunc_case_null.json
 constfunc_case_null_real	vvp_tests/constfunc_case_null_real.json
+constfunc_do_while_disable	vvp_tests/constfunc_do_while_disable.json
+constfunc_do_while_disable_side_effect	vvp_tests/constfunc_do_while_disable_side_effect.json
 constfunc_loop_condition_real	vvp_tests/constfunc_loop_condition_real.json
 constfunc_loop_condition_unknown	vvp_tests/constfunc_loop_condition_unknown.json
 constfunc_loop_condition_wide	vvp_tests/constfunc_loop_condition_wide.json
@@ -793,6 +795,9 @@ vams_abs3			vvp_tests/vams_abs3.json
 vams_min_max_default_argument	vvp_tests/vams_min_max_default_argument.json
 vardly_undefined_vec		vvp_tests/vardly_undefined_vec.json
 va_math				vvp_tests/va_math.json
+vpi_array_word_int		vvp_tests/vpi_array_word_int.json
+vpi_array_word_scalar		vvp_tests/vpi_array_word_scalar.json
+vpi_array_word_vector		vvp_tests/vpi_array_word_vector.json
 vvp_quiet_mode			vvp_tests/vvp_quiet_mode.json
 wait_condition_real		vvp_tests/wait_condition_real.json
 wait_condition_real_constant	vvp_tests/wait_condition_real_constant.json
