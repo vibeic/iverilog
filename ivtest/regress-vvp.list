@@ -11,6 +11,12 @@ array_packed_sysfunct		vvp_tests/array_packed_sysfunct.json
 array_packed_value_list		vvp_tests/array_packed_value_list.json
 array_packed_write_read		vvp_tests/array_packed_write_read.json
 array_slice_concat		vvp_tests/array_slice_concat.json
+assign_op_signed1		vvp_tests/assign_op_signed1.json
+assign_op_signed2		vvp_tests/assign_op_signed2.json
+assign_op_signed3		vvp_tests/assign_op_signed3.json
+assign_op_signed4		vvp_tests/assign_op_signed4.json
+assign_op_signed5		vvp_tests/assign_op_signed5.json
+assign_op_signed6		vvp_tests/assign_op_signed6.json
 automatic_error11		vvp_tests/automatic_error11.json
 automatic_error12		vvp_tests/automatic_error12.json
 automatic_error13		vvp_tests/automatic_error13.json
@@ -104,6 +110,7 @@ br_gh1558			vvp_tests/br_gh1558.json
 br_gh1562			vvp_tests/br_gh1562.json
 br_gh1563			vvp_tests/br_gh1563.json
 br_gh1574			vvp_tests/br_gh1574a.json
+br_gh1588_fail			vvp_tests/br_gh1588_fail.json
 ca_time_real			vvp_tests/ca_time_real.json
 case1				vvp_tests/case1.json
 case2				vvp_tests/case2.json
@@ -125,6 +132,7 @@ constfunc18			vvp_tests/constfunc18.json
 constfunc19			vvp_tests/constfunc19.json
 constfunc20			vvp_tests/constfunc20.json
 constfunc_2state_oob		vvp_tests/constfunc_2state_oob.json
+constfunc_assign_shift1		vvp_tests/constfunc_assign_shift1.json
 constfunc_case_null		vvp_tests/constfunc_case_null.json
 constfunc_case_null_real	vvp_tests/constfunc_case_null_real.json
 constfunc_do_while_disable	vvp_tests/constfunc_do_while_disable.json
@@ -174,6 +182,7 @@ dumpfile			vvp_tests/dumpfile.json
 early_sig_elab1			vvp_tests/early_sig_elab1.json
 early_sig_elab2			vvp_tests/early_sig_elab2.json
 early_sig_elab3			vvp_tests/early_sig_elab3.json
+enum_method_two_state_values	vvp_tests/enum_method_two_state_values.json
 eofmt_percent			vvp_tests/eofmt_percent.json
 fdisplay3			vvp_tests/fdisplay3.json
 final3				vvp_tests/final3.json
@@ -233,6 +242,8 @@ nb_event_trigger_synth		vvp_tests/nb_event_trigger_synth.json
 named_event_edge_fail		vvp_tests/named_event_edge_fail.json
 named_event_negedge_fail	vvp_tests/named_event_negedge_fail.json
 named_event_posedge_fail	vvp_tests/named_event_posedge_fail.json
+nba_repeat_wide_count		vvp_tests/nba_repeat_wide_count.json
+nba_repeat_wide_count_real_array	vvp_tests/nba_repeat_wide_count_real_array.json
 non-polymorphic-abs		vvp_tests/non-polymorphic-abs.json
 partsel_invalid_idx1		vvp_tests/partsel_invalid_idx1.json
 partsel_invalid_idx2		vvp_tests/partsel_invalid_idx2.json
