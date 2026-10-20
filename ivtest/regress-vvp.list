@@ -84,6 +84,7 @@ br_gh1163			vvp_tests/br_gh1163.json
 br_gh1180a			vvp_tests/br_gh1180a.json
 br_gh1180b			vvp_tests/br_gh1180b.json
 br_gh1180c			vvp_tests/br_gh1180c.json
+constfunc_call_signedness	vvp_tests/constfunc_call_signedness.json
 param_array_packed		vvp_tests/param_array_packed.json
 param_array_unpacked		vvp_tests/param_array_unpacked.json
 func_return_uarray		vvp_tests/func_return_uarray.json
@@ -115,6 +116,9 @@ br_gh1562			vvp_tests/br_gh1562.json
 br_gh1563			vvp_tests/br_gh1563.json
 br_gh1574			vvp_tests/br_gh1574a.json
 br_gh1588_fail			vvp_tests/br_gh1588_fail.json
+br_gh1591a			vvp_tests/br_gh1591a.json
+br_gh1591b			vvp_tests/br_gh1591b.json
+br_gh1591c			vvp_tests/br_gh1591c.json
 ca_time_real			vvp_tests/ca_time_real.json
 case1				vvp_tests/case1.json
 case2				vvp_tests/case2.json
@@ -139,6 +143,7 @@ constfunc_2state_oob		vvp_tests/constfunc_2state_oob.json
 constfunc_assign_shift1		vvp_tests/constfunc_assign_shift1.json
 constfunc_case_null		vvp_tests/constfunc_case_null.json
 constfunc_case_null_real	vvp_tests/constfunc_case_null_real.json
+constfunc_compound_divmod	vvp_tests/constfunc_compound_divmod.json
 constfunc_do_while_disable	vvp_tests/constfunc_do_while_disable.json
 constfunc_do_while_disable_side_effect	vvp_tests/constfunc_do_while_disable_side_effect.json
 constfunc_loop_condition_real	vvp_tests/constfunc_loop_condition_real.json
@@ -150,6 +155,8 @@ constfunc_packed_write_overflow	vvp_tests/constfunc_packed_write_overflow.json
 constfunc_packed_write_undefined	vvp_tests/constfunc_packed_write_undefined.json
 constfunc_repeat_unknown		vvp_tests/constfunc_repeat_unknown.json
 constfunc_resize_signedness	vvp_tests/constfunc_resize_signedness.json
+constfunc_signal_context_sign	vvp_tests/constfunc_signal_context_sign.json
+constfunc_signal_default_sign	vvp_tests/constfunc_signal_default_sign.json
 constfunc_string_oob		vvp_tests/constfunc_string_oob.json
 constfunccall1			vvp_tests/constfunccall1.json
 constfunccall2			vvp_tests/constfunccall2.json
@@ -190,6 +197,7 @@ early_sig_elab3			vvp_tests/early_sig_elab3.json
 enum_compatibility10		vvp_tests/enum_compatibility10.json
 enum_compatibility11		vvp_tests/enum_compatibility11.json
 enum_compatibility9		vvp_tests/enum_compatibility9.json
+enum_method_scalar		vvp_tests/enum_method_scalar.json
 enum_method_two_state_values	vvp_tests/enum_method_two_state_values.json
 eofmt_percent			vvp_tests/eofmt_percent.json
 fdisplay3			vvp_tests/fdisplay3.json
