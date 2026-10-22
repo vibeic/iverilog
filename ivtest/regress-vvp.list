@@ -209,6 +209,7 @@ fmonitor2			vvp_tests/fmonitor2.json
 fread-error			vvp_tests/fread-error.json
 func_nested_block_nb_fail	vvp_tests/func_nested_block_nb_fail.json
 func_return_inc_dec		vvp_tests/func_return_inc_dec.json
+func_return_index		vvp_tests/func_return_index.json
 func_return_real_inc_dec	vvp_tests/func_return_real_inc_dec.json
 gate_instance_array_shadow_fail	vvp_tests/gate_instance_array_shadow_fail.json
 gate_instance_function_shadow_fail	vvp_tests/gate_instance_function_shadow_fail.json
@@ -475,6 +476,8 @@ sv_darray_assign_op		vvp_tests/sv_darray_assign_op.json
 sv_darray_find_locators		vvp_tests/sv_darray_find_locators.json
 sv_darray_min_max		vvp_tests/sv_darray_min_max.json
 sv_darray_min_max_with		vvp_tests/sv_darray_min_max_with.json
+sv_darray_new_function		vvp_tests/sv_darray_new_function.json
+sv_darray_new_property		vvp_tests/sv_darray_new_property.json
 sv_darray_product		vvp_tests/sv_darray_product.json
 sv_darray_product_with		vvp_tests/sv_darray_product_with.json
 sv_darray_reduction		vvp_tests/sv_darray_reduction.json
