@@ -85,6 +85,7 @@ br_gh1163			vvp_tests/br_gh1163.json
 br_gh1180a			vvp_tests/br_gh1180a.json
 br_gh1180b			vvp_tests/br_gh1180b.json
 br_gh1180c			vvp_tests/br_gh1180c.json
+ca_func2			vvp_tests/ca_func2.json
 constfunc_call_signedness	vvp_tests/constfunc_call_signedness.json
 param_array_packed		vvp_tests/param_array_packed.json
 param_array_unpacked		vvp_tests/param_array_unpacked.json
@@ -408,6 +409,8 @@ sv_byte_array_string_fail3	vvp_tests/sv_byte_array_string_fail3.json
 sv_byte_array_string_fail4	vvp_tests/sv_byte_array_string_fail4.json
 sv_byte_array_string_fail5	vvp_tests/sv_byte_array_string_fail5.json
 sv_call_chain_method1		vvp_tests/sv_call_chain_method1.json
+sv_case_loop_control		vvp_tests/sv_case_loop_control.json
+sv_case_real_loop_control	vvp_tests/sv_case_real_loop_control.json
 sv_cast_darray_target		vvp_tests/sv_cast_darray_target.json
 sv_cast_indexed_target_fail	vvp_tests/sv_cast_indexed_target_fail.json
 sv_cast_type_dimension		vvp_tests/sv_cast_type_dimension.json
@@ -418,11 +421,13 @@ sv_chained_constructor2		vvp_tests/sv_chained_constructor2.json
 sv_chained_constructor3		vvp_tests/sv_chained_constructor3.json
 sv_chained_constructor4		vvp_tests/sv_chained_constructor4.json
 sv_chained_constructor5		vvp_tests/sv_chained_constructor5.json
+sv_class_array_single_element	vvp_tests/sv_class_array_single_element.json
 sv_class_const_derived		vvp_tests/sv_class_const_derived.json
 sv_class_const_nested_block	vvp_tests/sv_class_const_nested_block.json
 sv_class_const_static_assign_fail vvp_tests/sv_class_const_static_assign_fail.json
 sv_class_const_static_init	vvp_tests/sv_class_const_static_init.json
 sv_class_const_static_local_fail vvp_tests/sv_class_const_static_local_fail.json
+sv_class_darray_delete		vvp_tests/sv_class_darray_delete.json
 sv_class_extends_nonclass_fail	vvp_tests/sv_class_extends_nonclass_fail.json
 sv_class_forward_base		vvp_tests/sv_class_forward_base.json
 sv_class_forward_base_alias	vvp_tests/sv_class_forward_base_alias.json
@@ -432,6 +437,7 @@ sv_class_forward_base_package	vvp_tests/sv_class_forward_base_package.json
 sv_class_forward_base_undefined_fail vvp_tests/sv_class_forward_base_undefined_fail.json
 sv_class_method_call_nonvoid	vvp_tests/sv_class_method_call_nonvoid.json
 sv_class_nested_method_call	vvp_tests/sv_class_nested_method_call.json
+sv_class_null_condition		vvp_tests/sv_class_null_condition.json
 sv_class_prop_assign_op1	vvp_tests/sv_class_prop_assign_op1.json
 sv_class_prop_assign_op2	vvp_tests/sv_class_prop_assign_op2.json
 sv_class_prop_case_width	vvp_tests/sv_class_prop_case_width.json

@@ -693,6 +693,10 @@ static int show_stmt_case(ivl_statement_t net, ivl_scope_t sscope)
 	    }
       }
 
+	/* Discard the selector before executing a branch, since break or
+	   continue may bypass the end of the case statement. */
+      fprintf(vvp_out, "    %%pop/vec4 1;\n");
+
 	/* Emit code for the default case. */
       if (default_case < count) {
 	    ivl_statement_t cst = ivl_stmt_case_stmt(net, default_case);
@@ -727,6 +731,7 @@ static int show_stmt_case(ivl_statement_t net, ivl_scope_t sscope)
 		  continue;
 
 	    fprintf(vvp_out, "T_%u.%u ;\n", thread_count, local_base+idx);
+	    fprintf(vvp_out, "    %%pop/vec4 1;\n");
 	    rc += show_statement(cst, sscope);
 
 	      /* Statement is done, jump to the out of the case. */
@@ -738,9 +743,6 @@ static int show_stmt_case(ivl_statement_t net, ivl_scope_t sscope)
 
 	/* The out of the case. */
       fprintf(vvp_out, "T_%u.%u ;\n",  thread_count, local_base+count);
-	/* The case tests will leave the case expression on the top of
-	   the stack, but we are done with it now. Pop it. */
-      fprintf(vvp_out, "    %%pop/vec4 1;\n");
 
       return rc;
 }
@@ -788,6 +790,10 @@ static int show_stmt_case_r(ivl_statement_t net, ivl_scope_t sscope)
 
       }
 
+	/* Discard the selector before executing a branch, since break or
+	   continue may bypass the end of the case statement. */
+      fprintf(vvp_out, "    %%pop/real 1;\n");
+
 	/* Emit code for the case default. The above jump table will
 	   fall through to this statement. */
       if (default_case < count) {
@@ -806,6 +812,7 @@ static int show_stmt_case_r(ivl_statement_t net, ivl_scope_t sscope)
 		  continue;
 
 	    fprintf(vvp_out, "T_%u.%u ;\n", thread_count, local_base+idx);
+	    fprintf(vvp_out, "    %%pop/real 1;\n");
 	    rc += show_statement(cst, sscope);
 
 	    fprintf(vvp_out, "    %%jmp T_%u.%u;\n", thread_count,
@@ -814,7 +821,6 @@ static int show_stmt_case_r(ivl_statement_t net, ivl_scope_t sscope)
 
 	/* The out of the case. */
       fprintf(vvp_out, "T_%u.%u ;\n",  thread_count, local_base+count);
-      fprintf(vvp_out, "    %%pop/real 1;\n");
 
       return rc;
 }
@@ -1700,11 +1706,13 @@ static int show_delete_method(ivl_statement_t net)
 	    ivl_signal_t clas = ivl_expr_signal(parm);
 	    unsigned pidx = ivl_expr_property_idx(parm);
 	    ivl_type_t sig_type = ivl_signal_net_type(clas);
-	    ivl_type_t queue_type = ivl_type_prop_type(sig_type, pidx);
-	    assert(ivl_type_base(queue_type) == IVL_VT_QUEUE);
+	    ivl_type_t array_type = ivl_type_prop_type(sig_type, pidx);
+	    assert(ivl_type_base(array_type) == IVL_VT_QUEUE ||
+	           ivl_type_base(array_type) == IVL_VT_DARRAY);
 
 	    fprintf(vvp_out, "    %%load/obj v%p_0;\n", clas);
 	    if (parm_count == 2) {
+		  assert(ivl_type_base(array_type) == IVL_VT_QUEUE);
 		  draw_eval_expr_into_integer(ivl_stmt_parm(net, 1), 3);
 		  fprintf(vvp_out, "    %%delete/prop/elem %u;\n", pidx);
 	    } else {
