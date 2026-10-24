@@ -86,14 +86,11 @@ static void draw_modpath_record(const char*label, const char*driver,
 	    ivl_delaypath_t path = ivl_signal_path(path_sig, idx);
 	    int ppos = ivl_path_source_posedge(path);
 	    int pneg = ivl_path_source_negedge(path);
-	      /* An edge-sensitive path with no edge identifier, e.g.
-	         (A => (Z:A)), has both edge flags set. IEEE 1364 makes
-	         such a path active on any transition of the source, which
-	         is what a source without an edge qualifier does, so only a
-	         single edge gets one. Writing "+" for both made the path
-	         posedge-only: every fall of A then used the stale rise
-	         time and landed with zero delay. */
-	    const char*edge = (ppos && pneg) ? "" : ppos ? " +" : pneg ? " -" : "";
+	      /*
+	       * An omitted edge qualifier sets both flags. Observe every
+	       * input transition in that case.
+	       */
+	    const char*edge = ppos == pneg ? "" : ppos ? " +" : " -";
 	    ivl_signal_t src_sig;
 
 	    fprintf(vvp_out, ",\n   %s%s", src_drivers[idx], edge);

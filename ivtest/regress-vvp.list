@@ -86,6 +86,9 @@ br_gh1180a			vvp_tests/br_gh1180a.json
 br_gh1180b			vvp_tests/br_gh1180b.json
 br_gh1180c			vvp_tests/br_gh1180c.json
 ca_func2			vvp_tests/ca_func2.json
+class_property_array_invalid_compare	vvp_tests/class_property_array_invalid_compare.json
+class_property_array_invalid_read	vvp_tests/class_property_array_invalid_read.json
+class_property_array_invalid_write	vvp_tests/class_property_array_invalid_write.json
 constfunc_call_signedness	vvp_tests/constfunc_call_signedness.json
 param_array_packed		vvp_tests/param_array_packed.json
 param_array_unpacked		vvp_tests/param_array_unpacked.json
@@ -212,6 +215,7 @@ func_nested_block_nb_fail	vvp_tests/func_nested_block_nb_fail.json
 func_return_inc_dec		vvp_tests/func_return_inc_dec.json
 func_return_index		vvp_tests/func_return_index.json
 func_return_real_inc_dec	vvp_tests/func_return_real_inc_dec.json
+func_return_vpi_select		vvp_tests/func_return_vpi_select.json
 gate_instance_array_shadow_fail	vvp_tests/gate_instance_array_shadow_fail.json
 gate_instance_function_shadow_fail	vvp_tests/gate_instance_function_shadow_fail.json
 gate_instance_hierarchy_shadow_fail	vvp_tests/gate_instance_hierarchy_shadow_fail.json
@@ -304,6 +308,10 @@ program2b			vvp_tests/program2b.json
 program3a			vvp_tests/program3a.json
 pv_wr_fn_vec2			vvp_tests/pv_wr_fn_vec2.json
 pv_wr_fn_vec4			vvp_tests/pv_wr_fn_vec4.json
+queue_bounded_pattern_integer	vvp_tests/queue_bounded_pattern_integer.json
+queue_bounded_pattern_property	vvp_tests/queue_bounded_pattern_property.json
+queue_bounded_pattern_real	vvp_tests/queue_bounded_pattern_real.json
+queue_bounded_pattern_string	vvp_tests/queue_bounded_pattern_string.json
 queue_fail			vvp_tests/queue_fail.json
 readmem-invalid			vvp_tests/readmem-invalid.json
 real_delay_assign		vvp_tests/real_delay_assign.json
@@ -314,6 +322,7 @@ real_negative_zero		vvp_tests/real_negative_zero.json
 real_net_init			vvp_tests/real_net_init.json
 real_net_release		vvp_tests/real_net_release.json
 real_net_signed_zero		vvp_tests/real_net_signed_zero.json
+real_to_wide_integer_round_zero	vvp_tests/real_to_wide_integer_round_zero.json
 real_unary_minus_inf		vvp_tests/real_unary_minus_inf.json
 real_unary_minus_nan		vvp_tests/real_unary_minus_nan.json
 real_unary_minus_zero		vvp_tests/real_unary_minus_zero.json
@@ -352,6 +361,7 @@ sf_onehot_fail			vvp_tests/sf_onehot_fail.json
 sf_onehot0_fail			vvp_tests/sf_onehot0_fail.json
 shift6				vvp_tests/shift6.json
 single_element_array		vvp_tests/single_element_array.json
+specify6			vvp_tests/specify6.json
 specparam_range_list		vvp_tests/specparam_range_list.json
 specparam_range_list_generate_fail	vvp_tests/specparam_range_list_generate_fail.json
 specparam_reference_order_fail	vvp_tests/specparam_reference_order_fail.json
@@ -428,6 +438,7 @@ sv_class_const_static_assign_fail vvp_tests/sv_class_const_static_assign_fail.js
 sv_class_const_static_init	vvp_tests/sv_class_const_static_init.json
 sv_class_const_static_local_fail vvp_tests/sv_class_const_static_local_fail.json
 sv_class_darray_delete		vvp_tests/sv_class_darray_delete.json
+sv_class_escaped_name		vvp_tests/sv_class_escaped_name.json
 sv_class_extends_nonclass_fail	vvp_tests/sv_class_extends_nonclass_fail.json
 sv_class_forward_base		vvp_tests/sv_class_forward_base.json
 sv_class_forward_base_alias	vvp_tests/sv_class_forward_base_alias.json
@@ -444,6 +455,7 @@ sv_class_prop_case_width	vvp_tests/sv_class_prop_case_width.json
 sv_class_prop_class_name	vvp_tests/sv_class_prop_class_name.json
 sv_class_prop_dup_fail		vvp_tests/sv_class_prop_dup_fail.json
 sv_class_prop_enum_dup_fail	vvp_tests/sv_class_prop_enum_dup_fail.json
+sv_class_prop_escaped_name	vvp_tests/sv_class_prop_escaped_name.json
 sv_class_prop_func_dup_fail	vvp_tests/sv_class_prop_func_dup_fail.json
 sv_class_prop_list_dup_fail	vvp_tests/sv_class_prop_list_dup_fail.json
 sv_class_prop_logic		vvp_tests/sv_class_prop_logic.json
@@ -504,6 +516,7 @@ sv_disable_order_parameter_fail	vvp_tests/sv_disable_order_parameter_fail.json
 sv_disable_order_variable_fail	vvp_tests/sv_disable_order_variable_fail.json
 sv_disabled_assert_attributes	vvp_tests/sv_disabled_assert_attributes.json
 sv_disabled_assertion_label_duplicate_fail	vvp_tests/sv_disabled_assertion_label_duplicate_fail.json
+sv_enum_escaped_name		vvp_tests/sv_enum_escaped_name.json
 sv_enum_method_case_width	vvp_tests/sv_enum_method_case_width.json
 sv_enum_reference_order	vvp_tests/sv_enum_reference_order.json
 sv_enum_reference_order_relaxed	vvp_tests/sv_enum_reference_order_relaxed.json
@@ -854,6 +867,7 @@ vvp_quiet_mode			vvp_tests/vvp_quiet_mode.json
 wait_condition_real		vvp_tests/wait_condition_real.json
 wait_condition_real_constant	vvp_tests/wait_condition_real_constant.json
 warn_opt_sys_tf			vvp_tests/warn_opt_sys_tf.json
+wild_cmp_delay			vvp_tests/wild_cmp_delay.json
 wreal				vvp_tests/wreal.json
 writemem-invalid		vvp_tests/writemem-invalid.json
 uarray_subroutine_port	vvp_tests/uarray_subroutine_port.json
