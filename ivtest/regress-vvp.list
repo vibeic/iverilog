@@ -112,10 +112,12 @@ br_gh1385			vvp_tests/br_gh1385.json
 br_gh1385a			vvp_tests/br_gh1385a.json
 br_gh1385b			vvp_tests/br_gh1385b.json
 br_gh1385c			vvp_tests/br_gh1385c.json
+br_gh1407			vvp_tests/br_gh1407.json
 br_gh1512			vvp_tests/br_gh1512.json
 br_gh1541			vvp_tests/br_gh1541.json
 br_gh1554a			vvp_tests/br_gh1554a.json
 br_gh1554b			vvp_tests/br_gh1554b.json
+br_gh1557			vvp_tests/br_gh1557.json
 br_gh1558			vvp_tests/br_gh1558.json
 br_gh1562			vvp_tests/br_gh1562.json
 br_gh1563			vvp_tests/br_gh1563.json
@@ -294,6 +296,7 @@ partsel_reversed_idx6		vvp_tests/partsel_reversed_idx6.json
 param_test3			vvp_tests/param_test3.json
 param-width			vvp_tests/param-width.json
 parameter_type			vvp_tests/parameter_type.json
+plusargs_dec_underscore		vvp_tests/plusargs_dec_underscore.json
 port_duplicate_after_empty_fail	vvp_tests/port_duplicate_after_empty_fail.json
 port_duplicate_empty_fail	vvp_tests/port_duplicate_empty_fail.json
 pr1388974			vvp_tests/pr1388974.json
@@ -338,6 +341,7 @@ repeat_one_continue_nested	vvp_tests/repeat_one_continue_nested.json
 repeat_signed_one_bit		vvp_tests/repeat_signed_one_bit.json
 scaled_real			vvp_tests/scaled_real.json
 scan-invalid			vvp_tests/scan-invalid.json
+scope_fullname_long		vvp_tests/scope_fullname_long.json
 sdf_absent_ic_end		vvp_tests/sdf_absent_ic_end.json
 sdf_absent_instance		vvp_tests/sdf_absent_instance.json
 sdf_absent_net			vvp_tests/sdf_absent_net.json
@@ -382,6 +386,7 @@ struct_nested1			vvp_tests/struct_nested1.json
 struct_packed_value_list	vvp_tests/struct_packed_value_list.json
 struct_packed_write_read	vvp_tests/struct_packed_write_read.json
 struct_packed_write_read2	vvp_tests/struct_packed_write_read2.json
+subroutine_block_scope		vvp_tests/subroutine_block_scope.json
 sv_2state_array_init_prop	vvp_tests/sv_2state_array_init_prop.json
 sv_ap_uarray1			vvp_tests/sv_ap_uarray1.json
 sv_ap_uarray2			vvp_tests/sv_ap_uarray2.json
@@ -659,6 +664,8 @@ sv_port_named_type_fail		vvp_tests/sv_port_named_type_fail.json
 sv_port_named_type_initializer_fail	vvp_tests/sv_port_named_type_initializer_fail.json
 sv_port_named_type_packed_fail	vvp_tests/sv_port_named_type_packed_fail.json
 sv_port_package_named_type_fail	vvp_tests/sv_port_package_named_type_fail.json
+sv_pure_virtual_fail		vvp_tests/sv_pure_virtual_fail.json
+sv_pure_virtual_task_fail	vvp_tests/sv_pure_virtual_task_fail.json
 sv_queue_ap_method		vvp_tests/sv_queue_ap_method.json
 sv_queue_assign_op		vvp_tests/sv_queue_assign_op.json
 sv_queue_find			vvp_tests/sv_queue_find.json

@@ -1638,6 +1638,18 @@ class_item /* IEEE1800-2005: A.1.8 */
 	delete[] $4;
       }
 
+    /* Pure virtual class method declarations (IEEE1800-2012: A.1.8)... */
+
+  | K_pure K_virtual K_function data_type_or_implicit_or_void_plus_id
+    tf_port_list_parens_opt ';'
+      { yyerror(@1, "sorry: Pure virtual methods are not yet supported.");
+	delete_type_id_range($4);
+      }
+  | K_pure K_virtual K_task IDENTIFIER tf_port_list_parens_opt ';'
+      { yyerror(@1, "sorry: Pure virtual methods are not yet supported.");
+	delete[] $4;
+      }
+
     /* Class constraints... */
 
   | class_constraint
@@ -7117,6 +7129,16 @@ specify_edge_path
     K_SG '(' specify_path_identifiers polarity_operator expression ')' ')'
       { int edge_flag = $2? 1 : -1;
 	$$ = pform_make_specify_edge_path(@1, edge_flag, $3, $4, true, $7, $9);
+      }
+  | '(' edge_operator specify_path_identifiers spec_polarity
+    K_EG specify_path_identifiers ')'
+      { int edge_flag = $2? 1 : -1;
+	$$ = pform_make_specify_edge_path(@1, edge_flag, $3, $4, false, $6, 0);
+      }
+  | '(' edge_operator specify_path_identifiers spec_polarity
+    K_SG specify_path_identifiers ')'
+      { int edge_flag = $2? 1 : -1;
+	$$ = pform_make_specify_edge_path(@1, edge_flag, $3, $4, true, $6, 0);
       }
   ;
 
