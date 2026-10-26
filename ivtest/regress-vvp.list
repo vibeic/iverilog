@@ -91,6 +91,7 @@ class_property_array_invalid_read	vvp_tests/class_property_array_invalid_read.js
 class_property_array_invalid_write	vvp_tests/class_property_array_invalid_write.json
 constfunc_call_signedness	vvp_tests/constfunc_call_signedness.json
 param_array_packed		vvp_tests/param_array_packed.json
+param_array_packed_typedef	vvp_tests/param_array_packed_typedef.json
 param_array_unpacked		vvp_tests/param_array_unpacked.json
 func_return_uarray		vvp_tests/func_return_uarray.json
 func_return_uarray_2d		vvp_tests/func_return_uarray_2d.json
@@ -115,10 +116,12 @@ br_gh1385c			vvp_tests/br_gh1385c.json
 br_gh1407			vvp_tests/br_gh1407.json
 br_gh1512			vvp_tests/br_gh1512.json
 br_gh1541			vvp_tests/br_gh1541.json
+br_gh1542			vvp_tests/br_gh1542.json
 br_gh1554a			vvp_tests/br_gh1554a.json
 br_gh1554b			vvp_tests/br_gh1554b.json
 br_gh1557			vvp_tests/br_gh1557.json
 br_gh1558			vvp_tests/br_gh1558.json
+br_gh1559			vvp_tests/br_gh1559.json
 br_gh1562			vvp_tests/br_gh1562.json
 br_gh1563			vvp_tests/br_gh1563.json
 br_gh1574			vvp_tests/br_gh1574a.json
@@ -138,6 +141,7 @@ cast_real_invalid1		vvp_tests/cast_real_invalid1.json
 cast_real_invalid2		vvp_tests/cast_real_invalid2.json
 cast_real_invalid3		vvp_tests/cast_real_invalid3.json
 cast_real_invalid4		vvp_tests/cast_real_invalid4.json
+cmos_control_strength		vvp_tests/cmos_control_strength.json
 comment1			vvp_tests/comment1.json
 constfunc4_ams			vvp_tests/constfunc4_ams.json
 constfunc6_ams			vvp_tests/constfunc6_ams.json
@@ -227,6 +231,8 @@ gate_instance_function_shadow_fail	vvp_tests/gate_instance_function_shadow_fail.
 gate_instance_hierarchy_shadow_fail	vvp_tests/gate_instance_hierarchy_shadow_fail.json
 gate_instance_reference_order	vvp_tests/gate_instance_reference_order.json
 gate_instance_shadow_fail	vvp_tests/gate_instance_shadow_fail.json
+genvar_loop_decl_assign_fail	vvp_tests/genvar_loop_decl_assign_fail.json
+genvar_loop_decl_port_expr	vvp_tests/genvar_loop_decl_port_expr.json
 hier_index_empty_fail		vvp_tests/hier_index_empty_fail.json
 hier_index_module_name_fail	vvp_tests/hier_index_module_name_fail.json
 hier_index_queue_fail		vvp_tests/hier_index_queue_fail.json
@@ -320,6 +326,7 @@ queue_bounded_pattern_property	vvp_tests/queue_bounded_pattern_property.json
 queue_bounded_pattern_real	vvp_tests/queue_bounded_pattern_real.json
 queue_bounded_pattern_string	vvp_tests/queue_bounded_pattern_string.json
 queue_fail			vvp_tests/queue_fail.json
+rcmos_control_strength		vvp_tests/rcmos_control_strength.json
 readmem-invalid			vvp_tests/readmem-invalid.json
 real_delay_assign		vvp_tests/real_delay_assign.json
 real_feedback			vvp_tests/real_feedback.json
