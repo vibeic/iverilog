@@ -7,6 +7,8 @@ always4B			vvp_tests/always4B.json
 analog1				vvp_tests/analog1.json
 analog2				vvp_tests/analog2.json
 array_index_real_fail		vvp_tests/array_index_real_fail.json
+array_of_objects		vvp_tests/array_of_objects.json
+array_of_packed_struct		vvp_tests/array_of_packed_struct.json
 array_packed_sysfunct		vvp_tests/array_packed_sysfunct.json
 array_packed_value_list		vvp_tests/array_packed_value_list.json
 array_packed_write_read		vvp_tests/array_packed_write_read.json
@@ -641,6 +643,7 @@ sv_named_type_var_fail	vvp_tests/sv_named_type_var_fail.json
 sv_net_array_decl_assign	vvp_tests/sv_net_array_decl_assign.json
 sv_net_decl_assign		vvp_tests/sv_net_decl_assign.json
 sv_null_default_argument	vvp_tests/sv_null_default_argument.json
+sv_package_event_trigger		vvp_tests/sv_package_event_trigger.json
 sv_package_function_void_cast	vvp_tests/sv_package_function_void_cast.json
 sv_package_import_cmdfile_macro_order	vvp_tests/sv_package_import_cmdfile_macro_order.json
 sv_package_import_cmdfile_order	vvp_tests/sv_package_import_cmdfile_order.json
