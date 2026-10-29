@@ -93,6 +93,7 @@ class_property_array_invalid_compare	vvp_tests/class_property_array_invalid_comp
 class_property_array_invalid_read	vvp_tests/class_property_array_invalid_read.json
 class_property_array_invalid_write	vvp_tests/class_property_array_invalid_write.json
 constfunc_call_signedness	vvp_tests/constfunc_call_signedness.json
+generate_case_default			vvp_tests/generate_case_default.json
 initial_null				vvp_tests/initial_null.json
 initial_null_verilog_fail		vvp_tests/initial_null_verilog_fail.json
 packed_typedef_part_select	vvp_tests/packed_typedef_part_select.json
@@ -138,6 +139,7 @@ br_gh1591a			vvp_tests/br_gh1591a.json
 br_gh1591b			vvp_tests/br_gh1591b.json
 br_gh1591c			vvp_tests/br_gh1591c.json
 br_gh1618			vvp_tests/br_gh1618.json
+br_gh1639			vvp_tests/br_gh1639.json
 ca_time_real			vvp_tests/ca_time_real.json
 case1				vvp_tests/case1.json
 case2				vvp_tests/case2.json
@@ -898,10 +900,14 @@ vpi_array_word_int		vvp_tests/vpi_array_word_int.json
 vpi_array_word_scalar		vvp_tests/vpi_array_word_scalar.json
 vpi_array_word_select_signedness	vvp_tests/vpi_array_word_select_signedness.json
 vpi_array_word_vector		vvp_tests/vpi_array_word_vector.json
+vpi_callback_object_values1	vvp_tests/vpi_callback_object_values1.json
+vpi_callback_object_values2	vvp_tests/vpi_callback_object_values2.json
+vpi_callback_object_values3	vvp_tests/vpi_callback_object_values3.json
 vpi_class_array_pattern_prefix	vvp_tests/vpi_class_array_pattern_prefix.json
 vpi_enum_constant_signedness	vvp_tests/vpi_enum_constant_signedness.json
 vpi_escaped_scope_names		vvp_tests/vpi_escaped_scope_names.json
 vpi_expression_real_signedness	vvp_tests/vpi_expression_real_signedness.json
+vpi_function_signedness		vvp_tests/vpi_function_signedness.json
 vpi_net_array_word_select_signedness	vvp_tests/vpi_net_array_word_select_signedness.json
 vpi_part_select_range		vvp_tests/vpi_part_select_range.json
 vpi_queue_pattern_prefix		vvp_tests/vpi_queue_pattern_prefix.json
