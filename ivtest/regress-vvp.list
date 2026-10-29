@@ -93,6 +93,8 @@ class_property_array_invalid_compare	vvp_tests/class_property_array_invalid_comp
 class_property_array_invalid_read	vvp_tests/class_property_array_invalid_read.json
 class_property_array_invalid_write	vvp_tests/class_property_array_invalid_write.json
 constfunc_call_signedness	vvp_tests/constfunc_call_signedness.json
+initial_null				vvp_tests/initial_null.json
+initial_null_verilog_fail		vvp_tests/initial_null_verilog_fail.json
 packed_typedef_part_select	vvp_tests/packed_typedef_part_select.json
 param_array_packed		vvp_tests/param_array_packed.json
 param_array_packed_select	vvp_tests/param_array_packed_select.json
@@ -248,6 +250,7 @@ hier_index_root_name_fail		vvp_tests/hier_index_root_name_fail.json
 ifnone_edge_path		vvp_tests/ifnone_edge_path.json
 implicit_cast14			vvp_tests/implicit_cast14.json
 line_directive			vvp_tests/line_directive.json
+line_directive_long		vvp_tests/line_directive_long.json
 localparam_type			vvp_tests/localparam_type.json
 loop_condition_real		vvp_tests/loop_condition_real.json
 macro_str_esc			vvp_tests/macro_str_esc.json
@@ -392,10 +395,14 @@ specparam_range_list_generate_fail	vvp_tests/specparam_range_list_generate_fail.
 specparam_reference_order_fail	vvp_tests/specparam_reference_order_fail.json
 specparam_specify_reference_order	vvp_tests/specparam_specify_reference_order.json
 statement_attributes_error_recovery_fail	vvp_tests/statement_attributes_error_recovery_fail.json
+strength_concat			vvp_tests/strength_concat.json
 strength_feedback		vvp_tests/strength_feedback.json
 strength_feedback_delay		vvp_tests/strength_feedback_delay.json
+strength_interconnect		vvp_tests/strength_interconnect.json
 strength_net_change		vvp_tests/strength_net_change.json
 strength_net_release		vvp_tests/strength_net_release.json
+strength_notif			vvp_tests/strength_notif.json
+strength_resistive_mos		vvp_tests/strength_resistive_mos.json
 struct_enum_partsel		vvp_tests/struct_enum_partsel.json
 struct_field_left_right		vvp_tests/struct_field_left_right.json
 struct_nested1			vvp_tests/struct_nested1.json
@@ -869,6 +876,7 @@ timing_check_syntax		vvp_tests/timing_check_syntax.json
 timing_check_delayed_signals	vvp_tests/timing_check_delayed_signals.json
 udp_ansi_initial_nonreg_fail	vvp_tests/udp_ansi_initial_nonreg_fail.json
 udp_ansi_initial_reg		vvp_tests/udp_ansi_initial_reg.json
+udp_ansi_input_list			vvp_tests/udp_ansi_input_list.json
 udp_empty_table_fail		vvp_tests/udp_empty_table_fail.json
 udp_initial_nonreg_fail		vvp_tests/udp_initial_nonreg_fail.json
 udp_instance_reference_order	vvp_tests/udp_instance_reference_order.json

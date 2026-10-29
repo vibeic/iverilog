@@ -234,6 +234,7 @@ static int nexus_carries_strength(ivl_nexus_t nex)
 static int nexus_drive_is_strength_aware(ivl_nexus_ptr_t nptr)
 {
       ivl_net_logic_t logic;
+      ivl_lpm_t lpm;
 
       if (ivl_nexus_ptr_drive0(nptr) != IVL_DR_STRONG)
 	    return 1;
@@ -242,32 +243,43 @@ static int nexus_drive_is_strength_aware(ivl_nexus_ptr_t nptr)
 
       logic = ivl_nexus_ptr_log(nptr);
       if (logic != 0) {
-	      /* These logic gates are able to generate unusual
-	         strength values and so their outputs are considered
-	         strength aware. */
-	    if (ivl_logic_type(logic) == IVL_LO_BUFIF0)
+	      /* These logic gates can generate or pass through unusual
+	         strength values, so their outputs are strength aware. */
+	    switch (ivl_logic_type(logic)) {
+		case IVL_LO_BUFT:
+		    /* A port buffer is transparent to strengths, but its
+		       input may be real or carry vec4 part-select updates.
+		       Only use a strength-aware net when the input can
+		       carry strengths, as for a direct connection. */
+		  if (ivl_logic_port_buffer(logic))
+			return nexus_carries_strength(ivl_logic_pin(logic, 1));
 		  return 1;
-	    if (ivl_logic_type(logic) == IVL_LO_BUFIF1)
+		case IVL_LO_BUFIF0:
+		case IVL_LO_BUFIF1:
+		case IVL_LO_NOTIF0:
+		case IVL_LO_NOTIF1:
+		case IVL_LO_PMOS:
+		case IVL_LO_NMOS:
+		case IVL_LO_CMOS:
+		case IVL_LO_RPMOS:
+		case IVL_LO_RNMOS:
+		case IVL_LO_RCMOS:
 		  return 1;
-	    if (ivl_logic_type(logic) == IVL_LO_PMOS)
+		default:
+		  break;
+	    }
+      }
+
+      lpm = ivl_nexus_ptr_lpm(nptr);
+      if (lpm != 0) {
+	      /* These nodes preserve input strengths, so their output
+	         nets must preserve them as well. */
+	    switch (ivl_lpm_type(lpm)) {
+		case IVL_LPM_CONCATZ:
 		  return 1;
-	    if (ivl_logic_type(logic) == IVL_LO_NMOS)
-		  return 1;
-	    if (ivl_logic_type(logic) == IVL_LO_CMOS)
-		  return 1;
-	      /* A module port buffer (-ginterconnect) only isolates
-	         the port. It is transparent to strengths, so the net
-	         it drives must keep the strengths it passes on, but
-	         only if its input can carry any: the net is then
-	         strength-aware exactly when the net of the direct
-	         connection would be. Otherwise it must stay what it
-	         would have been: a .net/real for a real port, and a
-	         vec4 net for a 4-state one, which (unlike a vec8
-	         net) also takes the part-select values a port can
-	         pass on. */
-	    if (ivl_logic_type(logic) == IVL_LO_BUFT
-		&& ivl_logic_port_buffer(logic))
-		  return nexus_carries_strength(ivl_logic_pin(logic, 1));
+		default:
+		  break;
+	    }
       }
 
       return 0;
