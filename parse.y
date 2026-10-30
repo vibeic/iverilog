@@ -2159,8 +2159,6 @@ description /* IEEE1800-2005: A.1.2 */
 	delete[] $3;
 	delete[] $5;
       }
-  | ';'
-      { }
   ;
 
 description_list
@@ -2872,6 +2870,8 @@ package_item /* IEEE1800-2005 A.1.10 */
   | data_declaration
   | class_declaration
   | package_export_declaration
+  | ';'
+      { }
   ;
 
 package_item_list
@@ -4006,6 +4006,12 @@ delay_value_simple
 	      $$ = new PEFNumber(tmp);
 	      FILE_NAME($$, @1);
 	}
+      }
+  | package_scope IDENTIFIER
+      { lex_in_package_scope(nullptr);
+	pform_name_t name = { name_component_t(lex_strings.make($2)) };
+	$$ = pform_package_ident(@2, $1, &name);
+	delete[]$2;
       }
   | IDENTIFIER
       { pform_name_t tmp_name = { name_component_t(lex_strings.make($1)) };
@@ -5724,6 +5730,11 @@ module_port_list_opt
      that the port declarations may use them. */
 module_parameter_port_list_opt
   :
+  | '#' '(' ')'
+      { pform_requires_sv(@1, "Empty parameter port list");
+	pform_start_parameter_port_list();
+	pform_end_parameter_port_list();
+      }
   | '#' '('
       { pform_start_parameter_port_list(); }
     module_parameter_port_list

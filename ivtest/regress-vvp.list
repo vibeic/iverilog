@@ -9,6 +9,7 @@ analog2				vvp_tests/analog2.json
 array_index_real_fail		vvp_tests/array_index_real_fail.json
 array_of_objects		vvp_tests/array_of_objects.json
 array_of_packed_struct		vvp_tests/array_of_packed_struct.json
+array_of_packed_struct2		vvp_tests/array_of_packed_struct2.json
 array_packed_sysfunct		vvp_tests/array_packed_sysfunct.json
 array_packed_value_list		vvp_tests/array_packed_value_list.json
 array_packed_write_read		vvp_tests/array_packed_write_read.json
@@ -298,6 +299,10 @@ nba_repeat_wide_count_real_array	vvp_tests/nba_repeat_wide_count_real_array.json
 non-polymorphic-abs		vvp_tests/non-polymorphic-abs.json
 parameter_named_duplicate_fail	vvp_tests/parameter_named_duplicate_fail.json
 parameter_named_empty		vvp_tests/parameter_named_empty.json
+parameter_port_empty		vvp_tests/parameter_port_empty.json
+parameter_port_empty_defparam_override_fail	vvp_tests/parameter_port_empty_defparam_override_fail.json
+parameter_port_empty_named_override_fail	vvp_tests/parameter_port_empty_named_override_fail.json
+parameter_port_empty_verilog_fail	vvp_tests/parameter_port_empty_verilog_fail.json
 partsel_invalid_idx1		vvp_tests/partsel_invalid_idx1.json
 partsel_invalid_idx2		vvp_tests/partsel_invalid_idx2.json
 partsel_invalid_idx3		vvp_tests/partsel_invalid_idx3.json
@@ -653,6 +658,8 @@ sv_named_type_var_fail	vvp_tests/sv_named_type_var_fail.json
 sv_net_array_decl_assign	vvp_tests/sv_net_array_decl_assign.json
 sv_net_decl_assign		vvp_tests/sv_net_decl_assign.json
 sv_null_default_argument	vvp_tests/sv_null_default_argument.json
+sv_package_delay			vvp_tests/sv_package_delay.json
+sv_package_empty_item		vvp_tests/sv_package_empty_item.json
 sv_package_event_trigger		vvp_tests/sv_package_event_trigger.json
 sv_package_function_void_cast	vvp_tests/sv_package_function_void_cast.json
 sv_package_import_cmdfile_macro_order	vvp_tests/sv_package_import_cmdfile_macro_order.json
