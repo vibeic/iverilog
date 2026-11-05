@@ -1,0 +1,4 @@
+SDF ERROR: ivltests/sdf_escaped_missing.sdf:3: Unable to find a.b in scope top.
+SDF ERROR: ivltests/sdf_escaped_missing.sdf:7: INTERCONNECT destination port missing\.sink.A: Cannot find instance missing.sink in scope top.
+SDF ERROR: ivltests/sdf_escaped_missing.sdf:8: INTERCONNECT destination port r.missing\.A: Cannot find port missing.A on top.r.
+PASSED

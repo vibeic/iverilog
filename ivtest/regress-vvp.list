@@ -48,6 +48,7 @@ br_gh383a			vvp_tests/br_gh383a.json
 br_gh383b			vvp_tests/br_gh383b.json
 br_gh383c			vvp_tests/br_gh383c.json
 br_gh383d			vvp_tests/br_gh383d.json
+br_gh413			vvp_tests/br_gh413.json
 br_gh440			vvp_tests/br_gh440.json
 br_gh483a			vvp_tests/br_gh483a.json
 br_gh483b			vvp_tests/br_gh483b.json
@@ -413,6 +414,8 @@ specparam_range_list_generate_fail	vvp_tests/specparam_range_list_generate_fail.
 specparam_reference_order_fail	vvp_tests/specparam_reference_order_fail.json
 specparam_specify_reference_order	vvp_tests/specparam_specify_reference_order.json
 statement_attributes_error_recovery_fail	vvp_tests/statement_attributes_error_recovery_fail.json
+static_func_ret_val1		vvp_tests/static_func_ret_val1.json
+static_func_ret_val2		vvp_tests/static_func_ret_val2.json
 strength_concat			vvp_tests/strength_concat.json
 strength_feedback		vvp_tests/strength_feedback.json
 strength_feedback_delay		vvp_tests/strength_feedback_delay.json
@@ -950,3 +953,12 @@ uarray_ca_fail		vvp_tests/uarray_ca_fail.json
 param_array_param_ref	vvp_tests/param_array_param_ref.json
 pathpulse_warn			vvp_tests/pathpulse_warn.json
 pathpulse_nowarn		vvp_tests/pathpulse_nowarn.json
+
+# Escaped local identifiers versus hierarchy separators
+sdf_escaped_instance vvp_tests/sdf_escaped_instance.json
+sdf_escaped_instance_slash vvp_tests/sdf_escaped_instance_slash.json
+sdf_escaped_interconnect vvp_tests/sdf_escaped_interconnect.json
+sdf_escaped_interconnect_slash vvp_tests/sdf_escaped_interconnect_slash.json
+sdf_escaped_local vvp_tests/sdf_escaped_local.json
+sdf_escaped_missing vvp_tests/sdf_escaped_missing.json
+sdf_escaped_generate vvp_tests/sdf_escaped_generate.json

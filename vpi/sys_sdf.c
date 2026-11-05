@@ -116,11 +116,28 @@ static void sdf_collect_cells_of_type(vpiHandle scope, const char*celltype)
       }
 }
 
-static vpiHandle find_scope(vpiHandle scope, const char*name)
+/* Hierarchy separators have been normalized to dots by the parser. Split
+   before decoding escapes so a literal dot remains part of its local name.
+   The lexer guarantees that a backslash is followed by a character. */
+static char* next_component(char**cursor)
 {
-      vpiHandle idx = vpi_iterate(vpiModule, scope);
-	/* If this scope has no modules then it can't have the one we
-	 * are looking for so just return 0. */
+      char*name = *cursor;
+      char*src = name;
+      char*dst = name;
+      while (*src && *src != '.') {
+	    if (*src == '\\') src += 1;
+	    *dst++ = *src++;
+      }
+      *cursor = *src ? src + 1 : 0;
+      *dst = 0;
+      return name;
+}
+
+static vpiHandle find_scope(vpiHandle scope, const char*name, int type)
+{
+      vpiHandle idx = vpi_iterate(type, scope);
+	/* If this scope has no children of this type, it cannot contain
+	 * the requested name. */
       if (idx == 0) return 0;
 
       vpiHandle cur;
@@ -180,36 +197,25 @@ void sdf_select_instance(const char*celltype, const char*cellinst, const int sdf
 	   ends the search: the record names no cell of this design, so
 	   it is reported and nothing is selected. */
       vpiHandle scope = sdf_scope;
-      char*path = strdup(cellinst);
-      char*src = path;
-      char*dp;
-      while ( (dp=strchr(src, '.')) ) {
-	    *dp = 0;
-
-	    vpiHandle tmp_scope = find_scope(scope, src);
+      char*buffer = strdup(cellinst);
+      char*cursor = cellinst[0] ? buffer : 0;
+      const char*src = cellinst;
+      while (cursor) {
+	    src = next_component(&cursor);
+	    vpiHandle tmp_scope = find_scope(scope, src, vpiModule);
 	    if (tmp_scope == 0) {
-		  vpi_printf("SDF ERROR: %s:%d: Cannot find %s in scope %s.\n",
-		             sdf_fname, sdf_lineno, src, vpi_get_str(vpiFullName, scope));
+		  vpi_printf("SDF ERROR: %s:%d: %s %s in scope %s.\n",
+		             sdf_fname, sdf_lineno,
+		             cursor ? "Cannot find" : "Unable to find", src,
+		             vpi_get_str(vpiFullName, scope));
 		  sdf_cur_cell = 0;
-		  free(path);
+		  free(buffer);
 		  return;
 	    }
 	    scope = tmp_scope;
-
-	    src = dp + 1;
       }
 
-	/* Now find the cell. */
-      if (src[0] == 0)
-	    sdf_cur_cell = sdf_scope;
-      else
-	    sdf_cur_cell = find_scope(scope, src);
-      if (sdf_cur_cell == 0) {
-	    vpi_printf("SDF ERROR: %s:%d: Unable to find %s in scope %s.\n",
-	               sdf_fname, sdf_lineno, src, vpi_get_str(vpiFullName, scope));
-	    free(path);
-	    return;
-      }
+      sdf_cur_cell = scope;
 
 	/* The scope that matches should be a module. */
       if (vpi_get(vpiType,sdf_cur_cell) != vpiModule) {
@@ -226,7 +232,7 @@ void sdf_select_instance(const char*celltype, const char*cellinst, const int sdf
 
 	/* An explicit instance path selects exactly this one cell. */
       sdf_cells_add(sdf_cur_cell);
-      free(path);
+      free(buffer);
 }
 
 static const char*edge_str(int vpi_edge)
@@ -254,13 +260,13 @@ static vpiHandle get_port_handle(const struct interconnect_port_s*port,
                                  const char*role, const int sdf_lineno)
 {
       vpiHandle scope = sdf_cur_cell;
+      if (!scope) return 0;
       char*name = strdup(port->name);
-      char*token = name;
-      char*dp;
+      char*cursor = name;
+      char*token = next_component(&cursor);
 
-      while ( (dp = strchr(token, '.')) ) {
-	    *dp = 0;
-	    vpiHandle sub = token[0] ? find_scope(scope, token) : 0;
+      while (cursor) {
+	    vpiHandle sub = token[0] ? find_scope(scope, token, vpiInternalScope) : 0;
 	    if (sub == 0) {
 		  vpi_printf("SDF ERROR: %s:%d: INTERCONNECT %s port %s: "
 		             "Cannot find instance %s in scope %s.\n",
@@ -270,7 +276,7 @@ static vpiHandle get_port_handle(const struct interconnect_port_s*port,
 		  return 0;
 	    }
 	    scope = sub;
-	    token = dp + 1;
+	    token = next_component(&cursor);
       }
 
       vpiHandle port_handle = 0;
