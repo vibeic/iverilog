@@ -1,0 +1,8 @@
+SDF ERROR: ivltests/sdf_cond_reject.sdf:5: Unable to match COND ModPath A -> Z in top.u (no if() path has this condition)
+SDF ERROR: ivltests/sdf_cond_reject.sdf:6: Unable to match COND ModPath A -> Z in top.u (no if() path has this condition)
+SDF ERROR: ivltests/sdf_cond_reject.sdf:9: Unable to match COND ModPath A -> Z in top.ue (no if() path has this condition)
+SDF WARNING: ivltests/sdf_cond_reject.sdf:11: COND is the condition of no if() path A -> Z in top.uv, but 1 if() path condition(s) cannot be compared -- skipped.
+SDF WARNING: ivltests/sdf_cond_reject.sdf:13: COND is the condition of no if() path A -> Z in top.us, but 1 if() path condition(s) cannot be compared -- skipped.
+SDF ERROR: ivltests/sdf_cond_reject.sdf:15: Unable to match COND ModPath A -> Z in top.uu (no if() path)
+SDF ERROR: ivltests/sdf_cond_reject.sdf:17: Unable to match COND ModPath A -> Z in top.u (no if() path has this condition)
+PASSED

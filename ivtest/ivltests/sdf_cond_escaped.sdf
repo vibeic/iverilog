@@ -1,29 +1,10 @@
 (DELAYFILE
- (SDFVERSION "3.0")
- (DESIGN "tb")
- (DIVIDER .)
- (TIMESCALE 1ns)
- (CELL
-  (CELLTYPE "xesc")
-  (INSTANCE u1)
-  (DELAY
-   (ABSOLUTE
-    (COND x && y (IOPATH A Z (7) (7)))
-    (COND x\&y (IOPATH A Z (5) (5)))
-    (CONDELSE (IOPATH A Z (9) (9)))
-   )
-  )
- )
- (CELL
-  (CELLTYPE "xodd")
-  (INSTANCE u2)
-  (DELAY
-   (ABSOLUTE
-    (COND q\"r (IOPATH A Z (11) (11)))
-    (COND s\\t == 1'b1 (IOPATH A Z (12) (12)))
-    (COND \1a (IOPATH A Z (13) (13)))
-    (CONDELSE (IOPATH A Z (19) (19)))
-   )
-  )
- )
+ (SDFVERSION "3.0") (DESIGN "top") (DIVIDER .) (TIMESCALE 1ps)
+ (CELL (CELLTYPE "escaped_cond_cell") (INSTANCE u)
+  (DELAY (ABSOLUTE
+   (COND gate\.dot (IOPATH A ZD (3) (5)))
+   (COND gate\/slash (IOPATH A ZS (7) (9)))
+   (COND gate\"quote (IOPATH A ZQ (11) (13)))
+   (COND gate\\back (IOPATH A ZB (15) (17)))
+   (COND gate.dot (IOPATH A ZD (41) (43))))))
 )

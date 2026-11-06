@@ -67,6 +67,22 @@ static void set_timescale(double mult, const char*unit, int lineno)
       sdf_timescale = mult * base;
 }
 
+/* The hierarchy production preserves escaped characters and joins components
+   with an unescaped dot. A local condition may itself contain an escaped dot;
+   do not turn an unsupported hierarchical condition into that local name. */
+static char* local_condition_name(char*text)
+{
+      const char*cp;
+      for (cp = text; *cp; cp += 1) {
+            if (*cp == '\\' && cp[1]) cp += 1;
+            else if (*cp == '.') {
+                  free(text);
+                  return 0;
+            }
+      }
+      return unescape_identifier(text);
+}
+
 /* This is the hierarchy separator to use. */
 char sdf_use_hchar = '.';
 
@@ -77,6 +93,7 @@ char sdf_use_hchar = '.';
  */
 static char* cond_text_binary(char*left, const char*op, char*right)
 {
+      if (!left || !right) { free(left); free(right); return 0; }
       size_t len = strlen(left) + strlen(op) + strlen(right) + 5;
       char*res = malloc(len);
       snprintf(res, len, "(%s)%s(%s)", left, op, right);
@@ -114,6 +131,7 @@ static char* cond_text_name(char*name)
 
 static char* cond_text_unary(const char*op, char*arg)
 {
+      if (!arg) return 0;
       size_t len = strlen(op) + strlen(arg) + 3;
       char*res = malloc(len);
       snprintf(res, len, "%s(%s)", op, arg);
@@ -150,6 +168,7 @@ static char* cond_text_unary(const char*op, char*arg)
 %token <real_val> REAL_NUMBER
 %token <int_val> INTEGER
 
+%destructor { free($$); } conditional_port_expr cond_primary
 %type <string_val> celltype
 %type <string_val> cell_instance
 %type <string_val> hierarchical_identifier
@@ -432,16 +451,24 @@ del_def
 	           sdf_parse_path, @2.first_line); }
   | '(' K_COND conditional_port_expr
     '(' K_IOPATH port_spec port_instance delval_list ')' ')'
-      { sdf_cond_iopath_delays($6.vpi_edge, $6.string_val, $7, &$8,
-                               @2.first_line, $3);
+      { if ($3)
+            sdf_cond_iopath_delays($6.vpi_edge, $6.string_val, $7, &$8,
+                                   @2.first_line, $3);
+        else if (sdf_flag_warning)
+            vpi_printf("SDF WARNING: %s:%d: COND not supported.\n",
+                       sdf_parse_path, @2.first_line);
 	free($3);
 	free($6.string_val);
 	free($7);
       }
   | '(' K_COND QSTRING conditional_port_expr
     '(' K_IOPATH port_spec port_instance delval_list ')' ')'
-      { sdf_cond_iopath_delays($7.vpi_edge, $7.string_val, $8, &$9,
-                               @2.first_line, $4);
+      { if ($4)
+            sdf_cond_iopath_delays($7.vpi_edge, $7.string_val, $8, &$9,
+                                   @2.first_line, $4);
+        else if (sdf_flag_warning)
+            vpi_printf("SDF WARNING: %s:%d: COND not supported.\n",
+                       sdf_parse_path, @2.first_line);
 	free($3);
 	free($4);
 	free($7.string_val);
@@ -561,8 +588,9 @@ conditional_port_expr
   ;
 
 cond_primary
-  : port
-      { $$ = cond_text_name($1); }
+  : hierarchical_identifier
+      { char*name = local_condition_name($1);
+        $$ = name ? cond_text_name(name) : 0; }
   | scalar_constant
       { $$ = strdup($1 ? "1'b1" : "1'b0"); }
   | '(' conditional_port_expr ')'

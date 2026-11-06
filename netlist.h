@@ -645,6 +645,7 @@ class NetDelaySrc  : public NetObj {
       const Link&condit_pin() const;
 
       bool is_parallel() const;
+      std::string sdf_condition;
 
 	// The condition of an if() path in a canonical, target-neutral
 	// text form (see PSpecPath::elaborate), or empty if the path has

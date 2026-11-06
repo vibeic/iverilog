@@ -1723,10 +1723,11 @@ void compile_modpath_src(struct __vpiModPath*dst, char edge_c,
 			 struct numbv_s&vals,
 			 const struct symb_s&condit_src,
 			 char*condit_text,
-			 const struct symb_s&path_term_in)
+			 const struct symb_s&path_term_in, const char*key)
 {
       struct __vpiModPathSrc*obj =
 	    make_modpath_src(dst, edge_c, src, vals, false);
+      if (key) obj->sdf_condition = key;
       obj->conditional = true;
 	/* Keep one shared copy of each distinct condition text; many
 	   cells of one type repeat the same conditions. The lexor

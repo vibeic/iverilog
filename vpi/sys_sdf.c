@@ -817,6 +817,7 @@ static int sdf_cond_eval(const struct sdf_cond_node_s*node, unsigned long vals)
 struct sdf_cond_fn_s {
       char*text;              /* The key, the condition text. */
       int ok;                 /* 0 if the text cannot be evaluated. */
+      int scalar;             /* A bare source identifier, not equivalent logic. */
       unsigned nvars;         /* The support ... */
       char**vars;             /* ... sorted by strcmp(). */
       unsigned char*table;    /* 1<<nvars values, 0 or 1. */
@@ -853,6 +854,7 @@ static void sdf_cond_tabulate(struct sdf_cond_fn_s*fn)
 	    return;
       }
 
+      fn->scalar = node->op == SDF_COND_VAR;
       lim = 1UL << ps.nvars;
       full = malloc(lim);
       for (vals = 0 ; vals < lim ; vals += 1)
@@ -969,10 +971,9 @@ static int sdf_cond_same(const struct sdf_cond_fn_s*a,
  *   annotates an if() path.
  *
  *   COND annotates the if() path(s) whose condition is the COND
- *   expression (compared as logic, see sdf_cond_same()). It never
- *   annotates an ifnone or unconditional path, except that an arc
- *   whose paths are all unconditional has no state dependence to
- *   choose from and is annotated as a plain IOPATH would be. A COND
+ *   expression. A bare scalar identifier matches its original source
+ *   identifier; compound expressions compare as logic (sdf_cond_same()).
+ *   It never annotates an ifnone or unconditional path. A COND
  *   that is the condition of no if() path is an SDF ERROR. If some
  *   if() conditions could not be compared (they have no condition
  *   text) the COND may be one of them, so it is skipped with a warning
@@ -997,7 +998,7 @@ static void sdf_cond_iopath_delays_one(int vpi_edge, const char*src,
       enum sdf_path_kind_e*kind = 0;
       int*pick = 0;
       unsigned npaths = 0, maxpaths = 0, idx, jdx;
-      unsigned n_plain = 0, n_ifnone = 0, n_condit = 0;
+      unsigned n_ifnone = 0, n_condit = 0;
       unsigned n_pick = 0, n_unknown = 0;
 
       if (sdf_cur_cell == 0)
@@ -1020,7 +1021,6 @@ static void sdf_cond_iopath_delays_one(int vpi_edge, const char*src,
 		  n_condit += 1;
 	    } else {
 		  kind[npaths] = SDF_PATH_PLAIN;
-		  n_plain += 1;
 	    }
 	    paths[npaths++] = path;
       }
@@ -1048,12 +1048,7 @@ static void sdf_cond_iopath_delays_one(int vpi_edge, const char*src,
 	    }
 
       } else if (n_condit == 0) {
-	      /* COND on an arc without if() paths: only an arc with
-	         nothing but unconditional paths is annotated. */
-	    if (n_ifnone == 0) {
-		  for (idx = 0 ; idx < npaths ; idx += 1) pick[idx] = 1;
-		  n_pick = npaths;
-	    }
+	      /* A COND never identifies an unconditional or ifnone path. */
 
       } else if (cond->ok) {
 	      /* COND: the if() path(s) with the same condition. */
@@ -1063,8 +1058,14 @@ static void sdf_cond_iopath_delays_one(int vpi_edge, const char*src,
 		  if (kind[idx] != SDF_PATH_CONDIT)
 			continue;
 		  text = vpi_get_str(_vpiModPathCondition, paths[idx]);
-		  if (text)
+		  if (cond->scalar) {
+			/* A bare COND preserves source identity even when
+			   optimization makes a compound condition equivalent. */
+			const char*key = vpi_get_str(_vpiModPathConditionKey, paths[idx]);
+			same = key ? strcmp(key, cond->vars[0]) == 0 : (text ? 0 : -1);
+		  } else if (text) {
 			same = sdf_cond_same(cond, sdf_cond_lookup(text));
+		  }
 		  if (same > 0) {
 			pick[idx] = 1;
 			n_pick += 1;
