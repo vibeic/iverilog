@@ -755,6 +755,8 @@ static void draw_net_input_x(ivl_nexus_t nex,
       if (ndrivers == 0) {
 	    unsigned wid = width_of_nexus(nex);
 	    int pull = (res == IVL_SIT_TRI0) || (res == IVL_SIT_TRI1);
+	    ivl_signal_t path_sig = find_modpath(nex);
+	    int path_pull = pull && path_sig;
 	      /* For real nets put 0.0. */
 	    if (signal_data_type_of_nexus(nex) == IVL_VT_REAL) {
 		  nex_private = draw_Cr_to_string(0.0);
@@ -763,9 +765,9 @@ static void draw_net_input_x(ivl_nexus_t nex,
 		  unsigned jdx;
 		  char*tmp = malloc((pull ? 3 : 1) * wid + 5);
 		  nex_private = tmp;
-		  strcpy(tmp, pull ? "c8<" : "c4<");
+		  strcpy(tmp, pull && !path_pull ? "c8<" : "c4<");
 		  tmp += strlen(tmp);
-		  switch (res) {
+		  switch (path_pull ? IVL_SIT_TRI : res) {
 		      case IVL_SIT_TRI:
 		      case IVL_SIT_TRIAND:
 		      case IVL_SIT_TRIOR:
@@ -798,7 +800,7 @@ static void draw_net_input_x(ivl_nexus_t nex,
 	         to do this so that .nets have something to hang onto. */
 	    char buf[64];
 	    snprintf(buf, sizeof buf, "o%p", nex);
-	    if (pull) {
+	    if (pull && !path_pull) {
 		  fprintf(vvp_out, "%s .functor BUFT %u, %s, C4<0>, C4<0>, C4<0>; pull drive\n",
 			  buf, wid, nex_private);
 	    } else {
@@ -810,13 +812,19 @@ static void draw_net_input_x(ivl_nexus_t nex,
 
 	      /* An undriven output still has declared specify paths. Keep
 	         them on its open driver so SDF can annotate disabled pads. */
-	    ivl_signal_t path_sig = find_modpath(nex);
 	    if (path_sig) {
 		  char modpath_label[64];
 		  snprintf(modpath_label, sizeof modpath_label,
 			   "V_%p_0/m", path_sig);
 		  draw_modpath(path_sig, nex_private, 0);
 		  nex_private = strdup(modpath_label);
+	    }
+	    if (path_pull) {
+		  fprintf(vvp_out, "RS_%p .resolv %s, %s;\n",
+			  nex, resolv_type, nex_private);
+		  free(nex_private);
+		  snprintf(buf, sizeof buf, "RS_%p", nex);
+		  nex_private = strdup(buf);
 	    }
 
 	    if (island) {

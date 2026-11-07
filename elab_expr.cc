@@ -8630,11 +8630,6 @@ NetExpr* PEIdent::elaborate_expr_net_bit_(Design*des, NetScope*scope,
 		  return tmp;
 	    }
 
-	      // If the vector is only one bit, we are done. The
-	      // bit select will return the scalar itself.
-	    if (net->vector_width() == 1)
-		  return net;
-
 	    if (debug_elaborate) {
 		  cerr << get_fileline() << ": PEIdent::elaborate_expr_net_bit_: "
 		       << "Make bit select idx=" << idx

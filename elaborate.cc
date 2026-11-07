@@ -210,15 +210,11 @@ void PGAssign::elaborate(Design*des, NetScope*scope) const
 	    osig->local_flag(true);
 	    connect(osig->pin(0), tmp->pin(0));
 	    rval = osig;
-	    need_driver_flag = false;
+	    need_driver_flag = true;
       }
 
-	/* When we are given a non-default strength value and if the drive
-	 * source is a bit, part, indexed select or a concatenation we need
-	 * to add a driver (BUFZ) to convey the strength information. */
-      if (drive.has_drive() &&
-          ((dynamic_cast<NetESelect*>(rval_expr)) ||
-	   (dynamic_cast<NetEConcat*>(rval_expr)))) {
+      if (dynamic_cast<NetESelect*>(rval_expr) ||
+          dynamic_cast<NetEConcat*>(rval_expr)) {
 	    need_driver_flag = true;
       }
 
