@@ -1,0 +1,68 @@
+{
+  "python": {
+    "base_total": 1000,
+    "head_total": 1014,
+    "base_failed": [],
+    "head_failed": [],
+    "base_status_counts": {
+      "Passed - CE.": 303,
+      "Not Implemented.": 18,
+      "Passed.": 660,
+      "Passed - EF.": 19
+    },
+    "head_status_counts": {
+      "Passed - CE.": 303,
+      "Not Implemented.": 18,
+      "Passed.": 674,
+      "Passed - EF.": 19
+    },
+    "base_pass_head_fail": [],
+    "added": [
+      "continuous_select_strength",
+      "continuous_select_strength_interconnect",
+      "interconnect_inout_vector",
+      "interconnect_inout_vector_resolution",
+      "interconnect_vector_loads",
+      "part_pv_strength_update",
+      "sdf_bidir_nonzero",
+      "sdf_bidir_wrong_bit",
+      "sdf_bidir_zero",
+      "sdf_cond_bit_select",
+      "sdf_cond_single_bit",
+      "sdf_dormant_output",
+      "sdf_header_sparse",
+      "specify_dormant_pull"
+    ],
+    "removed": []
+  },
+  "classic": {
+    "base_total": 3045,
+    "head_total": 3049,
+    "base_failed": [],
+    "head_failed": [],
+    "base_status_counts": {
+      "Passed.": 2550,
+      "Passed - CO.": 27,
+      "Passed - RE.": 2,
+      "Passed - CE.": 461,
+      "Passed - expected fail.": 3,
+      "Not Implemented.": 2
+    },
+    "head_status_counts": {
+      "Passed.": 2554,
+      "Passed - CO.": 27,
+      "Passed - RE.": 2,
+      "Passed - CE.": 461,
+      "Passed - expected fail.": 3,
+      "Not Implemented.": 2
+    },
+    "base_pass_head_fail": [],
+    "added": [
+      "continuous_select_strength",
+      "part_pv_strength_update",
+      "sdf_cond_single_bit",
+      "specify_dormant_pull"
+    ],
+    "removed": []
+  }
+}
