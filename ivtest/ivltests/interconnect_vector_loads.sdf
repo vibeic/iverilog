@@ -1,0 +1,7 @@
+(DELAYFILE
+ (SDFVERSION "3.0") (DESIGN "selected_loads") (DIVIDER .) (TIMESCALE 1ps)
+ (CELL (CELLTYPE "selected_loads") (INSTANCE)
+  (DELAY (ABSOLUTE
+   (INTERCONNECT A[65] antenna.D (3) (5))
+   (INTERCONNECT A[65] path.A (7) (11))
+   (INTERCONNECT path.Y Y (13) (17))))))

@@ -2499,7 +2499,7 @@ class NetPartSelect  : public NetNode {
 
       explicit NetPartSelect(NetNet*sig,
 			     unsigned off, unsigned wid, dir_t dir,
-			     bool signed_flag__ = false);
+			     bool signed_flag__ = false, bool transparent = false);
       explicit NetPartSelect(NetNet*sig, NetNet*sel,
 			     unsigned wid, bool signed_flag__ = false);
       ~NetPartSelect() override;
@@ -2509,6 +2509,7 @@ class NetPartSelect  : public NetNode {
       inline dir_t dir()   const { return dir_; }
 	/* Is the select signal signed? */
       inline bool signed_flag() const { return signed_flag_; }
+      bool transparent() const { return transparent_; }
 
       virtual void dump_node(std::ostream&, unsigned ind) const override;
       bool emit_node(struct target_t*tgt) const override;
@@ -2519,6 +2520,7 @@ class NetPartSelect  : public NetNode {
       unsigned wid_;
       dir_t    dir_;
       bool signed_flag_;
+      bool transparent_;
 };
 
 /*

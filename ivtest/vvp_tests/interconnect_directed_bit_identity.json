@@ -1,0 +1,9 @@
+{
+    "type": "normal",
+    "source": "interconnect_directed_bit_identity.v",
+    "gold": "interconnect_directed_bit_identity",
+    "iverilog-args": [
+        "-g2012",
+        "-ginterconnect"
+    ]
+}

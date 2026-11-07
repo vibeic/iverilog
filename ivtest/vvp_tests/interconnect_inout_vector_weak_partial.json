@@ -1,0 +1,8 @@
+{
+    "type": "normal",
+    "source": "interconnect_inout_vector_weak_partial.v",
+    "iverilog-args": [
+        "-g2012",
+        "-ginterconnect"
+    ]
+}

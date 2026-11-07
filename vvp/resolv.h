@@ -51,6 +51,8 @@ class resolv_core : public vvp_net_fun_t {
 			unsigned base, unsigned vwid) override
             { recv_vec8_pv_(port.port(), bit, base, vwid); }
 
+      vvp_net_t*output_net() const { return net_; }
+
       virtual void count_drivers(unsigned bit_idx, unsigned counts[3]) =0;
 
     private:
@@ -90,6 +92,8 @@ class resolv_extend : public vvp_net_fun_t {
 			unsigned base, unsigned vwid) override
             { core_->recv_vec8_pv_(port_base_ + port.port(), bit,
                                    base, vwid); }
+
+      vvp_net_t*output_net() const { return core_->output_net(); }
 
     private:
       resolv_core*core_;

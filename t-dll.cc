@@ -2198,6 +2198,7 @@ bool dll_target::part_select(const NetPartSelect*net)
 	    obj->u_.part.signed_flag = 0;
 
 	/* Choose the width of the part select. */
+      obj->u_.part.transparent = net->transparent();
       obj->width = net->width();
       obj->u_.part.base  = net->base();
       obj->u_.part.s = 0;

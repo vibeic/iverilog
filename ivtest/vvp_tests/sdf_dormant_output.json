@@ -1,0 +1,10 @@
+{
+    "type": "normal",
+    "source": "sdf_dormant_output.v",
+    "gold": "sdf_dormant_output",
+    "iverilog-args": [
+        "-g2012",
+        "-ginterconnect",
+        "-gspecify"
+    ]
+}

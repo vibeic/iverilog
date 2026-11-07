@@ -24,6 +24,7 @@
 # include  <string.h>
 # include  <ctype.h>
 # include  <assert.h>
+# include  <errno.h>
 
 /*
  * These are static context
@@ -305,11 +306,27 @@ static vpiHandle get_port_handle(const struct interconnect_port_s*port,
 
       if (port->has_index) {
 	    vpiHandle bit_handle = 0;
-	    vpiHandle iter = vpi_iterate(vpiBit, port_handle);
+	    int64_t offset = port->index;
+	    vpiHandle signal = find_scope(scope, token, vpiNet);
+	    if (!signal) signal = find_scope(scope, token, vpiReg);
+	    if (signal && vpi_get(vpiSize, signal) == vpi_get(vpiSize, port_handle)) {
+		  s_vpi_value value;
+		  value.format = vpiIntVal;
+		  vpi_get_value(vpi_handle(vpiLeftRange, signal), &value);
+		  int64_t left = value.value.integer;
+		  vpi_get_value(vpi_handle(vpiRightRange, signal), &value);
+		  int64_t right = value.value.integer;
+		    /* SDF names declared labels; VPI port bits and runtime
+		       part selects use offsets measured from the right bound. */
+		  offset = left >= right ? (int64_t)port->index - right
+		                         : right - (int64_t)port->index;
+	    }
+	    vpiHandle iter = offset >= 0 && offset < vpi_get(vpiSize, port_handle)
+	                   ? vpi_iterate(vpiBit, port_handle) : 0;
 	    if (iter) {
 		  vpiHandle cur;
 		  while ( (cur = vpi_scan(iter)) ) {
-			if (vpi_get(vpiBit, cur) == port->index) {
+			if (vpi_get(vpiBit, cur) == offset) {
 			      bit_handle = cur;
 			      vpi_free_object(iter);
 			      break;
@@ -680,20 +697,52 @@ static struct sdf_cond_node_s* sdf_cond_parse_primary(struct sdf_cond_parse_s*ps
 	    return 0;
       }
 
+      text = malloc(len + 1);
+      memcpy(text, start, len);
+      text[len] = 0;
+      sdf_cond_skip_space(ps);
+      if (*ps->cp == '[') {
+            char*end;
+            long bit;
+            char*selected;
+            ps->cp += 1;
+            sdf_cond_skip_space(ps);
+            errno = 0;
+            bit = strtol(ps->cp, &end, 10);
+            if (end == ps->cp || errno == ERANGE) {
+                  free(text);
+                  ps->error = 1;
+                  return 0;
+            }
+            ps->cp = end;
+            sdf_cond_skip_space(ps);
+            if (*ps->cp != ']') {
+                  free(text);
+                  ps->error = 1;
+                  return 0;
+            }
+            ps->cp += 1;
+            selected = malloc(len + 32);
+            /* Whitespace cannot occur inside an identifier: a literal escaped
+               name containing brackets must remain distinct from a select. */
+            snprintf(selected, len + 32, "%s [%ld]", text, bit);
+            free(text);
+            text = selected;
+      }
+
       for (idx = 0 ; idx < ps->nvars ; idx += 1) {
-	    if (strlen(ps->vars[idx]) == len
-		&& strncmp(ps->vars[idx], start, len) == 0)
+	    if (strcmp(ps->vars[idx], text) == 0)
 		  break;
       }
       if (idx == ps->nvars) {
 	    if (ps->nvars == SDF_COND_MAX_VARS) {
+		  free(text);
 		  ps->error = 1;
 		  return 0;
 	    }
-	    text = malloc(len + 1);
-	    memcpy(text, start, len);
-	    text[len] = 0;
 	    ps->vars[ps->nvars++] = text;
+      } else {
+            free(text);
       }
       node = sdf_cond_node(SDF_COND_VAR, 0, 0);
       node->value = (int)idx;

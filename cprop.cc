@@ -229,6 +229,7 @@ void cprop_functor::lpm_part_select(Design*des, NetPartSelect*obj)
 {
       if (obj->dir() != NetPartSelect::PV)
 	    return;
+      if (obj->transparent()) return;
 
       NetScope*scope = obj->scope();
       Nexus*nex = obj->pin(1).nexus();
@@ -265,6 +266,9 @@ void cprop_functor::lpm_part_select(Design*des, NetPartSelect*obj)
 		  return;
 
 	    if (cur_obj->dir() != NetPartSelect::PV)
+		  return;
+
+	    if (cur_obj->transparent() != obj->transparent())
 		  return;
 
 	    if (tmp_pin != 1)

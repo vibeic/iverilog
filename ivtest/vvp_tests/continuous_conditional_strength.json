@@ -1,0 +1,7 @@
+{
+    "type": "normal",
+    "source": "continuous_conditional_strength.v",
+    "iverilog-args": [
+        "-g2012"
+    ]
+}

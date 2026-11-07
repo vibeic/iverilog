@@ -209,7 +209,9 @@ inline uint64_t strtouint64(const char*str, char**endptr, int base)
 ".param/str"    { return K_PARAM_STR; }
 ".param/real"   { return K_PARAM_REAL; }
 ".part"         { return K_PART; }
+".part/transparent" { return K_PART_TRANSPARENT; }
 ".part/pv"      { return K_PART_PV; }
+".part/pv/transparent" { return K_PART_PV_TRANSPARENT; }
 ".part/v"       { return K_PART_V; }
 ".part/v.s"     { return K_PART_V_S; }
 ".port"         { return K_PORT; }

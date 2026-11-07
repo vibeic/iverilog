@@ -24,12 +24,15 @@
 # include  "logic.h"
 # include  "part.h"
 # include  "concat.h"
+# include  "resolv.h"
+# include  "vvp_island.h"
 #ifdef CHECK_WITH_VALGRIND
 # include  "vvp_cleanup.h"
 #endif
 # include  <vector>
 # include  <map>
 # include  <utility>
+# include  <tuple>
 # include  <cstdio>
 # include  <cstdarg>
 # include  <cstring>
@@ -1602,73 +1605,138 @@ vpiHandle vpi_handle_by_name(const char *name, vpiHandle scope)
       return out;
 }
 
-// Return tuple {x1, x2, x3} with:
-// x1: True when cur and net2 are connected
-// x2: Ptr to previous node
-// x3: True when net is connected to output of previous node
-tuple<bool, vvp_net_ptr_t, bool> check_connected_to_concat8_and_part_sa(vvp_net_ptr_t cur, vvp_net_t* net2, vvp_net_ptr_t parent) {
-
-      vvp_net_ptr_t prev = vvp_net_ptr_t(nullptr, 0);
-
-      while (cur.ptr()) {
-	    if (cur.ptr() == net2 && dynamic_cast<vvp_fun_part_sa*>(parent.ptr()->fun)) {
-		    // Pass on the return value if found
-		  return {true, prev.ptr() ? prev : parent, prev.ptr() == nullptr};
-	    } else if (dynamic_cast<vvp_fun_concat8*>(cur.ptr()->fun) || dynamic_cast<vvp_fun_part_sa*>(cur.ptr()->fun) || dynamic_cast<vvp_fun_concat*>(cur.ptr()->fun)) {
-		  auto res = check_connected_to_concat8_and_part_sa(cur.ptr()->out_, net2, cur);
-		  if (get<0>(res)) {
-			return res;
-		  }
-	    }
-
-	      // Next net in linked list
-	    prev = cur;
-	    cur = cur.ptr()->port[cur.port()];
+// Translate a source bit through one structural projection or concatenation.
+static vvp_net_t*interconnect_output_bit(vvp_net_ptr_t input, unsigned bit,
+                                          unsigned&output, bool projection)
+{
+      if (const auto*concat = dynamic_cast<vvp_fun_concat8*>(input.ptr()->fun)) {
+            if (bit >= concat->input_width(input.port())) return nullptr;
+            output = concat->input_offset(input.port()) + bit;
+      } else if (const auto*concat = dynamic_cast<vvp_fun_concat*>(input.ptr()->fun)) {
+            if (bit >= concat->input_width(input.port())) return nullptr;
+            output = concat->input_offset(input.port()) + bit;
+      } else if (const auto*part = dynamic_cast<vvp_fun_part_sa*>(input.ptr()->fun)) {
+            if (bit < part->get_base() || bit - part->get_base() >= part->get_wid())
+                  return nullptr;
+            output = bit - part->get_base();
+      } else if (const auto*part = dynamic_cast<vvp_fun_part_pv_transparent*>(input.ptr()->fun)) {
+            if (bit >= part->get_wid()) return nullptr;
+            output = part->get_base() + bit;
+      } else if (const auto*path = dynamic_cast<vvp_fun_intermodpath*>(input.ptr()->fun)) {
+              // A selected-bit path passes its other bits on undelayed.
+            if (path->selected_bit() < 0 || bit == (unsigned)path->selected_bit())
+                  return nullptr;
+            output = bit;
+      } else if (projection && dynamic_cast<resolv_tri*>(input.ptr()->fun)) {
+            output = bit;
+      } else if (projection && dynamic_cast<resolv_extend*>(input.ptr()->fun)) {
+            auto*resolver = dynamic_cast<resolv_extend*>(input.ptr()->fun);
+            vvp_net_t*node = resolver->output_net();
+            if (!dynamic_cast<resolv_tri*>(node->fun)) return nullptr;
+            output = bit;
+            return node;
+      } else {
+            return nullptr;
       }
-
-	// net2 is not connected to this concat8
-      return {false, vvp_net_ptr_t(nullptr, 0), false};
+      return input.ptr();
 }
 
-// Check if net2 is connected to current_net through a net of vvp_fun_concat8s
-// Return tuple {x1, x2, x3} with:
-// x1: True when cur and net2 are connected with concats and part_sas
-// x2: Ptr to previous node
-// x3: True when net is connected to output of x2
-tuple<bool, vvp_net_ptr_t, bool> check_connected_to_concat8(vvp_net_ptr_t cur, vvp_net_t* net2, vvp_net_ptr_t parent)
+// The tuple identifies the matching route, the link where its delay
+// belongs, and the node that drives that link.
+using interconnect_route_t = tuple<bool, vvp_net_ptr_t, bool, vvp_net_t*>;
+
+interconnect_route_t check_connected_to_concat8_and_part_sa(
+      vvp_net_ptr_t cur, vvp_net_t*net2, vvp_net_ptr_t parent,
+      unsigned bit = 0, unsigned destination_bit = 0, bool projection = false)
 {
       vvp_net_ptr_t prev = vvp_net_ptr_t(nullptr, 0);
-	// For everything connected
       while (cur.ptr()) {
-	      // Check if it's a concat8
-	    if (cur.ptr() == net2) {
-		  return {true, vvp_net_ptr_t(nullptr, 0), false};
-	    } else if (dynamic_cast<vvp_fun_concat8*>(cur.ptr()->fun) || dynamic_cast<vvp_fun_part_sa*>(cur.ptr()->fun) || dynamic_cast<vvp_fun_concat*>(cur.ptr()->fun)) {
-		  auto res = check_connected_to_concat8(cur.ptr()->out_, net2, cur);
-		  if (get<0>(res)) {
-			if (!get<1>(res).ptr() && dynamic_cast<vvp_fun_part_sa*>(parent.ptr()->fun)) {
-			      // `parent` is the last part_sa node in front of our destination
-			      // We want to place the intermod node here
-			      return {true, prev.ptr() ? prev : parent, prev.ptr() == nullptr};
-			}
-			return res;
-		  }
-	    }
-
-	      // Next net in linked list
-	    prev = cur;
-	    cur = cur.ptr()->port[cur.port()];
+            if (cur.ptr() == net2 && bit == destination_bit
+                && dynamic_cast<vvp_fun_part_sa*>(parent.ptr()->fun)) {
+                  return {true, prev.ptr() ? prev : parent, prev.ptr() == nullptr, parent.ptr()};
+            }
+            unsigned output_bit;
+            if (vvp_net_t*output = interconnect_output_bit(cur, bit, output_bit, projection)) {
+                  bool projected = projection || dynamic_cast<vvp_fun_part_pv_transparent*>(cur.ptr()->fun);
+                  auto res = check_connected_to_concat8_and_part_sa(
+                        output->out_, net2, vvp_net_ptr_t(output, 0), output_bit, destination_bit, projected);
+                  if (get<0>(res)) return res;
+            }
+            prev = cur;
+            cur = cur.ptr()->port[cur.port()];
       }
+      return {false, vvp_net_ptr_t(nullptr, 0), false, nullptr};
+}
 
-	// net2 is not connected to this concat8
-      return {false, vvp_net_ptr_t(nullptr, 0), false};
+interconnect_route_t check_connected_to_concat8(
+      vvp_net_ptr_t cur, vvp_net_t*net2, vvp_net_ptr_t parent,
+      unsigned bit = 0, unsigned destination_bit = 0, bool projection = false)
+{
+      vvp_net_ptr_t prev = vvp_net_ptr_t(nullptr, 0);
+      while (cur.ptr()) {
+            if (cur.ptr() == net2 && bit == destination_bit)
+                  return {true, vvp_net_ptr_t(nullptr, 0), false, nullptr};
+            unsigned output_bit;
+            if (vvp_net_t*output = interconnect_output_bit(cur, bit, output_bit, projection)) {
+                  bool projected = projection || dynamic_cast<vvp_fun_part_pv_transparent*>(cur.ptr()->fun);
+                  auto res = check_connected_to_concat8(
+                        output->out_, net2, vvp_net_ptr_t(output, 0), output_bit, destination_bit, projected);
+                  if (get<0>(res)) {
+                        if (!get<1>(res).ptr() && dynamic_cast<vvp_fun_part_sa*>(parent.ptr()->fun))
+                              return {true, prev.ptr() ? prev : parent, prev.ptr() == nullptr, parent.ptr()};
+                        return res;
+                  }
+            }
+            prev = cur;
+            cur = cur.ptr()->port[cur.port()];
+      }
+      return {false, vvp_net_ptr_t(nullptr, 0), false, nullptr};
 }
 
 // The intermodpaths already inserted, keyed by the port pair they join,
 // so that a repeated request returns the existing path rather than
 // failing to insert a second one.
-static std::map<std::pair<vpiPortInfo*,vpiPortInfo*>, __vpiInterModPath*>
+using intermodpath_key_t = std::tuple<vpiPortInfo*, bool, int, vpiPortInfo*, bool, int>;
+static std::map<intermodpath_key_t, __vpiInterModPath*>
       intermodpath_cache;
+
+// A one-bit port and its bit 0 name the same wire, so both spellings
+// have to share one cached path.
+static intermodpath_key_t intermodpath_key(vpiPortInfo*port1, bool port1_has_index,
+                                           int port1_bit_index, vpiPortInfo*port2,
+                                           bool port2_has_index, int port2_bit_index)
+{
+      if (port1_has_index && port1->get_width() == 1 && port1_bit_index == 0)
+            port1_has_index = false;
+      if (port2_has_index && port2->get_width() == 1 && port2_bit_index == 0)
+            port2_has_index = false;
+      return intermodpath_key_t(port1, port1_has_index, port1_bit_index,
+                                port2, port2_has_index, port2_bit_index);
+}
+
+static bool same_wire_ports(vpiPortInfo*first, bool first_indexed, unsigned first_bit,
+                            vpiPortInfo*second, bool second_indexed, unsigned second_bit)
+{
+      auto signal = [](vpiPortInfo*port) {
+            vpiHandle scope = vpi_handle(vpiScope, port);
+            std::string name(vpi_get_str(vpiName, port));
+            return dynamic_cast<__vpiSignal*>(find_name(name.c_str(), scope));
+      };
+      const auto*a = signal(first);
+      const auto*b = signal(second);
+      if (!a || !b || !a->node || !b->node) return false;
+      const auto*pa = dynamic_cast<vvp_island_port*>(a->node->fun);
+      const auto*pb = dynamic_cast<vvp_island_port*>(b->node->fun);
+      if (!pa || !pb) return false;
+      unsigned width = first_indexed ? 1 : first->get_width();
+      if (width != (second_indexed ? 1 : second->get_width())) return false;
+      for (unsigned idx = 0; idx < width; idx += 1) {
+            unsigned ai = first_indexed ? first_bit : idx;
+            unsigned bi = second_indexed ? second_bit : idx;
+            if (ai >= a->width() || bi >= b->width() || !pa->wire_connected(pb, ai, bi)) return false;
+      }
+      return true;
+}
 
 // Used to get intermodpath for two ports
 vpiHandle vpi_handle_multi(PLI_INT32 type,
@@ -1737,8 +1805,9 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 	// second request for the same pair could never find its place and
 	// would fail. Hand back the one already inserted instead: a repeat
 	// annotation of the same interconnect has to land on the same path.
-      std::pair<vpiPortInfo*,vpiPortInfo*> port_pair(port1, port2);
-      std::map<std::pair<vpiPortInfo*,vpiPortInfo*>, __vpiInterModPath*>::iterator
+      intermodpath_key_t port_pair = intermodpath_key(port1, port1_has_index, port1_bit_index,
+                                                      port2, port2_has_index, port2_bit_index);
+      std::map<intermodpath_key_t, __vpiInterModPath*>::iterator
 	    known = intermodpath_cache.find(port_pair);
       if (known != intermodpath_cache.end())
 	    return known->second;
@@ -1770,6 +1839,16 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
       vvp_net_t* net2 = port2->get_port();
 
       if (net1 == nullptr || net2 == nullptr) {
+
+            if ((port1->get_direction() == vpiInout || port2->get_direction() == vpiInout)
+                && same_wire_ports(port1, port1_has_index, port1_bit_index,
+                                   port2, port2_has_index, port2_bit_index)) {
+                  auto*path = vpip_make_intermodpath(nullptr, port1, port2);
+                  path->zero_delay_wire = true;
+                  path->intermodpath = nullptr;
+                  intermodpath_cache[port_pair] = path;
+                  return path;
+            }
 	      // With -ginterconnect the compiler gives an inout port a
 	      // directed buffer only when the design drives it from one
 	      // side. A delay on a port driven from both sides would need
@@ -1819,7 +1898,9 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 
 	// If port1 is actually a port bit, we have to get to the correct vvp_fun_part
 	// after which we insert the intermodpath delay
+      unsigned source_bit = 0;
       if (port1_has_index) {
+            bool source_bit_found = port1->get_width() == 1 && port1_bit_index == 0;
 	    vvp_net_ptr_t* net1_ptr = &net1->out_;
 
 	      // Search for part selects connected to port1
@@ -1831,15 +1912,37 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 		    // Its a part select!
 		  if (part) {
 			  // Is it the correct part select?
-			if (part->get_base() == (unsigned)port1_bit_index) {
+			if (part->get_base() == (unsigned)port1_bit_index && part->get_wid() == 1) {
 			      assert(part->get_wid() == 1);
-			      net1 = current_net; // Replace net1 as this is our new start point
-			      break;
+                              bool reaches_port = false;
+                              for (vvp_net_ptr_t load = current_net->out_; load.ptr();
+                                   load = load.ptr()->port[load.port()]) {
+                                    auto connected = port2_has_index
+                                          ? check_connected_to_concat8(load, net2, vvp_net_ptr_t(current_net, 0),
+                                                                        0, port2_bit_index)
+                                          : check_connected_to_concat8_and_part_sa(load, net2, vvp_net_ptr_t(current_net, 0));
+                                    if ((!port2_has_index && load.ptr() == net2) || get<0>(connected)) {
+                                          reaches_port = true;
+                                          break;
+                                    }
+                              }
+                              // Separate loads can have separate .part nodes for
+                              // the same bit; select the one feeding this port.
+                              if (reaches_port) {
+                                    net1 = current_net;
+                                    source_bit_found = true;
+                                    break;
+                              }
 			}
 		  }
 
 		  current_net = current_net->port[0].ptr(); // BUFT has only one input, index 0
 	    }
+            if (!source_bit_found) {
+                  if (port1->get_direction() == vpiInout || port2->get_direction() == vpiInout)
+                        return nullptr;
+                  source_bit = port1_bit_index;
+            }
       }
 
 	// Iterate over all nodes connected to port1
@@ -1852,28 +1955,82 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 	      // to port1 through a net of concat8s
 	    bool is_connected, is_output;
 	    vvp_net_ptr_t previous_node;
-	    tie(is_connected, previous_node, is_output) = port2_has_index
-		  ? check_connected_to_concat8(cur, net2, vvp_net_ptr_t(net1, 0))
-		  : check_connected_to_concat8_and_part_sa(cur, net2, vvp_net_ptr_t(net1, 0));
+	    vvp_net_t*driver;
+	      // Search the routes through this load only. The search walks
+	      // the list it is given, so with the rest of the fanout of
+	      // port1 still attached a later load would be found and the
+	      // path placed in front of this one.
+	    vvp_net_ptr_t next_load = cur.ptr()->port[cur.port()];
+	    cur.ptr()->port[cur.port()] = vvp_net_ptr_t(nullptr, 0);
+	    tie(is_connected, previous_node, is_output, driver) = port2_has_index
+		  ? check_connected_to_concat8(cur, net2, vvp_net_ptr_t(net1, 0),
+                                                 source_bit, port2_bit_index)
+		  : check_connected_to_concat8_and_part_sa(cur, net2, vvp_net_ptr_t(net1, 0),
+                                                             source_bit, 0);
+	    cur.ptr()->port[cur.port()] = next_load;
 	    if ( (!port2_has_index && cur.ptr() == net2) || is_connected ) {
+		  bool transparent = dynamic_cast<vvp_fun_part_transparent*>(net1->fun)
+                        || dynamic_cast<vvp_fun_part_pv_transparent*>(cur.ptr()->fun);
+
+		    // The intermodpath is one bit wide and delays everything on
+		    // the link it replaces. Its place has to be a link that
+		    // carries exactly one bit: the output of a one-bit part
+		    // select or of a one-bit port buffer. Any other link (a
+		    // wider part select, a vector port buffer) has no one-bit
+		    // place for the named bit, so refuse the annotation before
+		    // the netlist is changed rather than narrow the link or
+		    // delay bits the record does not name.
+		  if (!driver) driver = net1;
+		  unsigned link_width = 0;
+		  if (const vvp_fun_part*driver_part = dynamic_cast<vvp_fun_part*>(driver->fun))
+			link_width = driver_part->get_wid();
+		  else if (driver == port1->get_port())
+			link_width = port1->get_width();
+
+		    // The one exception is the vector port buffer of a named
+		    // source bit: that link is given a path that delays only
+		    // the named bit and passes the other bits on undelayed.
+		    // It starts from the value the link carries now.
+		  vvp_vector4_t link_value;
+		  bool select_bit = false;
+		  if (link_width > 1 && !transparent && port1_has_index
+		      && driver == port1->get_port() && source_bit < link_width) {
+			const vvp_signal_value*value = dynamic_cast<const vvp_signal_value*>(driver->fil);
+			if (value && value->value_size() == link_width) {
+			      value->vec4_value(link_value);
+			      select_bit = link_value.size() == link_width;
+			}
+		  }
+		    // A record that names no bit on either side, between two
+		    // ports of the same width, delays the whole link from the
+		    // source port buffer, as it always has.
+		  bool whole_port = !port1_has_index && !port2_has_index && !transparent
+			&& driver == port1->get_port()
+			&& link_width == (unsigned)port1->get_width()
+			&& link_width == (unsigned)port2->get_width();
+		  if (link_width != 1 && !select_bit && !whole_port)
+			return nullptr;
+
 		  vvp_net_t*new_net = new vvp_net_t;
 
 		    // Create new node with intermodpath and connect port2 to it
-		  int width = 1; // TODO
-		  vvp_fun_intermodpath*obj = new vvp_fun_intermodpath(new_net, width);
+		  vvp_fun_intermodpath*obj = select_bit
+			? new vvp_fun_intermodpath(new_net, link_value, source_bit)
+			: new vvp_fun_intermodpath(new_net, 1, transparent);
 
 		  vvp_net_t* output_net = net1;
 		  if (is_connected) {
-			if (is_output) {
+			if (is_output && previous_node.ptr() != net1) {
 			      output_net = previous_node.ptr(); // net2 is direct output of part_sa
 			      cur = output_net->out_;
 			      prev = vvp_net_ptr_t(nullptr, 0);
-			} else {
+			} else if (!is_output && previous_node.ptr()) {
 			      prev = previous_node;
-			      if (prev.ptr()) {
-				    cur = prev.ptr()->port[prev.port()];
-			      }
+			      cur = prev.ptr()->port[prev.port()];
 			}
+			  // Otherwise the path goes on the link from port1 to
+			  // this load (the search saw it alone, so it is
+			  // "first" there), which cur and prev already name.
 		  }
 
 		  new_net->fun = obj;

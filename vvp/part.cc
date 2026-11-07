@@ -92,6 +92,62 @@ void vvp_fun_part_sa::run_run()
       ptr->send_vec4(val_, 0);
 }
 
+vvp_fun_part_transparent::vvp_fun_part_transparent(unsigned base, unsigned wid)
+: vvp_fun_part_sa(base, wid), value_(vvp_vector4_t(wid, BIT4_X), 6, 6),
+  received_(false), pending_(0)
+{
+}
+
+void vvp_fun_part_transparent::recv_vec4(vvp_net_ptr_t port,
+                                        const vvp_vector4_t&bit, vvp_context_t)
+{
+      recv_vec8(port, vvp_vector8_t(bit, 6, 6));
+}
+
+void vvp_fun_part_transparent::recv_vec4_pv(vvp_net_ptr_t port,
+                                           const vvp_vector4_t&bit,
+                                           unsigned base, unsigned vwid, vvp_context_t)
+{
+      recv_vec8_pv(port, vvp_vector8_t(bit, 6, 6), base, vwid);
+}
+
+void vvp_fun_part_transparent::recv_vec8(vvp_net_ptr_t port,
+                                        const vvp_vector8_t&bit)
+{
+      assert(port.port() == 0);
+      vvp_vector8_t tmp = bit.subvalue(base_, wid_);
+      for (unsigned idx = 0; idx < wid_; idx += 1) {
+            if (base_ >= bit.size() || idx >= bit.size() - base_)
+                  tmp.set_bit(idx, vvp_scalar_t(BIT4_X, 6, 6));
+      }
+      // value_ starts as the strong X that partial updates merge into,
+      // so the first value has to propagate even when it equals it.
+      if (received_ && value_.eeq(tmp)) return;
+      received_ = true;
+      value_ = tmp;
+      if (!pending_) {
+            pending_ = port.ptr();
+            schedule_functor(this);
+      }
+}
+
+void vvp_fun_part_transparent::recv_vec8_pv(vvp_net_ptr_t port,
+                                           const vvp_vector8_t&bit,
+                                           unsigned base, unsigned vwid)
+{
+      vvp_vector8_t tmp(vvp_vector4_t(vwid, BIT4_Z), 6, 6);
+      tmp.set_vec(base_, value_);
+      tmp.set_vec(base, bit);
+      recv_vec8(port, tmp);
+}
+
+void vvp_fun_part_transparent::run_run()
+{
+      vvp_net_t*net = pending_;
+      pending_ = 0;
+      net->send_vec8(value_);
+}
+
 vvp_fun_part_aa::vvp_fun_part_aa(unsigned base, unsigned wid)
 : vvp_fun_part(base, wid)
 {
@@ -230,6 +286,50 @@ void vvp_fun_part_pv::recv_vec8(vvp_net_ptr_t port, const vvp_vector8_t&bit)
       assert(bit.size() == wid_);
 
       port.ptr()->send_vec8_pv(bit, base_, vwid_);
+}
+
+vvp_fun_part_pv_transparent::vvp_fun_part_pv_transparent(unsigned base,
+                                                        unsigned wid, unsigned vec_wid)
+: vvp_fun_part_pv(base, wid, vec_wid), input_width_(wid),
+  output_base_(base), output_width_(vec_wid),
+  value_(vvp_vector4_t(wid, BIT4_X), 6, 6)
+{
+}
+
+void vvp_fun_part_pv_transparent::recv_vec4(vvp_net_ptr_t port,
+                                           const vvp_vector4_t&bit, vvp_context_t)
+{
+      recv_vec8(port, vvp_vector8_t(bit, 6, 6));
+}
+
+void vvp_fun_part_pv_transparent::recv_vec4_pv(vvp_net_ptr_t port,
+                                              const vvp_vector4_t&bit,
+                                              unsigned base, unsigned vwid,
+                                              vvp_context_t)
+{
+      recv_vec8_pv(port, vvp_vector8_t(bit, 6, 6), base, vwid);
+}
+
+void vvp_fun_part_pv_transparent::recv_vec8(vvp_net_ptr_t port,
+                                           const vvp_vector8_t&bit)
+{
+      assert(port.port() == 0);
+      assert(bit.size() == input_width_);
+      value_ = bit;
+      vvp_vector8_t tmp(vvp_vector4_t(output_width_, BIT4_Z), 6, 6);
+      tmp.set_vec(output_base_, bit);
+      port.ptr()->send_vec8(tmp);
+}
+
+void vvp_fun_part_pv_transparent::recv_vec8_pv(vvp_net_ptr_t port,
+                                              const vvp_vector8_t&bit,
+                                              unsigned base, unsigned vwid)
+{
+      assert(vwid == input_width_);
+      assert(base <= vwid && bit.size() <= vwid - base);
+      vvp_vector8_t tmp = value_;
+      tmp.set_vec(base, bit);
+      recv_vec8(port, tmp);
 }
 
 vvp_fun_part_var::vvp_fun_part_var(unsigned w, bool is_signed)
@@ -425,12 +525,26 @@ void compile_part_select(char*label, char*source,
       link_node_1(label, source, fun);
 }
 
+void compile_part_select_transparent(char*label, char*source,
+                                     unsigned base, unsigned wid)
+{
+      assert(!vpip_peek_current_scope()->is_automatic());
+      link_node_1(label, source, new vvp_fun_part_transparent(base, wid));
+}
+
 void compile_part_select_pv(char*label, char*source,
 			    unsigned base, unsigned wid,
 			    unsigned vector_wid)
 {
       vvp_fun_part_pv*fun = new vvp_fun_part_pv(base, wid, vector_wid);
       link_node_1(label, source, fun);
+}
+
+void compile_part_select_pv_transparent(char*label, char*source,
+                                         unsigned base, unsigned wid,
+                                         unsigned vector_wid)
+{
+      link_node_1(label, source, new vvp_fun_part_pv_transparent(base, wid, vector_wid));
 }
 
 void compile_part_select_var(char*label, char*source, char*var,

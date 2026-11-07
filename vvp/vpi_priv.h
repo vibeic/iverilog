@@ -617,6 +617,7 @@ struct __vpiInterModPath : public __vpiHandle {
       __vpiScope   *scope ;
 
       class vvp_fun_intermodpath*intermodpath;
+      bool zero_delay_wire = false;
 
       vvp_net_t *net;
 

@@ -1,0 +1,11 @@
+{
+    "type": "normal",
+    "source": "sdf_bidir_zero.v",
+    "gold": "sdf_bidir_wrong_bit",
+    "iverilog-args": [
+        "-g2012",
+        "-ginterconnect",
+        "-gspecify",
+        "-DBADWIRE"
+    ]
+}

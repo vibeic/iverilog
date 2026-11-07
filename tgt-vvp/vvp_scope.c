@@ -2148,7 +2148,8 @@ static void draw_lpm_part(ivl_lpm_t net)
       sel = ivl_lpm_data(net,1);
 
       if (sel == 0) {
-	    fprintf(vvp_out, "L_%p%s .part %s", net, dly, input);
+	    fprintf(vvp_out, "L_%p%s .part%s %s", net, dly,
+                    ivl_lpm_part_transparent(net) ? "/transparent" : "", input);
 	    fprintf(vvp_out, ", %u, %u;\n", base, width);
       } else {
 	    const char*sel_symbol = draw_net_input(sel);
@@ -2172,7 +2173,8 @@ static void draw_lpm_part_pv(ivl_lpm_t net)
 
       const char*input = draw_net_input(ivl_lpm_data(net, 0));
 
-      fprintf(vvp_out, "L_%p .part/pv %s", net, input);
+      fprintf(vvp_out, "L_%p .part/pv%s %s", net,
+              ivl_lpm_part_transparent(net) ? "/transparent" : "", input);
       fprintf(vvp_out, ", %u, %u, %u;\n", base, width, signal_width);
 }
 

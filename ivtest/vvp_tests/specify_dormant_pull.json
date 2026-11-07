@@ -1,0 +1,6 @@
+{
+    "type": "normal",
+    "source": "specify_dormant_pull.v",
+    "gold": "specify_dormant_pull",
+    "iverilog-args": ["-g2012", "-gspecify"]
+}

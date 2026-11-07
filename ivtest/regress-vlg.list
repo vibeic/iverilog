@@ -468,6 +468,8 @@ constfunc14		normal			ivltests
 constfunc15		normal			ivltests
 constmult		normal			ivltests
 consttern		normal			ivltests
+continuous_conditional_strength	normal,-g2012	ivltests
+continuous_select_strength		normal,-g2012	ivltests
 contrib8.1		normal			ivltests
 contrib8.2		normal			ivltests test # Add the 4th optional argument -s test
 contrib8.3		CE			ivltests
@@ -775,6 +777,7 @@ parameter_override_invalid3 CE			ivltests
 parameter_override_invalid4 CE			ivltests
 parameter_override_invalid5 CE			ivltests
 parameter_override_invalid6 CE			ivltests
+part_pv_strength_update		normal,-g2012	ivltests gold=part_pv_strength_update-vvp-stdout.gold
 patch1268		normal			ivltests
 pca1			normal			ivltests # Procedural Continuous Assignment in a mux
 pic			normal			contrib  pictest gold=pic.gold
@@ -1647,6 +1650,7 @@ specify3		normal,-gspecify	ivltests gold=specify3.gold
 specify4		normal,-gspecify	ivltests gold=specify4.gold
 specify5		normal,-gspecify	ivltests gold=specify5.gold
 specify_01		normal,-gspecify	ivltests test # Yet another version of specify
+specify_dormant_pull		normal,-g2012,-gspecify	ivltests gold=specify_dormant_pull-vvp-stdout.gold
 specparam2		CE			ivltests # Using a spar in a const context is illegal
 sqrt32			normal			ivltests
 sscanf_u		normal			ivltests
@@ -1852,3 +1856,21 @@ z2			normal			ivltests foo
 zero_repl		normal			ivltests
 zero_repl_fail		CE			ivltests
 cmpi			normal			ivltests
+sdf_bidir_labels		normal,-g2012,-ginterconnect,-gspecify	ivltests gold=sdf_bidir_labels-vvp-stdout.gold
+
+interconnect_inout_vector_weak	normal,-g2012,-ginterconnect	ivltests
+
+interconnect_inout_vector_weak_partial	normal,-g2012,-ginterconnect	ivltests
+
+interconnect_inout_vector_weak_input	normal,-g2012,-ginterconnect	ivltests
+
+interconnect_directed_bit_identity	normal,-g2012,-ginterconnect	ivltests
+
+interconnect_directed_source_bit	normal,-g2012,-ginterconnect	ivltests
+interconnect_initial_x	normal,-g2012,-ginterconnect	ivltests
+interconnect_sliced_concat_refused	normal,-g2012,-ginterconnect	ivltests gold=interconnect_sliced_concat_refused-vvp-stdout.gold
+interconnect_one_bit_alias	normal,-g2012,-ginterconnect	ivltests
+interconnect_inout_vector_partial_source	normal,-g2012,-ginterconnect	ivltests gold=interconnect_inout_vector_partial_source-vvp-stdout.gold
+interconnect_inout_vector_partial_inner	normal,-g2012,-ginterconnect	ivltests gold=interconnect_inout_vector_partial_inner-vvp-stdout.gold
+interconnect_vector_wide_link	normal,-g2012,-ginterconnect	ivltests gold=interconnect_vector_wide_link-vvp-stdout.gold
+interconnect_whole_vector_port	normal,-g2012,-ginterconnect	ivltests gold=interconnect_whole_vector_port-vvp-stdout.gold

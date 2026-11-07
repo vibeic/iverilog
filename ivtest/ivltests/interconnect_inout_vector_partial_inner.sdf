@@ -1,0 +1,5 @@
+(DELAYFILE
+ (SDFVERSION "3.0") (DESIGN "partial_inner_chip") (DIVIDER .) (TIMESCALE 1ps)
+ (CELL (CELLTYPE "partial_inner_chip") (INSTANCE)
+  (DELAY (ABSOLUTE
+   (INTERCONNECT d.PAD[1] Z[2] (3) (5))))))
