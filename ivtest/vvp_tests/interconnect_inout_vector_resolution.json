@@ -1,0 +1,8 @@
+{
+    "type": "normal",
+    "source": "interconnect_inout_vector_resolution.v",
+    "iverilog-args": [
+        "-g2012",
+        "-ginterconnect"
+    ]
+}

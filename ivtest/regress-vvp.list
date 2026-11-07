@@ -1009,3 +1009,8 @@ sdf_cond_escaped_slash	vvp_tests/sdf_cond_escaped_slash.json
 sdf_cond_reject	vvp_tests/sdf_cond_reject.json
 
 sdf_cond_escaped_expr	vvp_tests/sdf_cond_escaped_expr.json
+interconnect_inout_vector	vvp_tests/interconnect_inout_vector.json
+sdf_cond_bit_select	vvp_tests/sdf_cond_bit_select.json
+sdf_header_sparse	vvp_tests/sdf_header_sparse.json
+interconnect_inout_vector_resolution	vvp_tests/interconnect_inout_vector_resolution.json
+interconnect_vector_loads	vvp_tests/interconnect_vector_loads.json

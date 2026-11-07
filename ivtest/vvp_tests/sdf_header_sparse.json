@@ -1,0 +1,9 @@
+{
+    "type": "normal",
+    "source": "sdf_header_sparse.v",
+    "gold": "sdf_header_sparse",
+    "iverilog-args": [
+        "-g2012",
+        "-gspecify"
+    ]
+}
