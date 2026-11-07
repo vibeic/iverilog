@@ -1,0 +1,3 @@
+SDF ERROR: ivltests/interconnect_sliced_concat.sdf:5: Could not find intermodpath!
+SDF ERROR: ivltests/interconnect_sliced_concat.sdf:10: Could not find intermodpath!
+PASSED

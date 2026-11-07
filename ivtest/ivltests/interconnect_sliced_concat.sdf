@@ -1,0 +1,5 @@
+(DELAYFILE (SDFVERSION "3.0") (DESIGN "sliced_concat_chip")
+  (DIVIDER .) (TIMESCALE 1ps)
+  (CELL (CELLTYPE "sliced_concat_chip") (INSTANCE)
+    (DELAY (ABSOLUTE
+      (INTERCONNECT p1.PAD Z[5] (3) (5))))))
