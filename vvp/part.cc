@@ -93,7 +93,8 @@ void vvp_fun_part_sa::run_run()
 }
 
 vvp_fun_part_transparent::vvp_fun_part_transparent(unsigned base, unsigned wid)
-: vvp_fun_part_sa(base, wid), value_(vvp_vector4_t(wid, BIT4_X), 6, 6), pending_(0)
+: vvp_fun_part_sa(base, wid), value_(vvp_vector4_t(wid, BIT4_X), 6, 6),
+  received_(false), pending_(0)
 {
 }
 
@@ -119,7 +120,10 @@ void vvp_fun_part_transparent::recv_vec8(vvp_net_ptr_t port,
             if (base_ >= bit.size() || idx >= bit.size() - base_)
                   tmp.set_bit(idx, vvp_scalar_t(BIT4_X, 6, 6));
       }
-      if (value_.eeq(tmp)) return;
+      // value_ starts as the strong X that partial updates merge into,
+      // so the first value has to propagate even when it equals it.
+      if (received_ && value_.eeq(tmp)) return;
+      received_ = true;
       value_ = tmp;
       if (!pending_) {
             pending_ = port.ptr();

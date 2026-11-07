@@ -1636,8 +1636,11 @@ static vvp_net_t*interconnect_output_bit(vvp_net_ptr_t input, unsigned bit,
       return input.ptr();
 }
 
-// The tuple identifies the matching route and the link where its delay belongs.
-tuple<bool, vvp_net_ptr_t, bool> check_connected_to_concat8_and_part_sa(
+// The tuple identifies the matching route, the link where its delay
+// belongs, and the node that drives that link.
+using interconnect_route_t = tuple<bool, vvp_net_ptr_t, bool, vvp_net_t*>;
+
+interconnect_route_t check_connected_to_concat8_and_part_sa(
       vvp_net_ptr_t cur, vvp_net_t*net2, vvp_net_ptr_t parent,
       unsigned bit = 0, unsigned destination_bit = 0, bool projection = false)
 {
@@ -1645,7 +1648,7 @@ tuple<bool, vvp_net_ptr_t, bool> check_connected_to_concat8_and_part_sa(
       while (cur.ptr()) {
             if (cur.ptr() == net2 && bit == destination_bit
                 && dynamic_cast<vvp_fun_part_sa*>(parent.ptr()->fun)) {
-                  return {true, prev.ptr() ? prev : parent, prev.ptr() == nullptr};
+                  return {true, prev.ptr() ? prev : parent, prev.ptr() == nullptr, parent.ptr()};
             }
             unsigned output_bit;
             if (vvp_net_t*output = interconnect_output_bit(cur, bit, output_bit, projection)) {
@@ -1657,17 +1660,17 @@ tuple<bool, vvp_net_ptr_t, bool> check_connected_to_concat8_and_part_sa(
             prev = cur;
             cur = cur.ptr()->port[cur.port()];
       }
-      return {false, vvp_net_ptr_t(nullptr, 0), false};
+      return {false, vvp_net_ptr_t(nullptr, 0), false, nullptr};
 }
 
-tuple<bool, vvp_net_ptr_t, bool> check_connected_to_concat8(
+interconnect_route_t check_connected_to_concat8(
       vvp_net_ptr_t cur, vvp_net_t*net2, vvp_net_ptr_t parent,
       unsigned bit = 0, unsigned destination_bit = 0, bool projection = false)
 {
       vvp_net_ptr_t prev = vvp_net_ptr_t(nullptr, 0);
       while (cur.ptr()) {
             if (cur.ptr() == net2 && bit == destination_bit)
-                  return {true, vvp_net_ptr_t(nullptr, 0), false};
+                  return {true, vvp_net_ptr_t(nullptr, 0), false, nullptr};
             unsigned output_bit;
             if (vvp_net_t*output = interconnect_output_bit(cur, bit, output_bit, projection)) {
                   bool projected = projection || dynamic_cast<vvp_fun_part_pv_transparent*>(cur.ptr()->fun);
@@ -1675,14 +1678,14 @@ tuple<bool, vvp_net_ptr_t, bool> check_connected_to_concat8(
                         output->out_, net2, vvp_net_ptr_t(output, 0), output_bit, destination_bit, projected);
                   if (get<0>(res)) {
                         if (!get<1>(res).ptr() && dynamic_cast<vvp_fun_part_sa*>(parent.ptr()->fun))
-                              return {true, prev.ptr() ? prev : parent, prev.ptr() == nullptr};
+                              return {true, prev.ptr() ? prev : parent, prev.ptr() == nullptr, parent.ptr()};
                         return res;
                   }
             }
             prev = cur;
             cur = cur.ptr()->port[cur.port()];
       }
-      return {false, vvp_net_ptr_t(nullptr, 0), false};
+      return {false, vvp_net_ptr_t(nullptr, 0), false, nullptr};
 }
 
 // The intermodpaths already inserted, keyed by the port pair they join,
@@ -1691,6 +1694,20 @@ tuple<bool, vvp_net_ptr_t, bool> check_connected_to_concat8(
 using intermodpath_key_t = std::tuple<vpiPortInfo*, bool, int, vpiPortInfo*, bool, int>;
 static std::map<intermodpath_key_t, __vpiInterModPath*>
       intermodpath_cache;
+
+// A one-bit port and its bit 0 name the same wire, so both spellings
+// have to share one cached path.
+static intermodpath_key_t intermodpath_key(vpiPortInfo*port1, bool port1_has_index,
+                                           int port1_bit_index, vpiPortInfo*port2,
+                                           bool port2_has_index, int port2_bit_index)
+{
+      if (port1_has_index && port1->get_width() == 1 && port1_bit_index == 0)
+            port1_has_index = false;
+      if (port2_has_index && port2->get_width() == 1 && port2_bit_index == 0)
+            port2_has_index = false;
+      return intermodpath_key_t(port1, port1_has_index, port1_bit_index,
+                                port2, port2_has_index, port2_bit_index);
+}
 
 static bool same_wire_ports(vpiPortInfo*first, bool first_indexed, unsigned first_bit,
                             vpiPortInfo*second, bool second_indexed, unsigned second_bit)
@@ -1783,8 +1800,8 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 	// second request for the same pair could never find its place and
 	// would fail. Hand back the one already inserted instead: a repeat
 	// annotation of the same interconnect has to land on the same path.
-      intermodpath_key_t port_pair(port1, port1_has_index, port1_bit_index,
-                                  port2, port2_has_index, port2_bit_index);
+      intermodpath_key_t port_pair = intermodpath_key(port1, port1_has_index, port1_bit_index,
+                                                      port2, port2_has_index, port2_bit_index);
       std::map<intermodpath_key_t, __vpiInterModPath*>::iterator
 	    known = intermodpath_cache.find(port_pair);
       if (known != intermodpath_cache.end())
@@ -1933,18 +1950,31 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 	      // to port1 through a net of concat8s
 	    bool is_connected, is_output;
 	    vvp_net_ptr_t previous_node;
-	    tie(is_connected, previous_node, is_output) = port2_has_index
+	    vvp_net_t*driver;
+	    tie(is_connected, previous_node, is_output, driver) = port2_has_index
 		  ? check_connected_to_concat8(cur, net2, vvp_net_ptr_t(net1, 0),
                                                  source_bit, port2_bit_index)
 		  : check_connected_to_concat8_and_part_sa(cur, net2, vvp_net_ptr_t(net1, 0),
                                                              source_bit, 0);
 	    if ( (!port2_has_index && cur.ptr() == net2) || is_connected ) {
+		  bool transparent = dynamic_cast<vvp_fun_part_transparent*>(net1->fun)
+                        || dynamic_cast<vvp_fun_part_pv_transparent*>(cur.ptr()->fun);
+
+		    // The intermodpath is one bit wide and delays everything on
+		    // the link it replaces. A route that reaches the named bit
+		    // only through a wider part select has no one-bit link for
+		    // it, so refuse the annotation rather than narrow the link
+		    // or delay bits the record does not name.
+		  if (!driver) driver = net1;
+		  const vvp_fun_part*driver_part = dynamic_cast<vvp_fun_part*>(driver->fun);
+		  if (driver_part && driver_part->get_wid() != 1
+		      && (port1_has_index || port2_has_index || transparent))
+			return nullptr;
+
 		  vvp_net_t*new_net = new vvp_net_t;
 
 		    // Create new node with intermodpath and connect port2 to it
 		  int width = 1; // TODO
-		  bool transparent = dynamic_cast<vvp_fun_part_transparent*>(net1->fun)
-                        || dynamic_cast<vvp_fun_part_pv_transparent*>(cur.ptr()->fun);
                   vvp_fun_intermodpath*obj = new vvp_fun_intermodpath(new_net, width, transparent);
 
 		  vvp_net_t* output_net = net1;

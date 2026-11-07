@@ -82,6 +82,7 @@ class vvp_fun_part_transparent : public vvp_fun_part_sa {
     private:
       void run_run() override;
       vvp_vector8_t value_;
+      bool received_;
       vvp_net_t*pending_;
 };
 
