@@ -1868,5 +1868,8 @@ interconnect_directed_bit_identity	normal,-g2012,-ginterconnect	ivltests
 
 interconnect_directed_source_bit	normal,-g2012,-ginterconnect	ivltests
 interconnect_initial_x	normal,-g2012,-ginterconnect	ivltests
-interconnect_sliced_concat	normal,-g2012,-ginterconnect	ivltests gold=interconnect_sliced_concat-vvp-stdout.gold
+interconnect_sliced_concat_refused	normal,-g2012,-ginterconnect	ivltests gold=interconnect_sliced_concat_refused-vvp-stdout.gold
 interconnect_one_bit_alias	normal,-g2012,-ginterconnect	ivltests
+interconnect_inout_vector_partial_source	normal,-g2012,-ginterconnect	ivltests gold=interconnect_inout_vector_partial_source-vvp-stdout.gold
+interconnect_inout_vector_partial_inner	normal,-g2012,-ginterconnect	ivltests gold=interconnect_inout_vector_partial_inner-vvp-stdout.gold
+interconnect_vector_wide_link	normal,-g2012,-ginterconnect	ivltests gold=interconnect_vector_wide_link-vvp-stdout.gold

@@ -244,10 +244,20 @@ class vvp_fun_intermodpath  : public vvp_net_fun_t, private vvp_gen_event_s {
 
     public:
       vvp_fun_intermodpath(vvp_net_t*net, unsigned width, bool transparent = false);
+	// Delay only bit "selected" of a vector link and pass the other
+	// bits on unchanged. "current" is the value the link carries now,
+	// which its load already holds.
+      vvp_fun_intermodpath(vvp_net_t*net, const vvp_vector4_t&current,
+                           unsigned selected);
       ~vvp_fun_intermodpath() override;
+
+	// The bit a selected-bit path delays, or -1 for a one-bit path.
+      int selected_bit() const { return selected_; }
 
       void recv_vec4(vvp_net_ptr_t port, const vvp_vector4_t&bit,
                      vvp_context_t) override;
+      void recv_vec4_pv(vvp_net_ptr_t port, const vvp_vector4_t&bit,
+                        unsigned base, unsigned vwid, vvp_context_t) override;
 
       void recv_vec8(vvp_net_ptr_t port, const vvp_vector8_t&bit) override;
 
@@ -263,6 +273,10 @@ class vvp_fun_intermodpath  : public vvp_net_fun_t, private vvp_gen_event_s {
       vvp_vector4_t cur_vec4_;
       vvp_vector8_t cur_vec8_;
       bool transparent_;
+	// Selected-bit path: the bit it delays, and the value its load
+	// holds (cur_vec4_ is the latest input).
+      int selected_;
+      vvp_vector4_t out_vec4_;
 
       vvp_time64_t delay_[12];
 

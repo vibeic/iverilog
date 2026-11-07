@@ -1,0 +1,9 @@
+{
+    "type": "normal",
+    "source": "interconnect_sliced_concat_refused.v",
+    "iverilog-args": [
+        "-g2012",
+        "-ginterconnect"
+    ],
+    "gold": "interconnect_sliced_concat_refused"
+}

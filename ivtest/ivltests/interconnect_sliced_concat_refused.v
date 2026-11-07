@@ -1,4 +1,14 @@
 `timescale 1ps/1ps
+// A refusal case, kept as one on purpose. The record p1.PAD Z[5] is
+// valid: p1 drives W[1], and Z = {W[3:0], W[7:4]} carries it to Z[5].
+// But the delay needs a link that carries that one bit to that one
+// load, and there is none: the link into the concatenation carries
+// W[3:0], four bits, so a one-bit delay there would also delay W[0],
+// W[2] and W[3]; the only one-bit link, p1's own port buffer, feeds
+// every load of W[1], not just Z[5]. Binding the record would need a
+// per-bit delay element, which vvp does not have. The annotation is
+// refused with the normal SDF error, as base does, and every bit of Z
+// must keep its undelayed edges.
 module sliced_concat_pad(input A, inout PAD);
   buf (PAD, A);
 endmodule
@@ -19,8 +29,8 @@ module top;
   wire [7:0] Z;
   sliced_concat_chip dut(A, Z);
   initial begin
-    $sdf_annotate("ivltests/interconnect_sliced_concat.sdf", dut);
-    #50 $sdf_annotate("ivltests/interconnect_sliced_concat.sdf", dut);
+    $sdf_annotate("ivltests/interconnect_sliced_concat_refused.sdf", dut);
+    #50 $sdf_annotate("ivltests/interconnect_sliced_concat_refused.sdf", dut);
     #50 A = 1;
     #100 A = 0;
     #100;
