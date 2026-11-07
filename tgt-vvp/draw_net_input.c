@@ -808,6 +808,17 @@ static void draw_net_input_x(ivl_nexus_t nex,
 	    nex_private = realloc(nex_private, strlen(buf)+1);
 	    strcpy(nex_private, buf);
 
+	      /* An undriven output still has declared specify paths. Keep
+	         them on its open driver so SDF can annotate disabled pads. */
+	    ivl_signal_t path_sig = find_modpath(nex);
+	    if (path_sig) {
+		  char modpath_label[64];
+		  snprintf(modpath_label, sizeof modpath_label,
+			   "V_%p_0/m", path_sig);
+		  draw_modpath(path_sig, nex_private, 0);
+		  nex_private = strdup(modpath_label);
+	    }
+
 	    if (island) {
 		  char*tmp2 = draw_island_port(island, island_input_flag, nex, nex_data, nex_private);
 		  free(nex_private);
