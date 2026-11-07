@@ -1017,3 +1017,4 @@ interconnect_vector_loads	vvp_tests/interconnect_vector_loads.json
 sdf_bidir_zero	vvp_tests/sdf_bidir_zero.json
 sdf_bidir_wrong_bit	vvp_tests/sdf_bidir_wrong_bit.json
 sdf_bidir_nonzero	vvp_tests/sdf_bidir_nonzero.json
+sdf_dormant_output	vvp_tests/sdf_dormant_output.json
