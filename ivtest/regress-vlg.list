@@ -469,6 +469,7 @@ constfunc15		normal			ivltests
 constmult		normal			ivltests
 consttern		normal			ivltests
 continuous_select_strength		normal,-g2012	ivltests
+continuous_expr_strength		normal,-g2012,-ginterconnect	ivltests
 contrib8.1		normal			ivltests
 contrib8.2		normal			ivltests test # Add the 4th optional argument -s test
 contrib8.3		CE			ivltests
@@ -1856,3 +1857,4 @@ z2			normal			ivltests foo
 zero_repl		normal			ivltests
 zero_repl_fail		CE			ivltests
 cmpi			normal			ivltests
+sdf_bidir_labels		normal,-g2012,-ginterconnect,-gspecify	ivltests gold=sdf_bidir_labels-vvp-stdout.gold

@@ -1,0 +1,17 @@
+SDF ERROR: ivltests/sdf_bidir_labels_wrong.sdf:4: Could not find intermodpath!
+SDF ERROR: ivltests/sdf_bidir_labels_wrong.sdf:5: Could not find intermodpath!
+SDF ERROR: ivltests/sdf_bidir_labels_wrong.sdf:6: INTERCONNECT source port bus[2]: Cannot find bit 2 of port bus on top.dut0.
+SDF ERROR: ivltests/sdf_bidir_labels_wrong.sdf:7: INTERCONNECT destination port bus[2]: Cannot find bit 2 of port bus on top.dut0.
+SDF ERROR: ivltests/sdf_bidir_labels_wrong.sdf:11: Could not find intermodpath!
+SDF ERROR: ivltests/sdf_bidir_labels_wrong.sdf:12: Could not find intermodpath!
+SDF ERROR: ivltests/sdf_bidir_labels_wrong.sdf:13: INTERCONNECT source port bus[0]: Cannot find bit 0 of port bus on top.dut1.
+SDF ERROR: ivltests/sdf_bidir_labels_wrong.sdf:14: INTERCONNECT destination port bus[0]: Cannot find bit 0 of port bus on top.dut1.
+SDF ERROR: ivltests/sdf_bidir_labels_wrong.sdf:18: Could not find intermodpath!
+SDF ERROR: ivltests/sdf_bidir_labels_wrong.sdf:19: Could not find intermodpath!
+SDF ERROR: ivltests/sdf_bidir_labels_wrong.sdf:20: INTERCONNECT source port bus[0]: Cannot find bit 0 of port bus on top.dut2.
+SDF ERROR: ivltests/sdf_bidir_labels_wrong.sdf:21: INTERCONNECT destination port bus[0]: Cannot find bit 0 of port bus on top.dut2.
+SDF ERROR: ivltests/sdf_bidir_labels_wrong.sdf:25: Could not find intermodpath!
+SDF ERROR: ivltests/sdf_bidir_labels_wrong.sdf:26: Could not find intermodpath!
+SDF ERROR: ivltests/sdf_bidir_labels_wrong.sdf:27: INTERCONNECT source port bus[2]: Cannot find bit 2 of port bus on top.dut3.
+SDF ERROR: ivltests/sdf_bidir_labels_wrong.sdf:28: INTERCONNECT destination port bus[2]: Cannot find bit 2 of port bus on top.dut3.
+PASSED
