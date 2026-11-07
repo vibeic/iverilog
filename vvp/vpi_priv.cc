@@ -30,7 +30,6 @@
 # include  "vvp_cleanup.h"
 #endif
 # include  <vector>
-# include  <map>
 # include  <utility>
 # include  <tuple>
 # include  <cstdio>
@@ -1331,6 +1330,9 @@ static vpiHandle vpi_iterate_global(int type)
 
 	  case vpiUserSystf:
 	    return vpip_make_systf_iterator();
+
+	  case vpiInterModPath:
+	    return vpip_make_intermodpath_iterator();
       }
 
       return 0;
@@ -1693,27 +1695,6 @@ interconnect_route_t check_connected_to_concat8(
       return {false, vvp_net_ptr_t(nullptr, 0), false, nullptr};
 }
 
-// The intermodpaths already inserted, keyed by the port pair they join,
-// so that a repeated request returns the existing path rather than
-// failing to insert a second one.
-using intermodpath_key_t = std::tuple<vpiPortInfo*, bool, int, vpiPortInfo*, bool, int>;
-static std::map<intermodpath_key_t, __vpiInterModPath*>
-      intermodpath_cache;
-
-// A one-bit port and its bit 0 name the same wire, so both spellings
-// have to share one cached path.
-static intermodpath_key_t intermodpath_key(vpiPortInfo*port1, bool port1_has_index,
-                                           int port1_bit_index, vpiPortInfo*port2,
-                                           bool port2_has_index, int port2_bit_index)
-{
-      if (port1_has_index && port1->get_width() == 1 && port1_bit_index == 0)
-            port1_has_index = false;
-      if (port2_has_index && port2->get_width() == 1 && port2_bit_index == 0)
-            port2_has_index = false;
-      return intermodpath_key_t(port1, port1_has_index, port1_bit_index,
-                                port2, port2_has_index, port2_bit_index);
-}
-
 static bool same_wire_ports(vpiPortInfo*first, bool first_indexed, unsigned first_bit,
                             vpiPortInfo*second, bool second_indexed, unsigned second_bit)
 {
@@ -1796,21 +1777,22 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 	    return nullptr;
       }
 
+      // A one-bit port and its bit 0 identify the same connection.
+      if (port1_has_index && port1->get_width() == 1 && port1_bit_index == 0)
+            port1_has_index = false;
+      if (port2_has_index && port2->get_width() == 1 && port2_bit_index == 0)
+            port2_has_index = false;
+
+	// Return an existing path before inspecting the rewired connection.
+	// Keep bit selections in the key: base ports alone do not identify it.
+      if (__vpiInterModPath*existing = vpip_find_intermodpath(
+		port1, port2, port1_has_index, port1_bit_index,
+		port2_has_index, port2_bit_index))
+	    return existing;
+
 	// Get the names of both ports
       std::string port1_name(vpi_get_str(vpiName, ref1));
       std::string port2_name(vpi_get_str(vpiName, ref2));
-
-	// An intermodpath is inserted into the net list between the two
-	// ports, which changes the shape the search below looks for, so a
-	// second request for the same pair could never find its place and
-	// would fail. Hand back the one already inserted instead: a repeat
-	// annotation of the same interconnect has to land on the same path.
-      intermodpath_key_t port_pair = intermodpath_key(port1, port1_has_index, port1_bit_index,
-                                                      port2, port2_has_index, port2_bit_index);
-      std::map<intermodpath_key_t, __vpiInterModPath*>::iterator
-	    known = intermodpath_cache.find(port_pair);
-      if (known != intermodpath_cache.end())
-	    return known->second;
 
 	// If both ports are vpiOutput, we have to reassign the __vpiSignal from port1
 	// to port2 because otherwise the non-delayed version of the signal is dumped
@@ -1843,10 +1825,11 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
             if ((port1->get_direction() == vpiInout || port2->get_direction() == vpiInout)
                 && same_wire_ports(port1, port1_has_index, port1_bit_index,
                                    port2, port2_has_index, port2_bit_index)) {
-                  auto*path = vpip_make_intermodpath(nullptr, port1, port2);
+                  auto*path = vpip_make_intermodpath(
+                        nullptr, port1, port2, port1_has_index, port1_bit_index,
+                        port2_has_index, port2_bit_index);
                   path->zero_delay_wire = true;
                   path->intermodpath = nullptr;
-                  intermodpath_cache[port_pair] = path;
                   return path;
             }
 	      // With -ginterconnect the compiler gives an inout port a
@@ -2060,11 +2043,10 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 		  }
 
 		    // Create the VPI intermodpath object
-		  __vpiInterModPath* intermodpath = vpip_make_intermodpath(new_net, port1, port2);
+		  __vpiInterModPath* intermodpath = vpip_make_intermodpath(
+			new_net, port1, port2, port1_has_index, port1_bit_index,
+			port2_has_index, port2_bit_index);
 		  intermodpath->intermodpath = obj;
-
-		    // Remember it so a repeat request for this pair finds it.
-		  intermodpath_cache[port_pair] = intermodpath;
 
 		    // Finally done, return the intermodpath object
 		  return intermodpath;
