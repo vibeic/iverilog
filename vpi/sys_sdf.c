@@ -306,11 +306,27 @@ static vpiHandle get_port_handle(const struct interconnect_port_s*port,
 
       if (port->has_index) {
 	    vpiHandle bit_handle = 0;
-	    vpiHandle iter = vpi_iterate(vpiBit, port_handle);
+	    int64_t offset = port->index;
+	    vpiHandle signal = find_scope(scope, token, vpiNet);
+	    if (!signal) signal = find_scope(scope, token, vpiReg);
+	    if (signal && vpi_get(vpiSize, signal) == vpi_get(vpiSize, port_handle)) {
+		  s_vpi_value value;
+		  value.format = vpiIntVal;
+		  vpi_get_value(vpi_handle(vpiLeftRange, signal), &value);
+		  int64_t left = value.value.integer;
+		  vpi_get_value(vpi_handle(vpiRightRange, signal), &value);
+		  int64_t right = value.value.integer;
+		    /* SDF names declared labels; VPI port bits and runtime
+		       part selects use offsets measured from the right bound. */
+		  offset = left >= right ? (int64_t)port->index - right
+		                         : right - (int64_t)port->index;
+	    }
+	    vpiHandle iter = offset >= 0 && offset < vpi_get(vpiSize, port_handle)
+	                   ? vpi_iterate(vpiBit, port_handle) : 0;
 	    if (iter) {
 		  vpiHandle cur;
 		  while ( (cur = vpi_scan(iter)) ) {
-			if (vpi_get(vpiBit, cur) == port->index) {
+			if (vpi_get(vpiBit, cur) == offset) {
 			      bit_handle = cur;
 			      vpi_free_object(iter);
 			      break;

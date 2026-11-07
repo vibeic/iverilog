@@ -178,13 +178,6 @@ void PGAssign::elaborate(Design*des, NetScope*scope) const
       ivl_assert(*this, lval && rval);
       ivl_assert(*this, rval->pin_count() == 1);
 
-	// Detect the case that the rvalue-expression is a simple
-	// expression. In this case, we will need to create a driver
-	// (later) to carry strengths.
-      bool need_driver_flag = false;
-      if (dynamic_cast<NetESignal*>(rval_expr) ||!rval->is_linked())
-	    need_driver_flag = true;
-
 	// expression elaboration should have caused the rval width to
 	// match the l-value by now.
       if (rval->vector_width() < lval->vector_width()) {
@@ -210,15 +203,12 @@ void PGAssign::elaborate(Design*des, NetScope*scope) const
 	    osig->local_flag(true);
 	    connect(osig->pin(0), tmp->pin(0));
 	    rval = osig;
-	    need_driver_flag = true;
       }
 
-      if (dynamic_cast<NetESelect*>(rval_expr) ||
-          dynamic_cast<NetEConcat*>(rval_expr)) {
-	    need_driver_flag = true;
-      }
-
-      if (need_driver_flag) {
+	// An expression may become transparent during synthesis or
+	// optimization. Keep the assignment's drive separate from it.
+	// Port connections have their own transparent buffers.
+      {
 	    NetBUFZ*driver = new NetBUFZ(scope, scope->local_symbol(),
 					 rval->vector_width(), false);
 	    driver->set_line(*this);
