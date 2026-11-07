@@ -1,0 +1,5 @@
+{
+    "type": "normal",
+    "source": "continuous_select_strength.v",
+    "iverilog-args": ["-g2012", "-ginterconnect"]
+}

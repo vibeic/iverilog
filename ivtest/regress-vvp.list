@@ -97,6 +97,8 @@ class_property_array_invalid_compare	vvp_tests/class_property_array_invalid_comp
 class_property_array_invalid_read	vvp_tests/class_property_array_invalid_read.json
 class_property_array_invalid_write	vvp_tests/class_property_array_invalid_write.json
 constfunc_call_signedness	vvp_tests/constfunc_call_signedness.json
+continuous_select_strength		vvp_tests/continuous_select_strength.json
+continuous_select_strength_interconnect		vvp_tests/continuous_select_strength_interconnect.json
 defparam_mintypmax_max		vvp_tests/defparam_mintypmax_max.json
 defparam_mintypmax_min		vvp_tests/defparam_mintypmax_min.json
 defparam_mintypmax_typ		vvp_tests/defparam_mintypmax_typ.json
@@ -319,6 +321,7 @@ parameter_port_empty_defparam_override_fail	vvp_tests/parameter_port_empty_defpa
 parameter_port_empty_named_override_fail	vvp_tests/parameter_port_empty_named_override_fail.json
 parameter_port_empty_verilog_fail	vvp_tests/parameter_port_empty_verilog_fail.json
 parameter_port_state_named	vvp_tests/parameter_port_state_named.json
+part_pv_strength_update		vvp_tests/part_pv_strength_update.json
 partsel_invalid_idx1		vvp_tests/partsel_invalid_idx1.json
 partsel_invalid_idx2		vvp_tests/partsel_invalid_idx2.json
 partsel_invalid_idx3		vvp_tests/partsel_invalid_idx3.json
@@ -392,6 +395,7 @@ sdf_absent_port			vvp_tests/sdf_absent_port.json
 sdf_cond_escaped		vvp_tests/sdf_cond_escaped.json
 sdf_cond_fallback		vvp_tests/sdf_cond_fallback.json
 sdf_cond_ifnone			vvp_tests/sdf_cond_ifnone.json
+sdf_cond_single_bit		vvp_tests/sdf_cond_single_bit.json
 sdf_condelse_plain		vvp_tests/sdf_condelse_plain.json
 sdf_interconnect1		vvp_tests/sdf_interconnect1.json
 sdf_interconnect2		vvp_tests/sdf_interconnect2.json
@@ -414,6 +418,7 @@ shift6				vvp_tests/shift6.json
 single_element_array		vvp_tests/single_element_array.json
 specify6			vvp_tests/specify6.json
 modpath_timezero_edge		vvp_tests/modpath_timezero_edge.json
+specify_dormant_pull		vvp_tests/specify_dormant_pull.json
 specparam_range_list		vvp_tests/specparam_range_list.json
 specparam_range_list_generate_fail	vvp_tests/specparam_range_list_generate_fail.json
 specparam_reference_order_fail	vvp_tests/specparam_reference_order_fail.json

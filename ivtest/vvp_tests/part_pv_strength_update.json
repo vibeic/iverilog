@@ -1,0 +1,6 @@
+{
+    "type": "normal",
+    "source": "part_pv_strength_update.v",
+    "gold": "part_pv_strength_update",
+    "iverilog-args": ["-g2012"]
+}
