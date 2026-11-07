@@ -1876,6 +1876,7 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 
 	// If port1 is actually a port bit, we have to get to the correct vvp_fun_part
 	// after which we insert the intermodpath delay
+      unsigned source_bit = 0;
       if (port1_has_index) {
             bool source_bit_found = port1->get_width() == 1 && port1_bit_index == 0;
 	    vvp_net_ptr_t* net1_ptr = &net1->out_;
@@ -1915,7 +1916,11 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 
 		  current_net = current_net->port[0].ptr(); // BUFT has only one input, index 0
 	    }
-            if (!source_bit_found) return nullptr;
+            if (!source_bit_found) {
+                  if (port1->get_direction() == vpiInout || port2->get_direction() == vpiInout)
+                        return nullptr;
+                  source_bit = port1_bit_index;
+            }
       }
 
 	// Iterate over all nodes connected to port1
@@ -1930,8 +1935,9 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 	    vvp_net_ptr_t previous_node;
 	    tie(is_connected, previous_node, is_output) = port2_has_index
 		  ? check_connected_to_concat8(cur, net2, vvp_net_ptr_t(net1, 0),
-                                                 0, port2_bit_index)
-		  : check_connected_to_concat8_and_part_sa(cur, net2, vvp_net_ptr_t(net1, 0));
+                                                 source_bit, port2_bit_index)
+		  : check_connected_to_concat8_and_part_sa(cur, net2, vvp_net_ptr_t(net1, 0),
+                                                             source_bit, 0);
 	    if ( (!port2_has_index && cur.ptr() == net2) || is_connected ) {
 		  vvp_net_t*new_net = new vvp_net_t;
 
