@@ -1,0 +1,9 @@
+{
+    "type": "normal",
+    "source": "interconnect_whole_vector_port.v",
+    "gold": "interconnect_whole_vector_port",
+    "iverilog-args": [
+        "-g2012",
+        "-ginterconnect"
+    ]
+}

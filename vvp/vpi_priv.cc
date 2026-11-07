@@ -2001,7 +2001,14 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 			      select_bit = link_value.size() == link_width;
 			}
 		  }
-		  if (link_width != 1 && !select_bit)
+		    // A record that names no bit on either side, between two
+		    // ports of the same width, delays the whole link from the
+		    // source port buffer, as it always has.
+		  bool whole_port = !port1_has_index && !port2_has_index && !transparent
+			&& driver == port1->get_port()
+			&& link_width == (unsigned)port1->get_width()
+			&& link_width == (unsigned)port2->get_width();
+		  if (link_width != 1 && !select_bit && !whole_port)
 			return nullptr;
 
 		  vvp_net_t*new_net = new vvp_net_t;
