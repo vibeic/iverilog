@@ -229,6 +229,7 @@ void cprop_functor::lpm_part_select(Design*des, NetPartSelect*obj)
 {
       if (obj->dir() != NetPartSelect::PV)
 	    return;
+      if (obj->transparent()) return;
 
       NetScope*scope = obj->scope();
       Nexus*nex = obj->pin(1).nexus();
@@ -334,7 +335,7 @@ void cprop_functor::lpm_part_select(Design*des, NetPartSelect*obj)
 	    part_count += 1;
 
       NetConcat*cncat = new NetConcat(scope, scope->local_symbol(),
-				       sig_width, part_count, obj->transparent());
+				       sig_width, part_count);
       cncat->set_line(*obj);
       des->add_node(cncat);
       connect(cncat->pin(0), obj->pin(1));

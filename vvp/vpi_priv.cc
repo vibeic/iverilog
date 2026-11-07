@@ -24,6 +24,7 @@
 # include  "logic.h"
 # include  "part.h"
 # include  "concat.h"
+# include  "resolv.h"
 # include  "vvp_island.h"
 #ifdef CHECK_WITH_VALGRIND
 # include  "vvp_cleanup.h"
@@ -1605,31 +1606,40 @@ vpiHandle vpi_handle_by_name(const char *name, vpiHandle scope)
 }
 
 // Translate a source bit through one structural projection or concatenation.
-static bool interconnect_output_bit(vvp_net_ptr_t input, unsigned bit, unsigned&output)
+static vvp_net_t*interconnect_output_bit(vvp_net_ptr_t input, unsigned bit,
+                                          unsigned&output, bool projection)
 {
       if (const auto*concat = dynamic_cast<vvp_fun_concat8*>(input.ptr()->fun)) {
-            if (bit >= concat->input_width(input.port())) return false;
+            if (bit >= concat->input_width(input.port())) return nullptr;
             output = concat->input_offset(input.port()) + bit;
       } else if (const auto*concat = dynamic_cast<vvp_fun_concat*>(input.ptr()->fun)) {
-            if (bit >= concat->input_width(input.port())) return false;
+            if (bit >= concat->input_width(input.port())) return nullptr;
             output = concat->input_offset(input.port()) + bit;
       } else if (const auto*part = dynamic_cast<vvp_fun_part_sa*>(input.ptr()->fun)) {
             if (bit < part->get_base() || bit - part->get_base() >= part->get_wid())
-                  return false;
+                  return nullptr;
             output = bit - part->get_base();
       } else if (const auto*part = dynamic_cast<vvp_fun_part_pv_transparent*>(input.ptr()->fun)) {
-            if (bit >= part->get_wid()) return false;
+            if (bit >= part->get_wid()) return nullptr;
             output = part->get_base() + bit;
+      } else if (projection && dynamic_cast<resolv_tri*>(input.ptr()->fun)) {
+            output = bit;
+      } else if (projection && dynamic_cast<resolv_extend*>(input.ptr()->fun)) {
+            auto*resolver = dynamic_cast<resolv_extend*>(input.ptr()->fun);
+            vvp_net_t*node = resolver->output_net();
+            if (!dynamic_cast<resolv_tri*>(node->fun)) return nullptr;
+            output = bit;
+            return node;
       } else {
-            return false;
+            return nullptr;
       }
-      return true;
+      return input.ptr();
 }
 
 // The tuple identifies the matching route and the link where its delay belongs.
 tuple<bool, vvp_net_ptr_t, bool> check_connected_to_concat8_and_part_sa(
       vvp_net_ptr_t cur, vvp_net_t*net2, vvp_net_ptr_t parent,
-      unsigned bit = 0, unsigned destination_bit = 0)
+      unsigned bit = 0, unsigned destination_bit = 0, bool projection = false)
 {
       vvp_net_ptr_t prev = vvp_net_ptr_t(nullptr, 0);
       while (cur.ptr()) {
@@ -1638,9 +1648,10 @@ tuple<bool, vvp_net_ptr_t, bool> check_connected_to_concat8_and_part_sa(
                   return {true, prev.ptr() ? prev : parent, prev.ptr() == nullptr};
             }
             unsigned output_bit;
-            if (interconnect_output_bit(cur, bit, output_bit)) {
+            if (vvp_net_t*output = interconnect_output_bit(cur, bit, output_bit, projection)) {
+                  bool projected = projection || dynamic_cast<vvp_fun_part_pv_transparent*>(cur.ptr()->fun);
                   auto res = check_connected_to_concat8_and_part_sa(
-                        cur.ptr()->out_, net2, cur, output_bit, destination_bit);
+                        output->out_, net2, vvp_net_ptr_t(output, 0), output_bit, destination_bit, projected);
                   if (get<0>(res)) return res;
             }
             prev = cur;
@@ -1651,16 +1662,17 @@ tuple<bool, vvp_net_ptr_t, bool> check_connected_to_concat8_and_part_sa(
 
 tuple<bool, vvp_net_ptr_t, bool> check_connected_to_concat8(
       vvp_net_ptr_t cur, vvp_net_t*net2, vvp_net_ptr_t parent,
-      unsigned bit = 0, unsigned destination_bit = 0)
+      unsigned bit = 0, unsigned destination_bit = 0, bool projection = false)
 {
       vvp_net_ptr_t prev = vvp_net_ptr_t(nullptr, 0);
       while (cur.ptr()) {
             if (cur.ptr() == net2 && bit == destination_bit)
                   return {true, vvp_net_ptr_t(nullptr, 0), false};
             unsigned output_bit;
-            if (interconnect_output_bit(cur, bit, output_bit)) {
+            if (vvp_net_t*output = interconnect_output_bit(cur, bit, output_bit, projection)) {
+                  bool projected = projection || dynamic_cast<vvp_fun_part_pv_transparent*>(cur.ptr()->fun);
                   auto res = check_connected_to_concat8(
-                        cur.ptr()->out_, net2, cur, output_bit, destination_bit);
+                        output->out_, net2, vvp_net_ptr_t(output, 0), output_bit, destination_bit, projected);
                   if (get<0>(res)) {
                         if (!get<1>(res).ptr() && dynamic_cast<vvp_fun_part_sa*>(parent.ptr()->fun))
                               return {true, prev.ptr() ? prev : parent, prev.ptr() == nullptr};
@@ -1925,9 +1937,8 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 
 		    // Create new node with intermodpath and connect port2 to it
 		  int width = 1; // TODO
-		  bool transparent = (port1->get_direction() == vpiInout && port2_has_index)
-                        || (port2->get_direction() == vpiInout && port1_has_index)
-                        || dynamic_cast<vvp_fun_part_transparent*>(net1->fun);
+		  bool transparent = dynamic_cast<vvp_fun_part_transparent*>(net1->fun)
+                        || dynamic_cast<vvp_fun_part_pv_transparent*>(cur.ptr()->fun);
                   vvp_fun_intermodpath*obj = new vvp_fun_intermodpath(new_net, width, transparent);
 
 		  vvp_net_t* output_net = net1;
