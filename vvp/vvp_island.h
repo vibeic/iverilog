@@ -81,6 +81,10 @@ class vvp_island  : private vvp_gen_event_s {
       virtual void count_drivers(vvp_island_port*port, unsigned bit_idx,
                                  unsigned counts[3]) =0;
 
+      virtual bool wire_connected(const vvp_island_port*, unsigned,
+                                  const vvp_island_port*, unsigned) const
+      { return false; }
+
     protected:
 	// The base class collects a list of all the branches in the
 	// island. The derived island class can access this list for
@@ -153,6 +157,13 @@ class vvp_island_port  : public vvp_net_fun_t {
       vvp_island*island_;
 
     public: // Support for $countdrivers.
+      bool wire_connected(const vvp_island_port*other, unsigned bit,
+                          unsigned other_bit) const
+      {
+            return island_ == other->island_
+                  && island_->wire_connected(this, bit, other, other_bit);
+      }
+
       inline void count_drivers(unsigned bit_idx, unsigned counts[3])
       {
             island_->count_drivers(this, bit_idx, counts);

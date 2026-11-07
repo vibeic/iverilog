@@ -1293,6 +1293,18 @@ static void intermodpath_put_delays (vpiHandle ref, p_vpi_delay delays)
       struct __vpiInterModPath * src = dynamic_cast<__vpiInterModPath*>(ref) ;
       assert(src) ;
 
+      if (src->zero_delay_wire) {
+            for (int idx = 0; idx < delays->no_of_delays; idx += 1) {
+                  const auto&value = delays->da[idx];
+                  if ((delays->time_type == vpiSimTime && (value.high || value.low))
+                      || (delays->time_type != vpiSimTime && value.real != 0.0)) {
+                        vpi_printf("SDF ERROR: Nonzero delay on a bidirectional wire is not supported.\n");
+                        return;
+                  }
+            }
+            return;
+      }
+
       vvp_fun_intermodpath *fun = dynamic_cast<vvp_fun_intermodpath*>(src->net->fun);
       assert( fun );
 
@@ -1379,6 +1391,14 @@ static void intermodpath_get_delays ( vpiHandle ref, p_vpi_delay delays )
 {
       struct __vpiInterModPath*src = dynamic_cast<__vpiInterModPath*>(ref) ;
       assert(src);
+
+      if (src->zero_delay_wire) {
+            for (int idx = 0; idx < delays->no_of_delays; idx += 1) {
+                  delays->da[idx].high = delays->da[idx].low = 0;
+                  delays->da[idx].real = 0.0;
+            }
+            return;
+      }
 
       vvp_fun_intermodpath *fun = dynamic_cast<vvp_fun_intermodpath*>(src->net->fun);
       assert(fun);

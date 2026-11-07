@@ -22,6 +22,8 @@
 # include  "symbols.h"
 # include  "schedule.h"
 # include  <list>
+# include  <set>
+# include  <vector>
 
 # include  <iostream>
 
@@ -33,6 +35,8 @@ class vvp_island_tran : public vvp_island {
       void run_island() override;
       void count_drivers(vvp_island_port*port, unsigned bit_idx,
                          unsigned counts[3]) override;
+      bool wire_connected(const vvp_island_port*from, unsigned bit,
+                          const vvp_island_port*to, unsigned to_bit) const override;
 };
 
 enum tran_state_t {
@@ -67,6 +71,36 @@ vvp_island_branch_tran::vvp_island_branch_tran(vvp_net_t*en__,
   active_high(active_high__), resistive(resistive__)
 {
       state = en__ ? tran_disabled : tran_enabled;
+}
+
+bool vvp_island_tran::wire_connected(const vvp_island_port*from, unsigned bit,
+                                   const vvp_island_port*to, unsigned to_bit) const
+{
+      if (from == to) return bit == to_bit;
+      using endpoint_t = std::pair<const vvp_net_t*, unsigned>;
+      std::vector<endpoint_t> pending;
+      std::set<endpoint_t> seen;
+      for (auto*branch = branches_; branch; branch = branch->next_branch) {
+            if (branch->a->fun == from) pending.push_back({branch->a, bit});
+            if (branch->b->fun == from) pending.push_back({branch->b, bit});
+      }
+      for (size_t idx = 0; idx < pending.size(); idx += 1) {
+            const auto current = pending[idx];
+            if (!seen.insert(current).second) continue;
+            if (current.first->fun == to && current.second == to_bit) return true;
+            for (auto*branch = branches_; branch; branch = branch->next_branch) {
+                  const auto*tran = dynamic_cast<const vvp_island_branch_tran*>(branch);
+                  // Only structural, unconditional vector projections are wire
+                  // aliases. Gates and resistive devices are not interconnect.
+                  if (!tran || tran->en || tran->resistive || !tran->part) continue;
+                  if (tran->a == current.first && current.second >= tran->offset
+                      && current.second - tran->offset < tran->part)
+                        pending.push_back({tran->b, current.second - tran->offset});
+                  if (tran->b == current.first && current.second < tran->part)
+                        pending.push_back({tran->a, current.second + tran->offset});
+            }
+      }
+      return false;
 }
 
 static inline vvp_island_branch_tran* BRANCH_TRAN(vvp_island_branch*tmp)

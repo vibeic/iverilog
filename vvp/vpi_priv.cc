@@ -24,6 +24,7 @@
 # include  "logic.h"
 # include  "part.h"
 # include  "concat.h"
+# include  "vvp_island.h"
 #ifdef CHECK_WITH_VALGRIND
 # include  "vvp_cleanup.h"
 #endif
@@ -1672,6 +1673,30 @@ using intermodpath_key_t = std::tuple<vpiPortInfo*, bool, int, vpiPortInfo*, boo
 static std::map<intermodpath_key_t, __vpiInterModPath*>
       intermodpath_cache;
 
+static bool same_wire_ports(vpiPortInfo*first, bool first_indexed, unsigned first_bit,
+                            vpiPortInfo*second, bool second_indexed, unsigned second_bit)
+{
+      auto signal = [](vpiPortInfo*port) {
+            vpiHandle scope = vpi_handle(vpiScope, port);
+            std::string name(vpi_get_str(vpiName, port));
+            return dynamic_cast<__vpiSignal*>(find_name(name.c_str(), scope));
+      };
+      const auto*a = signal(first);
+      const auto*b = signal(second);
+      if (!a || !b || !a->node || !b->node) return false;
+      const auto*pa = dynamic_cast<vvp_island_port*>(a->node->fun);
+      const auto*pb = dynamic_cast<vvp_island_port*>(b->node->fun);
+      if (!pa || !pb) return false;
+      unsigned width = first_indexed ? 1 : first->get_width();
+      if (width != (second_indexed ? 1 : second->get_width())) return false;
+      for (unsigned idx = 0; idx < width; idx += 1) {
+            unsigned ai = first_indexed ? first_bit : idx;
+            unsigned bi = second_indexed ? second_bit : idx;
+            if (ai >= a->width() || bi >= b->width() || !pa->wire_connected(pb, ai, bi)) return false;
+      }
+      return true;
+}
+
 // Used to get intermodpath for two ports
 vpiHandle vpi_handle_multi(PLI_INT32 type,
                            vpiHandle ref1,
@@ -1773,6 +1798,16 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
       vvp_net_t* net2 = port2->get_port();
 
       if (net1 == nullptr || net2 == nullptr) {
+
+            if ((port1->get_direction() == vpiInout || port2->get_direction() == vpiInout)
+                && same_wire_ports(port1, port1_has_index, port1_bit_index,
+                                   port2, port2_has_index, port2_bit_index)) {
+                  auto*path = vpip_make_intermodpath(nullptr, port1, port2);
+                  path->zero_delay_wire = true;
+                  path->intermodpath = nullptr;
+                  intermodpath_cache[port_pair] = path;
+                  return path;
+            }
 	      // With -ginterconnect the compiler gives an inout port a
 	      // directed buffer only when the design drives it from one
 	      // side. A delay on a port driven from both sides would need
