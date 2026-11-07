@@ -140,6 +140,29 @@ class vvp_fun_part_pv  : public vvp_net_fun_t {
       unsigned vwid_;
 };
 
+/* Full-width strength updates avoid reducing partial values in port buffers. */
+class vvp_fun_part_pv_transparent : public vvp_fun_part_pv {
+
+    public:
+      vvp_fun_part_pv_transparent(unsigned base, unsigned wid, unsigned vec_wid);
+      void recv_vec4(vvp_net_ptr_t port, const vvp_vector4_t&bit,
+                     vvp_context_t context) override;
+      void recv_vec4_pv(vvp_net_ptr_t port, const vvp_vector4_t&bit,
+                        unsigned base, unsigned vwid, vvp_context_t) override;
+      void recv_vec8(vvp_net_ptr_t port, const vvp_vector8_t&bit) override;
+      void recv_vec8_pv(vvp_net_ptr_t port, const vvp_vector8_t&bit,
+                        unsigned base, unsigned vwid) override;
+
+      unsigned get_base() const { return output_base_; }
+      unsigned get_wid() const { return input_width_; }
+
+    private:
+      unsigned input_width_;
+      unsigned output_base_;
+      unsigned output_width_;
+      vvp_vector8_t value_;
+};
+
 /*
  * This part select is more flexible in that it takes the vector to
  * part in port 0, and the base of the part in port 1. The width of

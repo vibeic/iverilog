@@ -1604,65 +1604,72 @@ vpiHandle vpi_handle_by_name(const char *name, vpiHandle scope)
       return out;
 }
 
-// Return tuple {x1, x2, x3} with:
-// x1: True when cur and net2 are connected
-// x2: Ptr to previous node
-// x3: True when net is connected to output of previous node
-tuple<bool, vvp_net_ptr_t, bool> check_connected_to_concat8_and_part_sa(vvp_net_ptr_t cur, vvp_net_t* net2, vvp_net_ptr_t parent) {
-
-      vvp_net_ptr_t prev = vvp_net_ptr_t(nullptr, 0);
-
-      while (cur.ptr()) {
-	    if (cur.ptr() == net2 && dynamic_cast<vvp_fun_part_sa*>(parent.ptr()->fun)) {
-		    // Pass on the return value if found
-		  return {true, prev.ptr() ? prev : parent, prev.ptr() == nullptr};
-	    } else if (dynamic_cast<vvp_fun_concat8*>(cur.ptr()->fun) || dynamic_cast<vvp_fun_part_sa*>(cur.ptr()->fun) || dynamic_cast<vvp_fun_concat*>(cur.ptr()->fun)) {
-		  auto res = check_connected_to_concat8_and_part_sa(cur.ptr()->out_, net2, cur);
-		  if (get<0>(res)) {
-			return res;
-		  }
-	    }
-
-	      // Next net in linked list
-	    prev = cur;
-	    cur = cur.ptr()->port[cur.port()];
+// Translate a source bit through one structural projection or concatenation.
+static bool interconnect_output_bit(vvp_net_ptr_t input, unsigned bit, unsigned&output)
+{
+      if (const auto*concat = dynamic_cast<vvp_fun_concat8*>(input.ptr()->fun)) {
+            if (bit >= concat->input_width(input.port())) return false;
+            output = concat->input_offset(input.port()) + bit;
+      } else if (const auto*concat = dynamic_cast<vvp_fun_concat*>(input.ptr()->fun)) {
+            if (bit >= concat->input_width(input.port())) return false;
+            output = concat->input_offset(input.port()) + bit;
+      } else if (const auto*part = dynamic_cast<vvp_fun_part_sa*>(input.ptr()->fun)) {
+            if (bit < part->get_base() || bit - part->get_base() >= part->get_wid())
+                  return false;
+            output = bit - part->get_base();
+      } else if (const auto*part = dynamic_cast<vvp_fun_part_pv_transparent*>(input.ptr()->fun)) {
+            if (bit >= part->get_wid()) return false;
+            output = part->get_base() + bit;
+      } else {
+            return false;
       }
+      return true;
+}
 
-	// net2 is not connected to this concat8
+// The tuple identifies the matching route and the link where its delay belongs.
+tuple<bool, vvp_net_ptr_t, bool> check_connected_to_concat8_and_part_sa(
+      vvp_net_ptr_t cur, vvp_net_t*net2, vvp_net_ptr_t parent,
+      unsigned bit = 0, unsigned destination_bit = 0)
+{
+      vvp_net_ptr_t prev = vvp_net_ptr_t(nullptr, 0);
+      while (cur.ptr()) {
+            if (cur.ptr() == net2 && bit == destination_bit
+                && dynamic_cast<vvp_fun_part_sa*>(parent.ptr()->fun)) {
+                  return {true, prev.ptr() ? prev : parent, prev.ptr() == nullptr};
+            }
+            unsigned output_bit;
+            if (interconnect_output_bit(cur, bit, output_bit)) {
+                  auto res = check_connected_to_concat8_and_part_sa(
+                        cur.ptr()->out_, net2, cur, output_bit, destination_bit);
+                  if (get<0>(res)) return res;
+            }
+            prev = cur;
+            cur = cur.ptr()->port[cur.port()];
+      }
       return {false, vvp_net_ptr_t(nullptr, 0), false};
 }
 
-// Check if net2 is connected to current_net through a net of vvp_fun_concat8s
-// Return tuple {x1, x2, x3} with:
-// x1: True when cur and net2 are connected with concats and part_sas
-// x2: Ptr to previous node
-// x3: True when net is connected to output of x2
-tuple<bool, vvp_net_ptr_t, bool> check_connected_to_concat8(vvp_net_ptr_t cur, vvp_net_t* net2, vvp_net_ptr_t parent)
+tuple<bool, vvp_net_ptr_t, bool> check_connected_to_concat8(
+      vvp_net_ptr_t cur, vvp_net_t*net2, vvp_net_ptr_t parent,
+      unsigned bit = 0, unsigned destination_bit = 0)
 {
       vvp_net_ptr_t prev = vvp_net_ptr_t(nullptr, 0);
-	// For everything connected
       while (cur.ptr()) {
-	      // Check if it's a concat8
-	    if (cur.ptr() == net2) {
-		  return {true, vvp_net_ptr_t(nullptr, 0), false};
-	    } else if (dynamic_cast<vvp_fun_concat8*>(cur.ptr()->fun) || dynamic_cast<vvp_fun_part_sa*>(cur.ptr()->fun) || dynamic_cast<vvp_fun_concat*>(cur.ptr()->fun)) {
-		  auto res = check_connected_to_concat8(cur.ptr()->out_, net2, cur);
-		  if (get<0>(res)) {
-			if (!get<1>(res).ptr() && dynamic_cast<vvp_fun_part_sa*>(parent.ptr()->fun)) {
-			      // `parent` is the last part_sa node in front of our destination
-			      // We want to place the intermod node here
-			      return {true, prev.ptr() ? prev : parent, prev.ptr() == nullptr};
-			}
-			return res;
-		  }
-	    }
-
-	      // Next net in linked list
-	    prev = cur;
-	    cur = cur.ptr()->port[cur.port()];
+            if (cur.ptr() == net2 && bit == destination_bit)
+                  return {true, vvp_net_ptr_t(nullptr, 0), false};
+            unsigned output_bit;
+            if (interconnect_output_bit(cur, bit, output_bit)) {
+                  auto res = check_connected_to_concat8(
+                        cur.ptr()->out_, net2, cur, output_bit, destination_bit);
+                  if (get<0>(res)) {
+                        if (!get<1>(res).ptr() && dynamic_cast<vvp_fun_part_sa*>(parent.ptr()->fun))
+                              return {true, prev.ptr() ? prev : parent, prev.ptr() == nullptr};
+                        return res;
+                  }
+            }
+            prev = cur;
+            cur = cur.ptr()->port[cur.port()];
       }
-
-	// net2 is not connected to this concat8
       return {false, vvp_net_ptr_t(nullptr, 0), false};
 }
 
@@ -1858,6 +1865,7 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 	// If port1 is actually a port bit, we have to get to the correct vvp_fun_part
 	// after which we insert the intermodpath delay
       if (port1_has_index) {
+            bool source_bit_found = port1->get_width() == 1 && port1_bit_index == 0;
 	    vvp_net_ptr_t* net1_ptr = &net1->out_;
 
 	      // Search for part selects connected to port1
@@ -1869,13 +1877,14 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 		    // Its a part select!
 		  if (part) {
 			  // Is it the correct part select?
-			if (part->get_base() == (unsigned)port1_bit_index) {
+			if (part->get_base() == (unsigned)port1_bit_index && part->get_wid() == 1) {
 			      assert(part->get_wid() == 1);
                               bool reaches_port = false;
                               for (vvp_net_ptr_t load = current_net->out_; load.ptr();
                                    load = load.ptr()->port[load.port()]) {
                                     auto connected = port2_has_index
-                                          ? check_connected_to_concat8(load, net2, vvp_net_ptr_t(current_net, 0))
+                                          ? check_connected_to_concat8(load, net2, vvp_net_ptr_t(current_net, 0),
+                                                                        0, port2_bit_index)
                                           : check_connected_to_concat8_and_part_sa(load, net2, vvp_net_ptr_t(current_net, 0));
                                     if ((!port2_has_index && load.ptr() == net2) || get<0>(connected)) {
                                           reaches_port = true;
@@ -1886,6 +1895,7 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
                               // the same bit; select the one feeding this port.
                               if (reaches_port) {
                                     net1 = current_net;
+                                    source_bit_found = true;
                                     break;
                               }
 			}
@@ -1893,6 +1903,7 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 
 		  current_net = current_net->port[0].ptr(); // BUFT has only one input, index 0
 	    }
+            if (!source_bit_found) return nullptr;
       }
 
 	// Iterate over all nodes connected to port1
@@ -1906,7 +1917,8 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 	    bool is_connected, is_output;
 	    vvp_net_ptr_t previous_node;
 	    tie(is_connected, previous_node, is_output) = port2_has_index
-		  ? check_connected_to_concat8(cur, net2, vvp_net_ptr_t(net1, 0))
+		  ? check_connected_to_concat8(cur, net2, vvp_net_ptr_t(net1, 0),
+                                                 0, port2_bit_index)
 		  : check_connected_to_concat8_and_part_sa(cur, net2, vvp_net_ptr_t(net1, 0));
 	    if ( (!port2_has_index && cur.ptr() == net2) || is_connected ) {
 		  vvp_net_t*new_net = new vvp_net_t;

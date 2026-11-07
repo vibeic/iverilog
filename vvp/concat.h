@@ -44,6 +44,14 @@ class vvp_fun_concat  : public vvp_net_fun_t, protected vvp_gen_event_s  {
 
       void recv_vec4_pv(vvp_net_ptr_t port, const vvp_vector4_t&bit,
 			unsigned base, unsigned vwid, vvp_context_t) final;
+      unsigned input_width(unsigned port) const { assert(port < 4); return wid_[port]; }
+      unsigned input_offset(unsigned port) const {
+            assert(port < 4);
+            unsigned offset = 0;
+            for (unsigned idx = 0; idx < port; idx += 1) offset += wid_[idx];
+            return offset;
+      }
+
     private:
       void run_run() final;
 
@@ -67,6 +75,14 @@ class vvp_fun_concat8  : public vvp_net_fun_t, protected vvp_gen_event_s {
 			unsigned base, unsigned vwid, vvp_context_t) final;
       void recv_vec8_pv(vvp_net_ptr_t p, const vvp_vector8_t&bit,
 			unsigned base, unsigned vwid) final;
+
+      unsigned input_width(unsigned port) const { assert(port < 4); return wid_[port]; }
+      unsigned input_offset(unsigned port) const {
+            assert(port < 4);
+            unsigned offset = 0;
+            for (unsigned idx = 0; idx < port; idx += 1) offset += wid_[idx];
+            return offset;
+      }
 
     private:
       void run_run() final;

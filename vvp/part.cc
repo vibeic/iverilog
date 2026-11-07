@@ -284,6 +284,50 @@ void vvp_fun_part_pv::recv_vec8(vvp_net_ptr_t port, const vvp_vector8_t&bit)
       port.ptr()->send_vec8_pv(bit, base_, vwid_);
 }
 
+vvp_fun_part_pv_transparent::vvp_fun_part_pv_transparent(unsigned base,
+                                                        unsigned wid, unsigned vec_wid)
+: vvp_fun_part_pv(base, wid, vec_wid), input_width_(wid),
+  output_base_(base), output_width_(vec_wid),
+  value_(vvp_vector4_t(wid, BIT4_X), 6, 6)
+{
+}
+
+void vvp_fun_part_pv_transparent::recv_vec4(vvp_net_ptr_t port,
+                                           const vvp_vector4_t&bit, vvp_context_t)
+{
+      recv_vec8(port, vvp_vector8_t(bit, 6, 6));
+}
+
+void vvp_fun_part_pv_transparent::recv_vec4_pv(vvp_net_ptr_t port,
+                                              const vvp_vector4_t&bit,
+                                              unsigned base, unsigned vwid,
+                                              vvp_context_t)
+{
+      recv_vec8_pv(port, vvp_vector8_t(bit, 6, 6), base, vwid);
+}
+
+void vvp_fun_part_pv_transparent::recv_vec8(vvp_net_ptr_t port,
+                                           const vvp_vector8_t&bit)
+{
+      assert(port.port() == 0);
+      assert(bit.size() == input_width_);
+      value_ = bit;
+      vvp_vector8_t tmp(vvp_vector4_t(output_width_, BIT4_Z), 6, 6);
+      tmp.set_vec(output_base_, bit);
+      port.ptr()->send_vec8(tmp);
+}
+
+void vvp_fun_part_pv_transparent::recv_vec8_pv(vvp_net_ptr_t port,
+                                              const vvp_vector8_t&bit,
+                                              unsigned base, unsigned vwid)
+{
+      assert(vwid == input_width_);
+      assert(base <= vwid && bit.size() <= vwid - base);
+      vvp_vector8_t tmp = value_;
+      tmp.set_vec(base, bit);
+      recv_vec8(port, tmp);
+}
+
 vvp_fun_part_var::vvp_fun_part_var(unsigned w, bool is_signed)
 : wid_(w), is_signed_(is_signed)
 {
@@ -490,6 +534,13 @@ void compile_part_select_pv(char*label, char*source,
 {
       vvp_fun_part_pv*fun = new vvp_fun_part_pv(base, wid, vector_wid);
       link_node_1(label, source, fun);
+}
+
+void compile_part_select_pv_transparent(char*label, char*source,
+                                         unsigned base, unsigned wid,
+                                         unsigned vector_wid)
+{
+      link_node_1(label, source, new vvp_fun_part_pv_transparent(base, wid, vector_wid));
 }
 
 void compile_part_select_var(char*label, char*source, char*var,
