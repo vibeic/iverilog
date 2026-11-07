@@ -147,6 +147,8 @@ extern void compile_delay(char*label, unsigned width,
  */
 extern void compile_part_select(char*label, char*src,
 				unsigned base, unsigned wid);
+extern void compile_part_select_transparent(char*label, char*src,
+                                            unsigned base, unsigned wid);
 extern void compile_part_select_pv(char*label, char*src,
 				   unsigned base, unsigned wid,
 				   unsigned vec_wid);

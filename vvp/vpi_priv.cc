@@ -24,12 +24,14 @@
 # include  "logic.h"
 # include  "part.h"
 # include  "concat.h"
+# include  "vvp_island.h"
 #ifdef CHECK_WITH_VALGRIND
 # include  "vvp_cleanup.h"
 #endif
 # include  <vector>
 # include  <map>
 # include  <utility>
+# include  <tuple>
 # include  <cstdio>
 # include  <cstdarg>
 # include  <cstring>
@@ -1667,8 +1669,33 @@ tuple<bool, vvp_net_ptr_t, bool> check_connected_to_concat8(vvp_net_ptr_t cur, v
 // The intermodpaths already inserted, keyed by the port pair they join,
 // so that a repeated request returns the existing path rather than
 // failing to insert a second one.
-static std::map<std::pair<vpiPortInfo*,vpiPortInfo*>, __vpiInterModPath*>
+using intermodpath_key_t = std::tuple<vpiPortInfo*, bool, int, vpiPortInfo*, bool, int>;
+static std::map<intermodpath_key_t, __vpiInterModPath*>
       intermodpath_cache;
+
+static bool same_wire_ports(vpiPortInfo*first, bool first_indexed, unsigned first_bit,
+                            vpiPortInfo*second, bool second_indexed, unsigned second_bit)
+{
+      auto signal = [](vpiPortInfo*port) {
+            vpiHandle scope = vpi_handle(vpiScope, port);
+            std::string name(vpi_get_str(vpiName, port));
+            return dynamic_cast<__vpiSignal*>(find_name(name.c_str(), scope));
+      };
+      const auto*a = signal(first);
+      const auto*b = signal(second);
+      if (!a || !b || !a->node || !b->node) return false;
+      const auto*pa = dynamic_cast<vvp_island_port*>(a->node->fun);
+      const auto*pb = dynamic_cast<vvp_island_port*>(b->node->fun);
+      if (!pa || !pb) return false;
+      unsigned width = first_indexed ? 1 : first->get_width();
+      if (width != (second_indexed ? 1 : second->get_width())) return false;
+      for (unsigned idx = 0; idx < width; idx += 1) {
+            unsigned ai = first_indexed ? first_bit : idx;
+            unsigned bi = second_indexed ? second_bit : idx;
+            if (ai >= a->width() || bi >= b->width() || !pa->wire_connected(pb, ai, bi)) return false;
+      }
+      return true;
+}
 
 // Used to get intermodpath for two ports
 vpiHandle vpi_handle_multi(PLI_INT32 type,
@@ -1737,8 +1764,9 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 	// second request for the same pair could never find its place and
 	// would fail. Hand back the one already inserted instead: a repeat
 	// annotation of the same interconnect has to land on the same path.
-      std::pair<vpiPortInfo*,vpiPortInfo*> port_pair(port1, port2);
-      std::map<std::pair<vpiPortInfo*,vpiPortInfo*>, __vpiInterModPath*>::iterator
+      intermodpath_key_t port_pair(port1, port1_has_index, port1_bit_index,
+                                  port2, port2_has_index, port2_bit_index);
+      std::map<intermodpath_key_t, __vpiInterModPath*>::iterator
 	    known = intermodpath_cache.find(port_pair);
       if (known != intermodpath_cache.end())
 	    return known->second;
@@ -1770,6 +1798,16 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
       vvp_net_t* net2 = port2->get_port();
 
       if (net1 == nullptr || net2 == nullptr) {
+
+            if ((port1->get_direction() == vpiInout || port2->get_direction() == vpiInout)
+                && same_wire_ports(port1, port1_has_index, port1_bit_index,
+                                   port2, port2_has_index, port2_bit_index)) {
+                  auto*path = vpip_make_intermodpath(nullptr, port1, port2);
+                  path->zero_delay_wire = true;
+                  path->intermodpath = nullptr;
+                  intermodpath_cache[port_pair] = path;
+                  return path;
+            }
 	      // With -ginterconnect the compiler gives an inout port a
 	      // directed buffer only when the design drives it from one
 	      // side. A delay on a port driven from both sides would need
@@ -1833,8 +1871,23 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 			  // Is it the correct part select?
 			if (part->get_base() == (unsigned)port1_bit_index) {
 			      assert(part->get_wid() == 1);
-			      net1 = current_net; // Replace net1 as this is our new start point
-			      break;
+                              bool reaches_port = false;
+                              for (vvp_net_ptr_t load = current_net->out_; load.ptr();
+                                   load = load.ptr()->port[load.port()]) {
+                                    auto connected = port2_has_index
+                                          ? check_connected_to_concat8(load, net2, vvp_net_ptr_t(current_net, 0))
+                                          : check_connected_to_concat8_and_part_sa(load, net2, vvp_net_ptr_t(current_net, 0));
+                                    if ((!port2_has_index && load.ptr() == net2) || get<0>(connected)) {
+                                          reaches_port = true;
+                                          break;
+                                    }
+                              }
+                              // Separate loads can have separate .part nodes for
+                              // the same bit; select the one feeding this port.
+                              if (reaches_port) {
+                                    net1 = current_net;
+                                    break;
+                              }
 			}
 		  }
 
@@ -1860,7 +1913,10 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 
 		    // Create new node with intermodpath and connect port2 to it
 		  int width = 1; // TODO
-		  vvp_fun_intermodpath*obj = new vvp_fun_intermodpath(new_net, width);
+		  bool transparent = (port1->get_direction() == vpiInout && port2_has_index)
+                        || (port2->get_direction() == vpiInout && port1_has_index)
+                        || dynamic_cast<vvp_fun_part_transparent*>(net1->fun);
+                  vvp_fun_intermodpath*obj = new vvp_fun_intermodpath(new_net, width, transparent);
 
 		  vvp_net_t* output_net = net1;
 		  if (is_connected) {

@@ -1353,6 +1353,92 @@ static bool link_is_placeholder(const Link*cur, const void*)
 	    != inout_interconnect_placeholders.end();
 }
 
+// A vector projection connects only its selected bits. Treating its passive
+// link as a driver of the entire vector prevents one-way inout pad isolation.
+static bool projected_bit_may_drive(const Nexus*nex, unsigned bit,
+                                   const NetTran*exclude,
+                                   std::set<std::pair<const Nexus*, unsigned> >&seen)
+{
+      if (!seen.insert({nex, bit}).second) return false;
+      for (const Link*cur = nex->first_nlink(); cur; cur = cur->next_nlink()) {
+            const NetPins*obj;
+            unsigned pin;
+            cur->cur_link(obj, pin);
+            if (obj == exclude) continue;
+            const NetTran*tran = dynamic_cast<const NetTran*>(obj);
+            if (tran && tran->type() == IVL_SW_TRAN_VP) {
+                  unsigned other_bit;
+                  if (pin == 0) {
+                        if (bit < tran->part_offset()
+                            || bit - tran->part_offset() >= tran->part_width()) continue;
+                        other_bit = bit - tran->part_offset();
+                  } else {
+                        other_bit = bit + tran->part_offset();
+                  }
+                  if (projected_bit_may_drive(tran->pin(1-pin).nexus(), other_bit, exclude, seen))
+                        return true;
+            } else if (link_may_drive(cur)) {
+                  return true;
+            }
+      }
+      return false;
+}
+
+static void resolve_inout_vector_projections(Design*des)
+{
+      std::set<NetTran*> projections;
+      for (const auto&port : inout_interconnect_ports) {
+            Nexus*nex = port.tran->pin(0).nexus();
+            for (const Link*cur = nex->first_nlink(); cur; cur = cur->next_nlink()) {
+                  const NetPins*obj;
+                  unsigned pin;
+                  cur->cur_link(obj, pin);
+                  const NetTran*tran = dynamic_cast<const NetTran*>(obj);
+                  if (tran && tran->type() == IVL_SW_TRAN_VP && pin == 1
+                      && tran->part_width() < tran->vector_width())
+                        projections.insert(const_cast<NetTran*>(tran));
+            }
+      }
+      struct projection_t { NetTran*tran; NetNet*wide; NetPartSelect::dir_t direction; };
+      std::vector<projection_t> directed;
+      for (NetTran*tran : projections) {
+            Nexus*wide = tran->pin(0).nexus();
+            Nexus*part = tran->pin(1).nexus();
+            NetNet*signal = nullptr;
+            for (const Link*cur = wide->first_nlink(); cur; cur = cur->next_nlink()) {
+                  const NetPins*obj;
+                  unsigned pin;
+                  cur->cur_link(obj, pin);
+                  const NetNet*net = dynamic_cast<const NetNet*>(obj);
+                  if (net && net->vector_width() == tran->vector_width()) {
+                        signal = const_cast<NetNet*>(net);
+                        break;
+                  }
+            }
+            if (!signal) continue;
+            bool wide_drives = false, part_drives = false;
+            for (unsigned bit = 0; bit < tran->part_width(); bit += 1) {
+                  std::set<std::pair<const Nexus*, unsigned> > seen;
+                  wide_drives |= projected_bit_may_drive(wide, bit + tran->part_offset(), tran, seen);
+                  seen.clear();
+                  part_drives |= projected_bit_may_drive(part, bit, tran, seen);
+            }
+            if (!wide_drives)
+                  directed.push_back({tran, signal, NetPartSelect::PV});
+            else if (!part_drives)
+                  directed.push_back({tran, signal, NetPartSelect::VP});
+      }
+      for (const auto&projection : directed) {
+            NetTran*tran = projection.tran;
+            NetPartSelect*select = new NetPartSelect(projection.wide, tran->part_offset(),
+                                                   tran->part_width(), projection.direction, false, true);
+            select->set_line(*tran);
+            connect(select->pin(0), tran->pin(1));
+            des->add_node(select);
+            delete tran;
+      }
+}
+
 /*
  * The decision below needs, for each nexus that an inout placeholder
  * touches, the number of things that may drive it: the other links
@@ -1379,6 +1465,8 @@ static void resolve_inout_interconnect_ports(Design*des)
 	    inout_interconnect_placeholders.clear();
 	    return;
       }
+
+      resolve_inout_vector_projections(des);
 
       std::map<const NetPins*, size_t> port_of_tran;
       for (size_t idx = 0; idx < count; idx += 1)

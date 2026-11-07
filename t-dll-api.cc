@@ -1151,6 +1151,12 @@ extern "C" unsigned ivl_lpm_base(ivl_lpm_t net)
       }
 }
 
+extern "C" int ivl_lpm_part_transparent(ivl_lpm_t net)
+{
+      assert(net && (net->type == IVL_LPM_PART_VP || net->type == IVL_LPM_PART_PV));
+      return net->u_.part.transparent;
+}
+
 extern "C" unsigned ivl_lpm_negedge(ivl_lpm_t net)
 {
       assert(net);

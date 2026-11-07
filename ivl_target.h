@@ -1479,6 +1479,7 @@ extern ivl_expr_t  ivl_lpm_sset_value(ivl_lpm_t net);
 extern ivl_signal_t ivl_lpm_array(ivl_lpm_t net);
   /* IVL_LPM_PART IVL_LPM_SUBSTITUTE */
 extern unsigned ivl_lpm_base(ivl_lpm_t net);
+extern int ivl_lpm_part_transparent(ivl_lpm_t net);
   /* IVL_LPM_FF */
 extern unsigned    ivl_lpm_negedge(ivl_lpm_t net);
 extern ivl_nexus_t ivl_lpm_clk(ivl_lpm_t net);

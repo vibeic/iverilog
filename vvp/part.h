@@ -66,6 +66,25 @@ class vvp_fun_part_sa  : public vvp_fun_part, public vvp_gen_event_s {
       vvp_net_t*net_;
 };
 
+/* Strength-transparent projections are emitted only for directed inout ports. */
+class vvp_fun_part_transparent : public vvp_fun_part_sa {
+
+    public:
+      vvp_fun_part_transparent(unsigned base, unsigned wid);
+      void recv_vec4(vvp_net_ptr_t port, const vvp_vector4_t&bit,
+                     vvp_context_t) override;
+      void recv_vec4_pv(vvp_net_ptr_t port, const vvp_vector4_t&bit,
+                        unsigned base, unsigned vwid, vvp_context_t) override;
+      void recv_vec8(vvp_net_ptr_t port, const vvp_vector8_t&bit) override;
+      void recv_vec8_pv(vvp_net_ptr_t port, const vvp_vector8_t&bit,
+                        unsigned base, unsigned vwid) override;
+
+    private:
+      void run_run() override;
+      vvp_vector8_t value_;
+      vvp_net_t*pending_;
+};
+
 /*
  * Automatically allocated vvp_fun_part.
  */

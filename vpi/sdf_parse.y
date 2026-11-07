@@ -303,11 +303,8 @@ hierarchy_divider
 
 voltage
   : '(' K_VOLTAGE rtriple ')'
-      { /* The value must be defined. */
-	if (! $3.defined) {
-	      vpi_printf("SDF ERROR: %s:%d: Chosen value not defined.\n",
-	                 sdf_parse_path, @1.first_line);
-	} else if (sdf_flag_inform) {
+      { /* Header operating conditions document the file; they do not annotate delays. */
+	if ($3.defined && sdf_flag_inform) {
 	      vpi_printf("SDF INFO: %s:%d: Voltage: %f\n",
 	                 sdf_parse_path, @2.first_line, $3.value);
 	}
@@ -328,11 +325,7 @@ process
 
 temperature
   : '(' K_TEMPERATURE rtriple ')'
-      { /* The value must be defined. */
-	if (! $3.defined) {
-	      vpi_printf("SDF ERROR: %s:%d: Chosen value not defined.\n",
-	                 sdf_parse_path, @1.first_line);
-	} else if (sdf_flag_inform) {
+      { if ($3.defined && sdf_flag_inform) {
 	      vpi_printf("SDF INFO: %s:%d: Temperature: %f\n",
 	                 sdf_parse_path, @2.first_line, $3.value);
 	}
@@ -591,6 +584,17 @@ cond_primary
   : hierarchical_identifier
       { char*name = local_condition_name($1);
         $$ = name ? cond_text_name(name) : 0; }
+  | hierarchical_identifier '[' INTEGER ']'
+      { char*name = local_condition_name($1);
+        $$ = name ? cond_text_name(name) : 0;
+        if ($$) {
+              size_t len = strlen($$) + 32;
+              char*selected = malloc(len);
+              snprintf(selected, len, "%s[%lu]", $$, $3);
+              free($$);
+              $$ = selected;
+        }
+      }
   | scalar_constant
       { $$ = strdup($1 ? "1'b1" : "1'b0"); }
   | '(' conditional_port_expr ')'

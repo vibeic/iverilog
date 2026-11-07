@@ -243,11 +243,13 @@ class vvp_fun_modpath_edge  : public vvp_fun_modpath_src {
 class vvp_fun_intermodpath  : public vvp_net_fun_t, private vvp_gen_event_s {
 
     public:
-      vvp_fun_intermodpath(vvp_net_t*net, unsigned width);
+      vvp_fun_intermodpath(vvp_net_t*net, unsigned width, bool transparent = false);
       ~vvp_fun_intermodpath() override;
 
       void recv_vec4(vvp_net_ptr_t port, const vvp_vector4_t&bit,
                      vvp_context_t) override;
+
+      void recv_vec8(vvp_net_ptr_t port, const vvp_vector8_t&bit) override;
 
       void get_delay12(vvp_time64_t out[12]) const;
       void put_delay12(const vvp_time64_t in[12]);
@@ -259,6 +261,8 @@ class vvp_fun_intermodpath  : public vvp_net_fun_t, private vvp_gen_event_s {
       vvp_net_t*net_;
 
       vvp_vector4_t cur_vec4_;
+      vvp_vector8_t cur_vec8_;
+      bool transparent_;
 
       vvp_time64_t delay_[12];
 

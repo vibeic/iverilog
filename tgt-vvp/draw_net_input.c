@@ -277,6 +277,10 @@ static int nexus_drive_is_strength_aware(ivl_nexus_ptr_t nptr)
 	    switch (ivl_lpm_type(lpm)) {
 		case IVL_LPM_CONCATZ:
 		  return 1;
+		case IVL_LPM_PART_PV:
+		case IVL_LPM_PART_VP:
+                  return ivl_lpm_part_transparent(lpm)
+                      && nexus_carries_strength(ivl_lpm_data(lpm, 0));
 		default:
 		  break;
 	    }

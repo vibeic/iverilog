@@ -1149,14 +1149,19 @@ struct __vpiModPathSrc* vpip_make_modpath_src(struct __vpiModPath*path,
       return obj;
 }
 
-vvp_fun_intermodpath::vvp_fun_intermodpath(vvp_net_t*net, unsigned width)
-: net_(net)
+vvp_fun_intermodpath::vvp_fun_intermodpath(vvp_net_t*net, unsigned width, bool transparent)
+: net_(net), transparent_(transparent)
 {
       for (unsigned idx = 0 ;  idx < 12 ;  idx += 1)
 	    delay_[idx] = 0;
 
       cur_vec4_ = vvp_vector4_t(width, BIT4_X);
-      schedule_init_propagate(net_, cur_vec4_);
+      if (transparent_) {
+            cur_vec8_ = vvp_vector8_t(cur_vec4_, 6, 6);
+            schedule_generic(this, 0, false);
+      } else {
+            schedule_init_propagate(net_, cur_vec4_);
+      }
 }
 
 vvp_fun_intermodpath::~vvp_fun_intermodpath()
@@ -1185,6 +1190,10 @@ void vvp_fun_intermodpath::put_delay12(const vvp_time64_t val[12])
 void vvp_fun_intermodpath::recv_vec4(vvp_net_ptr_t port, const vvp_vector4_t&bit,
                               vvp_context_t)
 {
+      if (transparent_) {
+            recv_vec8(port, vvp_vector8_t(bit, 6, 6));
+            return;
+      }
 	/* Only the first port is used. */
       if (port.port() > 0)
 	    return;
@@ -1214,9 +1223,24 @@ void vvp_fun_intermodpath::recv_vec4(vvp_net_ptr_t port, const vvp_vector4_t&bit
       schedule_generic(this, use_delay, false);
 }
 
+void vvp_fun_intermodpath::recv_vec8(vvp_net_ptr_t port, const vvp_vector8_t&bit)
+{
+      if (!transparent_) {
+            vvp_net_fun_t::recv_vec8(port, bit);
+            return;
+      }
+      if (port.port() > 0 || cur_vec8_.eeq(bit)) return;
+      assert(bit.size() == 1);
+      vvp_time64_t use_delay = delay_from_edge(cur_vec8_.value(0).value(),
+                                              bit.value(0).value(), delay_);
+      cur_vec8_ = bit;
+      schedule_generic(this, use_delay, false);
+}
+
 void vvp_fun_intermodpath::run_run()
 {
-      net_->send_vec4(cur_vec4_, 0);
+      if (transparent_) net_->send_vec8(cur_vec8_);
+      else net_->send_vec4(cur_vec4_, 0);
 }
 
 /*
@@ -1292,6 +1316,18 @@ static void intermodpath_put_delays (vpiHandle ref, p_vpi_delay delays)
       int idx;
       struct __vpiInterModPath * src = dynamic_cast<__vpiInterModPath*>(ref) ;
       assert(src) ;
+
+      if (src->zero_delay_wire) {
+            for (int idx = 0; idx < delays->no_of_delays; idx += 1) {
+                  const auto&value = delays->da[idx];
+                  if ((delays->time_type == vpiSimTime && (value.high || value.low))
+                      || (delays->time_type != vpiSimTime && value.real != 0.0)) {
+                        vpi_printf("SDF ERROR: Nonzero delay on a bidirectional wire is not supported.\n");
+                        return;
+                  }
+            }
+            return;
+      }
 
       vvp_fun_intermodpath *fun = dynamic_cast<vvp_fun_intermodpath*>(src->net->fun);
       assert( fun );
@@ -1379,6 +1415,14 @@ static void intermodpath_get_delays ( vpiHandle ref, p_vpi_delay delays )
 {
       struct __vpiInterModPath*src = dynamic_cast<__vpiInterModPath*>(ref) ;
       assert(src);
+
+      if (src->zero_delay_wire) {
+            for (int idx = 0; idx < delays->no_of_delays; idx += 1) {
+                  delays->da[idx].high = delays->da[idx].low = 0;
+                  delays->da[idx].real = 0.0;
+            }
+            return;
+      }
 
       vvp_fun_intermodpath *fun = dynamic_cast<vvp_fun_intermodpath*>(src->net->fun);
       assert(fun);

@@ -429,6 +429,7 @@ struct ivl_lpm_s {
 	    struct ivl_part_s {
 		  unsigned base;
 		  unsigned signed_flag :1;
+		  unsigned transparent :1;
 		  ivl_nexus_t q, a, s;
 	    } part;
 
