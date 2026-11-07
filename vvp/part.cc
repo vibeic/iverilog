@@ -59,10 +59,11 @@ void vvp_fun_part_sa::recv_vec4(vvp_net_ptr_t port, const vvp_vector4_t&bit,
       assert(port.port() == 0);
 
       vvp_vector4_t tmp (bit, base_, wid_);
-      if (val_ .eeq( tmp ))
+      if (!strength_mode_ && val_ .eeq( tmp ))
 	    return;
 
       val_ = tmp;
+      strength_mode_ = false;
 
       if (net_ == 0) {
 	    net_ = port.ptr();
@@ -79,17 +80,48 @@ void vvp_fun_part_sa::recv_vec4(vvp_net_ptr_t port, const vvp_vector4_t&bit,
 void vvp_fun_part_sa::recv_vec4_pv(vvp_net_ptr_t port, const vvp_vector4_t&bit,
 				   unsigned base, unsigned vwid, vvp_context_t)
 {
+      if (strength_mode_) {
+            recv_vec8_pv(port, vvp_vector8_t(bit, 6, 6), base, vwid);
+            return;
+      }
       vvp_vector4_t tmp (vwid, BIT4_Z);
       tmp.set_vec(base_, val_);
       tmp.set_vec(base, bit);
       recv_vec4(port, tmp, 0);
 }
 
+void vvp_fun_part_sa::recv_vec8(vvp_net_ptr_t port, const vvp_vector8_t&bit)
+{
+      assert(port.port() == 0);
+      vvp_vector8_t tmp = bit.subvalue(base_, wid_);
+      for (unsigned idx = 0; idx < wid_; idx += 1) {
+            if (base_ >= bit.size() || idx >= bit.size() - base_)
+                  tmp.set_bit(idx, vvp_scalar_t(BIT4_X, 6, 6));
+      }
+      if (strength_mode_ && val8_.eeq(tmp)) return;
+      val8_ = tmp;
+      strength_mode_ = true;
+      if (net_ == 0) {
+            net_ = port.ptr();
+            schedule_functor(this);
+      }
+}
+
+void vvp_fun_part_sa::recv_vec8_pv(vvp_net_ptr_t port, const vvp_vector8_t&bit,
+                                 unsigned base, unsigned vwid)
+{
+      vvp_vector8_t tmp(vvp_vector4_t(vwid, BIT4_Z), 6, 6);
+      tmp.set_vec(base_, strength_mode_ ? val8_ : vvp_vector8_t(val_, 6, 6));
+      tmp.set_vec(base, bit);
+      recv_vec8(port, tmp);
+}
+
 void vvp_fun_part_sa::run_run()
 {
       vvp_net_t*ptr = net_;
       net_ = 0;
-      ptr->send_vec4(val_, 0);
+      if (strength_mode_) ptr->send_vec8(val8_);
+      else ptr->send_vec4(val_, 0);
 }
 
 vvp_fun_part_aa::vvp_fun_part_aa(unsigned base, unsigned wid)

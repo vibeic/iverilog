@@ -24,6 +24,7 @@
 # include  <string.h>
 # include  <ctype.h>
 # include  <assert.h>
+# include  <errno.h>
 
 /*
  * These are static context
@@ -680,20 +681,52 @@ static struct sdf_cond_node_s* sdf_cond_parse_primary(struct sdf_cond_parse_s*ps
 	    return 0;
       }
 
+      text = malloc(len + 1);
+      memcpy(text, start, len);
+      text[len] = 0;
+      sdf_cond_skip_space(ps);
+      if (*ps->cp == '[') {
+            char*end;
+            long bit;
+            char*selected;
+            ps->cp += 1;
+            sdf_cond_skip_space(ps);
+            errno = 0;
+            bit = strtol(ps->cp, &end, 10);
+            if (end == ps->cp || errno == ERANGE) {
+                  free(text);
+                  ps->error = 1;
+                  return 0;
+            }
+            ps->cp = end;
+            sdf_cond_skip_space(ps);
+            if (*ps->cp != ']') {
+                  free(text);
+                  ps->error = 1;
+                  return 0;
+            }
+            ps->cp += 1;
+            selected = malloc(len + 32);
+            /* Whitespace cannot occur inside an identifier: a literal escaped
+               name containing brackets must remain distinct from a select. */
+            snprintf(selected, len + 32, "%s [%ld]", text, bit);
+            free(text);
+            text = selected;
+      }
+
       for (idx = 0 ; idx < ps->nvars ; idx += 1) {
-	    if (strlen(ps->vars[idx]) == len
-		&& strncmp(ps->vars[idx], start, len) == 0)
+	    if (strcmp(ps->vars[idx], text) == 0)
 		  break;
       }
       if (idx == ps->nvars) {
 	    if (ps->nvars == SDF_COND_MAX_VARS) {
+		  free(text);
 		  ps->error = 1;
 		  return 0;
 	    }
-	    text = malloc(len + 1);
-	    memcpy(text, start, len);
-	    text[len] = 0;
 	    ps->vars[ps->nvars++] = text;
+      } else {
+            free(text);
       }
       node = sdf_cond_node(SDF_COND_VAR, 0, 0);
       node->value = (int)idx;

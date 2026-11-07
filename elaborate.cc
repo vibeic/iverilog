@@ -1353,6 +1353,92 @@ static bool link_is_placeholder(const Link*cur, const void*)
 	    != inout_interconnect_placeholders.end();
 }
 
+// A vector projection connects only its selected bits. Treating its passive
+// link as a driver of the entire vector prevents one-way inout pad isolation.
+static bool projected_bit_may_drive(const Nexus*nex, unsigned bit,
+                                   const NetTran*exclude,
+                                   std::set<std::pair<const Nexus*, unsigned> >&seen)
+{
+      if (!seen.insert({nex, bit}).second) return false;
+      for (const Link*cur = nex->first_nlink(); cur; cur = cur->next_nlink()) {
+            const NetPins*obj;
+            unsigned pin;
+            cur->cur_link(obj, pin);
+            if (obj == exclude) continue;
+            const NetTran*tran = dynamic_cast<const NetTran*>(obj);
+            if (tran && tran->type() == IVL_SW_TRAN_VP) {
+                  unsigned other_bit;
+                  if (pin == 0) {
+                        if (bit < tran->part_offset()
+                            || bit - tran->part_offset() >= tran->part_width()) continue;
+                        other_bit = bit - tran->part_offset();
+                  } else {
+                        other_bit = bit + tran->part_offset();
+                  }
+                  if (projected_bit_may_drive(tran->pin(1-pin).nexus(), other_bit, exclude, seen))
+                        return true;
+            } else if (link_may_drive(cur)) {
+                  return true;
+            }
+      }
+      return false;
+}
+
+static void resolve_inout_vector_projections(Design*des)
+{
+      std::set<NetTran*> projections;
+      for (const auto&port : inout_interconnect_ports) {
+            Nexus*nex = port.tran->pin(0).nexus();
+            for (const Link*cur = nex->first_nlink(); cur; cur = cur->next_nlink()) {
+                  const NetPins*obj;
+                  unsigned pin;
+                  cur->cur_link(obj, pin);
+                  const NetTran*tran = dynamic_cast<const NetTran*>(obj);
+                  if (tran && tran->type() == IVL_SW_TRAN_VP && pin == 1
+                      && tran->part_width() < tran->vector_width())
+                        projections.insert(const_cast<NetTran*>(tran));
+            }
+      }
+      struct projection_t { NetTran*tran; NetNet*wide; NetPartSelect::dir_t direction; };
+      std::vector<projection_t> directed;
+      for (NetTran*tran : projections) {
+            Nexus*wide = tran->pin(0).nexus();
+            Nexus*part = tran->pin(1).nexus();
+            NetNet*signal = nullptr;
+            for (const Link*cur = wide->first_nlink(); cur; cur = cur->next_nlink()) {
+                  const NetPins*obj;
+                  unsigned pin;
+                  cur->cur_link(obj, pin);
+                  const NetNet*net = dynamic_cast<const NetNet*>(obj);
+                  if (net && net->vector_width() == tran->vector_width()) {
+                        signal = const_cast<NetNet*>(net);
+                        break;
+                  }
+            }
+            if (!signal) continue;
+            bool wide_drives = false, part_drives = false;
+            for (unsigned bit = 0; bit < tran->part_width(); bit += 1) {
+                  std::set<std::pair<const Nexus*, unsigned> > seen;
+                  wide_drives |= projected_bit_may_drive(wide, bit + tran->part_offset(), tran, seen);
+                  seen.clear();
+                  part_drives |= projected_bit_may_drive(part, bit, tran, seen);
+            }
+            if (!wide_drives)
+                  directed.push_back({tran, signal, NetPartSelect::PV});
+            else if (!part_drives)
+                  directed.push_back({tran, signal, NetPartSelect::VP});
+      }
+      for (const auto&projection : directed) {
+            NetTran*tran = projection.tran;
+            NetPartSelect*select = new NetPartSelect(projection.wide, tran->part_offset(),
+                                                   tran->part_width(), projection.direction);
+            select->set_line(*tran);
+            connect(select->pin(0), tran->pin(1));
+            des->add_node(select);
+            delete tran;
+      }
+}
+
 /*
  * The decision below needs, for each nexus that an inout placeholder
  * touches, the number of things that may drive it: the other links
@@ -1379,6 +1465,8 @@ static void resolve_inout_interconnect_ports(Design*des)
 	    inout_interconnect_placeholders.clear();
 	    return;
       }
+
+      resolve_inout_vector_projections(des);
 
       std::map<const NetPins*, size_t> port_of_tran;
       for (size_t idx = 0; idx < count; idx += 1)
@@ -7232,6 +7320,20 @@ static void spec_path_condit_name(perm_string name, std::ostream&out)
  * same as the Verilog expression over 0/1 port values; anything else
  * returns false and the path gets no condition text.
  */
+static const NetESignal* spec_path_condition_bit(const NetExpr*expr, long&index)
+{
+      const NetESelect*select = dynamic_cast<const NetESelect*>(expr);
+      if (!select || select->expr_width() != 1) return nullptr;
+      const NetESignal*sig = dynamic_cast<const NetESignal*>(select->sub_expr());
+      const NetEConst*base = dynamic_cast<const NetEConst*>(select->select());
+      if (!sig || sig->word_index() || sig->sig()->packed_dimensions() != 1
+          || !base || !base->value().is_defined()) return nullptr;
+      long offset = base->value().as_long();
+      if (offset < 0 || (unsigned long)offset >= sig->vector_width()) return nullptr;
+      index = sig->lsi() + (sig->msi() >= sig->lsi() ? offset : -offset);
+      return sig;
+}
+
 static bool spec_path_condit_text(const NetExpr*expr, std::ostream&out)
 {
       if (const NetESignal*sig = dynamic_cast<const NetESignal*>(expr)) {
@@ -7239,6 +7341,13 @@ static bool spec_path_condit_text(const NetExpr*expr, std::ostream&out)
 		  return false;
 	    spec_path_condit_name(sig->name(), out);
 	    return true;
+      }
+
+      long index;
+      if (const NetESignal*sig = spec_path_condition_bit(expr, index)) {
+            spec_path_condit_name(sig->name(), out);
+            out << "[" << index << "]";
+            return true;
       }
 
       if (const NetEConst*con = dynamic_cast<const NetEConst*>(expr)) {
@@ -7311,11 +7420,18 @@ static bool spec_path_condit_text(const NetExpr*expr, std::ostream&out)
 // Preserve the original bare scalar condition name for SDF matching. Do not
 // infer it from an optimized condition nexus: a compound expression can share
 // that nexus without being the same source condition.
-static std::string ordinary_path_condition_key(Design*des, NetScope*scope, const PExpr*expr)
+static std::string ordinary_path_condition_key(Design*des, NetScope*scope,
+                                               const PExpr*expr, const NetExpr*value)
 {
       const PEIdent*id = dynamic_cast<const PEIdent*>(expr);
-      if (!id || id->path().package || id->path().name.size() != 1
-          || !id->path().name.front().index.empty()) return {};
+      if (!id || id->path().package || id->path().name.size() != 1) return {};
+      if (!id->path().name.front().index.empty()) {
+            long index;
+            const NetESignal*sig = spec_path_condition_bit(value, index);
+            if (id->path().name.front().index.size() != 1 || !sig
+                || sig->sig()->scope() != scope) return {};
+            return sig->name().str() + std::string(" [") + std::to_string(index) + "]";
+      }
       NetNet*sig = des->find_signal(scope, id->path().name);
       if (!sig || sig->scope() != scope || sig->vector_width() != 1
           || sig->unpacked_dimensions()) return {};
@@ -7381,10 +7497,13 @@ void PSpecPath::elaborate(Design*des, NetScope*scope) const
 
       NetNet*condit_sig = 0;
       std::string condit_text;
+      std::string condit_key;
       if (conditional && condition) {
 
 	    NetExpr*tmp = elab_and_eval(des, scope, condition, -1);
 	    ivl_assert(*condition, tmp);
+
+            condit_key = ordinary_path_condition_key(des, scope, condition, tmp);
 
 	    std::ostringstream text;
 	    if (spec_path_condit_text(tmp, text))
@@ -7466,7 +7585,7 @@ void PSpecPath::elaborate(Design*des, NetScope*scope) const
 					       conditional, !full_flag_);
 	    path->set_line(*this);
 	    path->set_condit_text(condit_text);
-	    path->sdf_condition = ordinary_path_condition_key(des, scope, condition);
+	    path->sdf_condition = condit_key;
 
 	      // An edge sensitive path has either a data source
 	      // expression or an explicit edge keyword. When neither is

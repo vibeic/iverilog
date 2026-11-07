@@ -30,6 +30,7 @@
 # include  <vector>
 # include  <map>
 # include  <utility>
+# include  <tuple>
 # include  <cstdio>
 # include  <cstdarg>
 # include  <cstring>
@@ -1667,7 +1668,8 @@ tuple<bool, vvp_net_ptr_t, bool> check_connected_to_concat8(vvp_net_ptr_t cur, v
 // The intermodpaths already inserted, keyed by the port pair they join,
 // so that a repeated request returns the existing path rather than
 // failing to insert a second one.
-static std::map<std::pair<vpiPortInfo*,vpiPortInfo*>, __vpiInterModPath*>
+using intermodpath_key_t = std::tuple<vpiPortInfo*, bool, int, vpiPortInfo*, bool, int>;
+static std::map<intermodpath_key_t, __vpiInterModPath*>
       intermodpath_cache;
 
 // Used to get intermodpath for two ports
@@ -1737,8 +1739,9 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 	// second request for the same pair could never find its place and
 	// would fail. Hand back the one already inserted instead: a repeat
 	// annotation of the same interconnect has to land on the same path.
-      std::pair<vpiPortInfo*,vpiPortInfo*> port_pair(port1, port2);
-      std::map<std::pair<vpiPortInfo*,vpiPortInfo*>, __vpiInterModPath*>::iterator
+      intermodpath_key_t port_pair(port1, port1_has_index, port1_bit_index,
+                                  port2, port2_has_index, port2_bit_index);
+      std::map<intermodpath_key_t, __vpiInterModPath*>::iterator
 	    known = intermodpath_cache.find(port_pair);
       if (known != intermodpath_cache.end())
 	    return known->second;
@@ -1833,8 +1836,23 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 			  // Is it the correct part select?
 			if (part->get_base() == (unsigned)port1_bit_index) {
 			      assert(part->get_wid() == 1);
-			      net1 = current_net; // Replace net1 as this is our new start point
-			      break;
+                              bool reaches_port = false;
+                              for (vvp_net_ptr_t load = current_net->out_; load.ptr();
+                                   load = load.ptr()->port[load.port()]) {
+                                    auto connected = port2_has_index
+                                          ? check_connected_to_concat8(load, net2, vvp_net_ptr_t(current_net, 0))
+                                          : check_connected_to_concat8_and_part_sa(load, net2, vvp_net_ptr_t(current_net, 0));
+                                    if ((!port2_has_index && load.ptr() == net2) || get<0>(connected)) {
+                                          reaches_port = true;
+                                          break;
+                                    }
+                              }
+                              // Separate loads can have separate .part nodes for
+                              // the same bit; select the one feeding this port.
+                              if (reaches_port) {
+                                    net1 = current_net;
+                                    break;
+                              }
 			}
 		  }
 

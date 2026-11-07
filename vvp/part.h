@@ -58,11 +58,17 @@ class vvp_fun_part_sa  : public vvp_fun_part, public vvp_gen_event_s {
       void recv_vec4_pv(vvp_net_ptr_t port, const vvp_vector4_t&bit,
 			unsigned base, unsigned vwid, vvp_context_t) override;
 
+      void recv_vec8(vvp_net_ptr_t port, const vvp_vector8_t&bit) override;
+      void recv_vec8_pv(vvp_net_ptr_t port, const vvp_vector8_t&bit,
+                       unsigned base, unsigned vwid) override;
+
     private:
       void run_run() override;
 
     private:
       vvp_vector4_t val_;
+      vvp_vector8_t val8_;
+      bool strength_mode_ = false;
       vvp_net_t*net_;
 };
 

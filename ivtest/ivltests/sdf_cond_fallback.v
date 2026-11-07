@@ -1,5 +1,5 @@
-// SDF COND on an arc with an if() path whose condition cannot be
-// compared (a vector bit select has no condition text).
+// SDF COND matching on scalar and vector-bit if() paths. Unmatched
+// comparable conditions receive an error and preserve the path delays.
 //
 // A COND that is comparable but is the condition of no if() path must
 // not be applied to such a path just because it is the only one left:
