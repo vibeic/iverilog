@@ -1014,3 +1014,6 @@ sdf_cond_bit_select	vvp_tests/sdf_cond_bit_select.json
 sdf_header_sparse	vvp_tests/sdf_header_sparse.json
 interconnect_inout_vector_resolution	vvp_tests/interconnect_inout_vector_resolution.json
 interconnect_vector_loads	vvp_tests/interconnect_vector_loads.json
+sdf_bidir_zero	vvp_tests/sdf_bidir_zero.json
+sdf_bidir_wrong_bit	vvp_tests/sdf_bidir_wrong_bit.json
+sdf_bidir_nonzero	vvp_tests/sdf_bidir_nonzero.json
