@@ -1,0 +1,5 @@
+{
+    "type": "normal",
+    "source": "sdf_cond_bit_select.v",
+    "iverilog-args": ["-g2012", "-gspecify"]
+}

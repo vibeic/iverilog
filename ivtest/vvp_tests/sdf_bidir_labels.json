@@ -1,0 +1,6 @@
+{
+    "type": "normal",
+    "source": "sdf_bidir_labels.v",
+    "gold": "sdf_bidir_labels",
+    "iverilog-args": ["-g2012", "-ginterconnect", "-gspecify"]
+}

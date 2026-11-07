@@ -1,0 +1,12 @@
+(DELAYFILE
+ (SDFVERSION "3.0") (DIVIDER .) (TIMESCALE 1ps)
+ (CELL (CELLTYPE "single_bit_cell") (INSTANCE zero)
+  (DELAY (ABSOLUTE (COND C[0] (IOPATH A Z (7) (9))))))
+ (CELL (CELLTYPE "single_bit_cell") (INSTANCE nonzero)
+  (DELAY (ABSOLUTE (COND C[3] (IOPATH A Z (7) (9))))))
+ (CELL (CELLTYPE "single_compound_cell") (INSTANCE compound)
+  (DELAY (ABSOLUTE (COND C[3]==1'b1 (IOPATH A Z (7) (9))))))
+ (CELL (CELLTYPE "single_bare_cell") (INSTANCE bare_zero)
+  (DELAY (ABSOLUTE (COND C (IOPATH A Z (7) (9))))))
+ (CELL (CELLTYPE "single_bare_cell") (INSTANCE bare_nonzero)
+  (DELAY (ABSOLUTE (COND C (IOPATH A Z (7) (9)))))))

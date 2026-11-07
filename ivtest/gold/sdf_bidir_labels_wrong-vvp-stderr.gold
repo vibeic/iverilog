@@ -1,0 +1,8 @@
+Warning: inout port top.dut0.bus is driven from both sides (or the design was not compiled with '-ginterconnect'); an interconnect delay on it cannot be applied and is ignored.
+Warning: inout port top.dut0.pad1.PAD is driven from both sides (or the design was not compiled with '-ginterconnect'); an interconnect delay on it cannot be applied and is ignored.
+Warning: inout port top.dut1.bus is driven from both sides (or the design was not compiled with '-ginterconnect'); an interconnect delay on it cannot be applied and is ignored.
+Warning: inout port top.dut1.pad1.PAD is driven from both sides (or the design was not compiled with '-ginterconnect'); an interconnect delay on it cannot be applied and is ignored.
+Warning: inout port top.dut2.bus is driven from both sides (or the design was not compiled with '-ginterconnect'); an interconnect delay on it cannot be applied and is ignored.
+Warning: inout port top.dut2.pad1.PAD is driven from both sides (or the design was not compiled with '-ginterconnect'); an interconnect delay on it cannot be applied and is ignored.
+Warning: inout port top.dut3.bus is driven from both sides (or the design was not compiled with '-ginterconnect'); an interconnect delay on it cannot be applied and is ignored.
+Warning: inout port top.dut3.pad1.PAD is driven from both sides (or the design was not compiled with '-ginterconnect'); an interconnect delay on it cannot be applied and is ignored.

@@ -1,0 +1,9 @@
+{
+    "type": "normal",
+    "source": "interconnect_vector_loads.v",
+    "iverilog-args": [
+        "-g2012",
+        "-ginterconnect",
+        "-gspecify"
+    ]
+}

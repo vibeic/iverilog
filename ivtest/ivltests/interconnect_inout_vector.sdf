@@ -1,0 +1,8 @@
+(DELAYFILE
+ (SDFVERSION "3.0") (DESIGN "pad_vector_chip") (DIVIDER .) (TIMESCALE 1ps)
+ (CELL (CELLTYPE "pad_vector_chip") (INSTANCE)
+  (DELAY (ABSOLUTE
+   (INTERCONNECT u2.PAD Z[1] (3) (5))
+   (INTERCONNECT u5.PAD Z[0] (7) (9))
+   (INTERCONNECT u7.PAD Z[3] (11) (12))
+   (INTERCONNECT u9.PAD Z[2] (13) (17))))))

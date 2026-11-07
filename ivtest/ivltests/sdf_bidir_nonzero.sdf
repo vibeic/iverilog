@@ -1,0 +1,5 @@
+(DELAYFILE
+ (SDFVERSION "3.0") (DESIGN "bidir_chip") (DIVIDER .) (TIMESCALE 1ps)
+ (CELL (CELLTYPE "bidir_chip") (INSTANCE)
+  (DELAY (ABSOLUTE
+   (INTERCONNECT bus[0] pad0.PAD (3))))))
