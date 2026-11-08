@@ -7639,10 +7639,16 @@ static std::string ordinary_path_condition_key(Design*des, NetScope*scope,
             std::string name = ordinary_path_condition_name(des, scope,
                                                    binary->peek_left(), true);
             const PENumber*number = dynamic_cast<const PENumber*>(binary->peek_right());
-            if (name.empty() || !number) return {};
+            if (name.empty() || !number) {
+                  // A direct scalar comparison outside the supported width
+                  // contract must not regain eligibility through Boolean text.
+                  if (dynamic_cast<const PEIdent*>(binary->peek_left()) && number)
+                        return " U";
+                  return {};
+            }
             const verinum&value = number->value();
             if (!value.has_len() || value.len() != 1 || value.has_sign()
-                || value.is_single() || !value.is_defined()) return {};
+                || value.is_single() || !value.is_defined()) return " U";
             std::ostringstream key;
             key << " E" << name.size() << ':' << name
                 << (value.is_zero() ? '0' : '1');
@@ -7657,6 +7663,7 @@ static std::string ordinary_path_condition_key(Design*des, NetScope*scope,
                                               binary->peek_left(), left_text);
             std::string right = ordinary_path_condition_key(des, scope,
                                               binary->peek_right(), right_text);
+            if (left == " U" || right == " U") return " U";
             // AND leaves must be comparisons, not bare names or constants.
             if (left.empty() || right.empty()
                 || left[0] != ' ' || right[0] != ' ') return {};
@@ -7811,6 +7818,12 @@ void PSpecPath::elaborate(Design*des, NetScope*scope) const
 	    path->set_condit_text(condit_text);
 	    path->sdf_condition = ordinary_path_condition_key(des, scope, condition,
 						path->sdf_condition_text);
+            const PEBinary*source_binary = dynamic_cast<const PEBinary*>(condition);
+            if (path->sdf_condition.empty() && source_binary
+                && source_binary->peek_opcode() == 'E'
+                && dynamic_cast<const PEIdent*>(source_binary->peek_left())
+                && dynamic_cast<const PENumber*>(source_binary->peek_right()))
+                  path->sdf_condition = " U";
 
 	      // An edge sensitive path has either a data source
 	      // expression or an explicit edge keyword. When neither is

@@ -414,7 +414,8 @@ typedef struct t_vpi_delay  {
    expression (see ivl_path_condit_text), or NULL if there is none. */
 #define _vpiModPathCondition 0x1000005
 /* Original scalar or comparison/AND source identity, independent of optimized
-   logic. Expression keys start with a space and preserve operand grouping. */
+   logic. Expression keys start with a space and preserve operand grouping.
+   " U" marks a direct comparison outside the source-identity contract. */
 #define _vpiModPathConditionKey 0x1000006
 
 /* DELAY MODES */

@@ -533,7 +533,9 @@ extern ivl_island_t ivl_branch_island(ivl_branch_t obj);
  *    local scalar names retain their original unescaped representation;
  *    supported comparison/AND expression keys start with a reserved space.
  *    Returns an empty string for unconditional or unsupported conditions.
- *    This metadata does not evaluate the condition.
+ *    The reserved key " U" marks a direct comparison outside that contract;
+ *    it cannot match a supported SDF source key. Legacy condition text is
+ *    retained separately. This metadata does not evaluate the condition.
  *
  * ivl_path_condition_text
  *    A Verilog expression preserving the supported source condition identity

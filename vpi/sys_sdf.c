@@ -1110,17 +1110,21 @@ static void sdf_cond_iopath_delays_one(int vpi_edge, const char*src,
 		  if (kind[idx] != SDF_PATH_CONDIT)
 			continue;
                   const char*key = vpi_get_str(_vpiModPathConditionKey, paths[idx]);
-                  if (condition_key) {
+                  if (condition_key && key) {
                         /* Source identities preserve comparison type, scalar
                            width and ordered AND grouping before optimization. */
-                        same = key ? strcmp(key, condition_key) == 0 : 0;
-                  } else if (key && key[0] == ' ') {
-                        /* An unsupported identity must not alias an upstream
+                        same = strcmp(key, condition_key) == 0;
+                  } else if (condition_key && condition_key[0] != ' ') {
+                        text = vpi_get_str(_vpiModPathCondition, paths[idx]);
+                        same = text ? 0 : -1;
+                  } else if (key && key[0] == ' ' && strcmp(key, " U") != 0) {
+                        /* A legacy expression must not alias an upstream
                            comparison or AND tree through Boolean equivalence. */
                         same = 0;
                   } else {
                         text = vpi_get_str(_vpiModPathCondition, paths[idx]);
                         if (text) same = sdf_cond_same(cond, sdf_cond_lookup(text));
+                        else if (condition_key) same = 0;
                   }
 		  if (same > 0) {
 			pick[idx] = 1;
