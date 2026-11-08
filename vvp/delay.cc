@@ -1424,7 +1424,7 @@ vvp_fun_intermodpath::vvp_fun_intermodpath(vvp_net_t*net, unsigned width, bool t
 vvp_fun_intermodpath::vvp_fun_intermodpath(vvp_net_t*net, const vvp_vector4_t&current,
                                            unsigned selected)
 : net_(net), cur_vec4_(current), transparent_(false), selected_(selected),
-  out_vec4_(current), scalar_(0), width_known_(true)
+  out_vec8_(current, 6, 6), scalar_(0), width_known_(true)
 {
       assert(selected < current.size());
       for (unsigned idx = 0 ;  idx < 12 ;  idx += 1)
@@ -1462,22 +1462,8 @@ void vvp_fun_intermodpath::recv_vec4(vvp_net_ptr_t port, const vvp_vector4_t&bit
                               vvp_context_t)
 {
       if (selected_ >= 0) {
-	    if (port.port() > 0) return;
-	    assert(bit.size() == cur_vec4_.size());
-	    vvp_bit4_t was = cur_vec4_.value(selected_);
-	    vvp_bit4_t now = bit.value(selected_);
-	    cur_vec4_ = bit;
-	      // The other bits are not delayed: pass them on now, with the
-	      // selected bit as the load holds it.
-	    vvp_vector4_t pass = bit;
-	    pass.set_bit(selected_, out_vec4_.value(selected_));
-	    if (! pass.eeq(out_vec4_)) {
-		  out_vec4_ = pass;
-		  net_->send_vec4(out_vec4_, 0);
-	    }
-	    if (was != now)
-		  schedule_generic(this, delay_from_edge(was, now, delay_), false);
-	    return;
+            recv_vec8(port, vvp_vector8_t(bit, 6, 6));
+            return;
       }
       if (transparent_) {
             recv_vec8(port, vvp_vector8_t(bit, 6, 6));
@@ -1528,6 +1514,24 @@ void vvp_fun_intermodpath::recv_vec4(vvp_net_ptr_t port, const vvp_vector4_t&bit
 
 void vvp_fun_intermodpath::recv_vec8(vvp_net_ptr_t port, const vvp_vector8_t&bit)
 {
+      if (selected_ >= 0) {
+            if (port.port() > 0) return;
+            assert(bit.size() == cur_vec4_.size());
+            vvp_bit4_t was = cur_vec4_.value(selected_);
+            vvp_bit4_t now = bit.value(selected_).value();
+            cur_vec4_ = reduce4(bit);
+              // Preserve the strength of the unnamed bits, and keep the
+              // selected bit as the load holds it until its delay expires.
+            vvp_vector8_t pass = bit;
+            pass.set_bit(selected_, out_vec8_.value(selected_));
+            if (! pass.eeq(out_vec8_)) {
+                  out_vec8_ = pass;
+                  net_->send_vec8(out_vec8_);
+            }
+            if (was != now)
+                  schedule_generic(this, delay_from_edge(was, now, delay_), false);
+            return;
+      }
       if (!transparent_) {
             vvp_net_fun_t::recv_vec8(port, bit);
             return;
@@ -1557,11 +1561,11 @@ void vvp_fun_intermodpath::run_run()
 {
       if (selected_ >= 0) {
 	      // Like the one-bit path, deliver the latest value of the bit.
-	    vvp_vector4_t next = out_vec4_;
-	    next.set_bit(selected_, cur_vec4_.value(selected_));
-	    if (! next.eeq(out_vec4_)) {
-		  out_vec4_ = next;
-		  net_->send_vec4(out_vec4_, 0);
+	    vvp_vector8_t next = out_vec8_;
+	    next.set_bit(selected_, vvp_scalar_t(cur_vec4_.value(selected_), 6, 6));
+	    if (! next.eeq(out_vec8_)) {
+		  out_vec8_ = next;
+		  net_->send_vec8(out_vec8_);
 	    }
 	    return;
       }

@@ -1,0 +1,8 @@
+{
+    "type": "normal",
+    "source": "interconnect_selected_strength.v",
+    "iverilog-args": [
+        "-g2012",
+        "-ginterconnect"
+    ]
+}

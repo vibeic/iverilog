@@ -1874,3 +1874,4 @@ interconnect_inout_vector_partial_source	normal,-g2012,-ginterconnect	ivltests g
 interconnect_inout_vector_partial_inner	normal,-g2012,-ginterconnect	ivltests gold=interconnect_inout_vector_partial_inner-vvp-stdout.gold
 interconnect_vector_wide_link	normal,-g2012,-ginterconnect	ivltests gold=interconnect_vector_wide_link-vvp-stdout.gold
 interconnect_whole_vector_port	normal,-g2012,-ginterconnect	ivltests gold=interconnect_whole_vector_port-vvp-stdout.gold
+interconnect_selected_strength	normal,-g2012,-ginterconnect	ivltests
