@@ -287,7 +287,7 @@ class vvp_fun_intermodpath  : public vvp_net_fun_t, private vvp_gen_event_s {
 	// Selected-bit path: the bit it delays, and the value its load
 	// holds (cur_vec4_ is the latest input).
       int selected_;
-      vvp_vector4_t out_vec4_;
+      vvp_vector8_t out_vec8_;
       intermodpath_scalar_state*scalar_;
       bool width_known_;
 
