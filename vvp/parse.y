@@ -1237,6 +1237,8 @@ modpath_src
       { compile_modpath_src(modpath_dst, 0, $1, $3, 0, $5, false); }
   | symbol '(' numbers '?' ')' symbol
       { compile_modpath_src(modpath_dst, 0, $1, $3, 0, $6, true); }
+  | symbol '(' numbers '?' symbol ')' symbol T_STRING
+      { compile_modpath_src(modpath_dst, 0, $1, $3, $5, 0, $7, $8); delete[] $8; }
   | symbol '(' numbers '?' symbol ')' symbol
       { compile_modpath_src(modpath_dst, 0, $1, $3, $5, 0, $7); }
   | symbol '(' numbers '?' symbol T_STRING ')' symbol
@@ -1247,6 +1249,8 @@ modpath_src
       { compile_modpath_src(modpath_dst, '+', $1, $4, 0, $6, false); }
   | symbol '+' '(' numbers '?' ')' symbol
       { compile_modpath_src(modpath_dst, '+', $1, $4, 0, $7, true); }
+  | symbol '+' '(' numbers '?' symbol ')' symbol T_STRING
+      { compile_modpath_src(modpath_dst, '+', $1, $4, $6, 0, $8, $9); delete[] $9; }
   | symbol '+' '(' numbers '?' symbol ')' symbol
       { compile_modpath_src(modpath_dst, '+', $1, $4, $6, 0, $8); }
   | symbol '+' '(' numbers '?' symbol T_STRING ')' symbol
@@ -1257,6 +1261,8 @@ modpath_src
       { compile_modpath_src(modpath_dst, '-', $1, $4, 0, $6, false); }
   | symbol '-' '(' numbers '?' ')' symbol
       { compile_modpath_src(modpath_dst, '-', $1, $4, 0, $7, true); }
+  | symbol '-' '(' numbers '?' symbol ')' symbol T_STRING
+      { compile_modpath_src(modpath_dst, '-', $1, $4, $6, 0, $8, $9); delete[] $9; }
   | symbol '-' '(' numbers '?' symbol ')' symbol
       { compile_modpath_src(modpath_dst, '-', $1, $4, $6, 0, $8); }
   | symbol '-' '(' numbers '?' symbol T_STRING ')' symbol
