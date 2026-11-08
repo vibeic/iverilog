@@ -1587,12 +1587,10 @@ NetExpr* PEBComp::elaborate_expr(Design*des, NetScope*scope,
 	  case 'E': /* === */
 	  case 'N': /* !== */
 	    if (lp->expr_type() == IVL_VT_REAL ||
-		lp->expr_type() == IVL_VT_STRING ||
-		rp->expr_type() == IVL_VT_REAL ||
-		rp->expr_type() == IVL_VT_STRING) {
+		rp->expr_type() == IVL_VT_REAL) {
 		  cerr << get_fileline() << ": error: "
 		       << human_readable_op(op_)
-		       << " operator may not have REAL or STRING operands."
+		       << " operator may not have REAL operands."
 		       << endl;
 		  des->errors += 1;
 		  return 0;
@@ -1600,12 +1598,15 @@ NetExpr* PEBComp::elaborate_expr(Design*des, NetScope*scope,
 	    break;
 	  case 'w': /* ==? */
 	  case 'W': /* !=? */
-	    if ((lp->expr_type() != IVL_VT_BOOL && lp->expr_type() != IVL_VT_LOGIC) ||
-		(rp->expr_type() != IVL_VT_BOOL && rp->expr_type() != IVL_VT_LOGIC)) {
+	    if (((left_->expr_type() != IVL_VT_BOOL) &&
+	         (left_->expr_type() != IVL_VT_LOGIC)) ||
+		((right_->expr_type() != IVL_VT_BOOL) &&
+	         (right_->expr_type() != IVL_VT_LOGIC))) {
 		  cerr << get_fileline() << ": error: "
 		       << human_readable_op(op_)
-		       << " operator may only have INTEGRAL operands."
-		       << endl;
+		       << " operator may only have INTEGRAL operands, given '"
+		       << left_->expr_type() << "' and '" << right_->expr_type()
+		       << "'." << endl;
 		  des->errors += 1;
 		  return 0;
 	    }
@@ -4217,19 +4218,21 @@ unsigned PECallFunction::elaborate_arguments_(Design*des, NetScope*scope,
 NetExpr* PECallFunction::elaborate_class_method_net_(Design*des, NetScope*scope,
 						     NetNet*net, const netclass_t*class_type,
 						     perm_string method_name,
-						     const vector<named_pexpr_t>*src_parms) const
+						     const vector<named_pexpr_t>*src_parms,
+						     bool nonvirtual) const
 {
       NetESignal*ethis = new NetESignal(net);
       ethis->set_line(*this);
       return elaborate_class_method_net_this_(des, scope, ethis, class_type,
-						method_name, src_parms);
+						method_name, src_parms, nonvirtual);
 }
 
 NetExpr* PECallFunction::elaborate_class_method_net_this_(Design*des, NetScope*scope,
 							  NetExpr* this_expr,
 							  const netclass_t*class_type,
 							  perm_string method_name,
-							  const vector<named_pexpr_t>*src_parms) const
+							  const vector<named_pexpr_t>*src_parms,
+							  bool nonvirtual) const
 {
       NetScope*method = class_type->method_from_name(method_name);
 
@@ -4262,8 +4265,18 @@ NetExpr* PECallFunction::elaborate_class_method_net_this_(Design*des, NetScope*s
 
       elaborate_arguments_(des, scope, def, false, parms, 1, src_parms);
 
+	// A call to a virtual method is bound to the virtual declaration
+	// of the method. That is where the run-time dispatch to the
+	// override that matches the class of the object happens.
+      NetScope*callee = method;
+      if (!nonvirtual) {
+	    if (NetScope*root = netclass_t::virtual_root(method))
+		  callee = root;
+      }
+
       NetESignal*eres = new NetESignal(res);
-      NetEUFunc*call = new NetEUFunc(scope, method, eres, parms, false);
+      NetEUFunc*call = new NetEUFunc(scope, callee, eres, parms, false);
+      call->set_nonvirtual(nonvirtual);
       call->set_line(*this);
       return call;
 }
@@ -4698,8 +4711,11 @@ NetExpr* PECallFunction::elaborate_expr_method_(Design*des, NetScope*scope,
 	    NetNet*net = search_results.net;
 	    const netclass_t*class_type = dynamic_cast<const netclass_t*>(search_results.type);
 	    ivl_assert(*this, class_type);
+	    // A call through super is not virtual.
+	    bool nonvirtual = !search_results.path_head.empty()
+		  && search_results.path_head.back().name == "#";
 	    return elaborate_class_method_net_(des, scope, net, class_type,
-					       method_name, nullptr);
+					       method_name, nullptr, nonvirtual);
       }
 
       // String methods.

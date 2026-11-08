@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2007-2025 Stephen Williams (steve@icarus.com)
+ * Copyright (c) 2007-2026 Stephen Williams (steve@icarus.com)
  *
  *    This source code is free software; you can redistribute it
  *    and/or modify it in source code form under the terms of the GNU
@@ -55,7 +55,9 @@ double sdf_timescale = 1.0e-9;
 /* SDF delay values are expressed in the SDF file's own timescale, but
    vpi_put_delays() with vpiScaledRealTime interprets them in the time units
    of the module that contains the annotated object, so convert between the
-   two. The current cell is the module whose paths are being annotated. */
+   two. IOPATH uses the CELL being processed; INTERCONNECT uses the module
+   containing its destination port. Neither need have the same `timescale
+   as the scope passed to $sdf_annotate. */
 static double sdf_delay_scale(vpiHandle scope)
 {
       if (scope == 0) scope = sdf_scope;
@@ -393,7 +395,7 @@ static void sdf_interconnect_delays_one(const struct interconnect_port_s*port1,
 	    delay_vals[idx].type = vpiScaledRealTime;
 	    if (delval_list->val[idx].defined) {
 		  double val = delval_list->val[idx].value
-		                * sdf_delay_scale(sdf_cur_cell);
+		                * sdf_delay_scale(vpi_handle(vpiScope, intermodpath));
 		  if (sdf_flag_inform) vpi_printf("SDF INFO: %s:%d: Putting delay: %f for index %d\n",
 		                                  sdf_fname, sdf_lineno, val, idx);
 		  if (sdf_delay_increment)
@@ -866,7 +868,6 @@ static int sdf_cond_eval(const struct sdf_cond_node_s*node, unsigned long vals)
 struct sdf_cond_fn_s {
       char*text;              /* The key, the condition text. */
       int ok;                 /* 0 if the text cannot be evaluated. */
-      int scalar;             /* A bare source identifier, not equivalent logic. */
       unsigned nvars;         /* The support ... */
       char**vars;             /* ... sorted by strcmp(). */
       unsigned char*table;    /* 1<<nvars values, 0 or 1. */
@@ -903,7 +904,6 @@ static void sdf_cond_tabulate(struct sdf_cond_fn_s*fn)
 	    return;
       }
 
-      fn->scalar = node->op == SDF_COND_VAR;
       lim = 1UL << ps.nvars;
       full = malloc(lim);
       for (vals = 0 ; vals < lim ; vals += 1)
@@ -1021,7 +1021,9 @@ static int sdf_cond_same(const struct sdf_cond_fn_s*a,
  *
  *   COND annotates the if() path(s) whose condition is the COND
  *   expression. A bare scalar identifier matches its original source
- *   identifier; compound expressions compare as logic (sdf_cond_same()).
+ *   identifier. Supported comparison and ordered AND expressions match their
+ *   original source keys; other compound expressions compare as logic only
+ *   against paths without a comparison/AND key (sdf_cond_same()).
  *   It never annotates an ifnone or unconditional path. A COND
  *   that is the condition of no if() path is an SDF ERROR. If some
  *   if() conditions could not be compared (they have no condition
@@ -1039,7 +1041,8 @@ static void sdf_cond_iopath_delays_one(int vpi_edge, const char*src,
                                        const char*dst,
                                        const struct sdf_delval_list_s*delval_list,
                                        const int sdf_lineno,
-                                       const struct sdf_cond_fn_s*cond)
+                                       const struct sdf_cond_fn_s*cond,
+                                       const char*condition_key)
 {
       const char*cond_kind = cond ? "COND" : "CONDELSE";
       vpiHandle iter, path;
@@ -1106,15 +1109,19 @@ static void sdf_cond_iopath_delays_one(int vpi_edge, const char*src,
 		  int same = -1;
 		  if (kind[idx] != SDF_PATH_CONDIT)
 			continue;
-		  text = vpi_get_str(_vpiModPathCondition, paths[idx]);
-		  if (cond->scalar) {
-			/* A bare COND preserves source identity even when
-			   optimization makes a compound condition equivalent. */
-			const char*key = vpi_get_str(_vpiModPathConditionKey, paths[idx]);
-			same = key ? strcmp(key, cond->vars[0]) == 0 : (text ? 0 : -1);
-		  } else if (text) {
-			same = sdf_cond_same(cond, sdf_cond_lookup(text));
-		  }
+                  const char*key = vpi_get_str(_vpiModPathConditionKey, paths[idx]);
+                  if (condition_key) {
+                        /* Source identities preserve comparison type, scalar
+                           width and ordered AND grouping before optimization. */
+                        same = key ? strcmp(key, condition_key) == 0 : 0;
+                  } else if (key && key[0] == ' ') {
+                        /* An unsupported identity must not alias an upstream
+                           comparison or AND tree through Boolean equivalence. */
+                        same = 0;
+                  } else {
+                        text = vpi_get_str(_vpiModPathCondition, paths[idx]);
+                        if (text) same = sdf_cond_same(cond, sdf_cond_lookup(text));
+                  }
 		  if (same > 0) {
 			pick[idx] = 1;
 			n_pick += 1;
@@ -1208,7 +1215,8 @@ static void sdf_cond_iopath_delays_one(int vpi_edge, const char*src,
 
 void sdf_cond_iopath_delays(int vpi_edge, const char*src, const char*dst,
                             const struct sdf_delval_list_s*delval_list,
-                            const int sdf_lineno, const char*cond_text)
+                            const int sdf_lineno, const char*cond_text,
+                            const char*condition_key)
 {
       const struct sdf_cond_fn_s*cond = cond_text ? sdf_cond_lookup(cond_text) : 0;
       unsigned idx;
@@ -1216,7 +1224,7 @@ void sdf_cond_iopath_delays(int vpi_edge, const char*src, const char*dst,
       for (idx = 0 ; idx < sdf_cur_cells_cnt ; idx += 1) {
 	    sdf_cur_cell = sdf_cur_cells[idx];
 	    sdf_cond_iopath_delays_one(vpi_edge, src, dst, delval_list,
-	                               sdf_lineno, cond);
+	                               sdf_lineno, cond, condition_key);
       }
 }
 

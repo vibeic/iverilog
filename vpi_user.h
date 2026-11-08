@@ -413,7 +413,8 @@ typedef struct t_vpi_delay  {
    (not ifnone); vpi_get_str() returns that condition as a canonical
    expression (see ivl_path_condit_text), or NULL if there is none. */
 #define _vpiModPathCondition 0x1000005
-/* Original bare scalar condition identifier, independent of optimized logic. */
+/* Original scalar or comparison/AND source identity, independent of optimized
+   logic. Expression keys start with a space and preserve operand grouping. */
 #define _vpiModPathConditionKey 0x1000006
 
 /* DELAY MODES */

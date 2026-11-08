@@ -112,11 +112,13 @@ extern void sdf_iopath_delays(int vpi_edge, const char*src, const char*dst,
 /* Conditional IOPATH: (COND <expr> (IOPATH ...)) and (CONDELSE (IOPATH ...)).
  * cond_text is the COND expression in the canonical form of
  * ivl_path_condit_text(), or nil for CONDELSE. A COND annotates the
- * if() path(s) whose condition is equivalent to the expression, a
+ * if() path(s) selected by source identity when condition_key is present,
+ * otherwise by equivalent supported Boolean text. A
  * CONDELSE the ifnone path(s); see sys_sdf.c for the details. */
 extern void sdf_cond_iopath_delays(int vpi_edge, const char*src, const char*dst,
                                    const struct sdf_delval_list_s*delval,
-                                   const int sdf_lineno, const char*cond_text);
+                                   const int sdf_lineno, const char*cond_text,
+                                   const char*condition_key);
 
 extern void sdf_interconnect_delays(struct interconnect_port_s port1,
                                     struct interconnect_port_s port2,

@@ -866,6 +866,10 @@ class PEBinary : public PExpr {
       explicit PEBinary(char op, PExpr*l, PExpr*r);
       ~PEBinary() override;
 
+      char peek_opcode() const { return op_; }
+      const PExpr* peek_left() const { return left_; }
+      const PExpr* peek_right() const { return right_; }
+
       virtual void dump(std::ostream&out) const override;
 
       virtual void declare_implicit_nets(LexicalScope*scope, NetNet::Type type) override;
@@ -1118,13 +1122,15 @@ class PECallFunction : public PExpr {
       NetExpr* elaborate_class_method_net_(Design*des, NetScope*scope,
 					   NetNet*net, const netclass_t*class_type,
 					   perm_string method_name,
-					   const std::vector<named_pexpr_t>*src_parms) const;
+					   const std::vector<named_pexpr_t>*src_parms,
+					   bool nonvirtual = false) const;
 
       NetExpr* elaborate_class_method_net_this_(Design*des, NetScope*scope,
 						NetExpr* this_expr,
 						const netclass_t*class_type,
 						perm_string method_name,
-						const std::vector<named_pexpr_t>*src_parms) const;
+						const std::vector<named_pexpr_t>*src_parms,
+						bool nonvirtual = false) const;
 
       NetExpr* elaborate_expr_method_chained_(Design*des, NetScope*scope,
 					     symbol_search_results&search_results) const;

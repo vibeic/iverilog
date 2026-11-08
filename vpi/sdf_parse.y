@@ -1,7 +1,7 @@
 
 %{
 /*
- * Copyright (c) 1998-2023 Stephen Williams (steve@icarus.com)
+ * Copyright (c) 1998-2026 Stephen Williams (steve@icarus.com)
  *
  *    This source code is free software; you can redistribute it
  *    and/or modify it in source code form under the terms of the GNU
@@ -83,6 +83,53 @@ static char* local_condition_name(char*text)
       return unescape_identifier(text);
 }
 
+/* Match the compiler's source identity without evaluating the condition.
+   Leading space distinguishes expression keys from all identifier names.
+   Length-delimited names and binary nodes preserve operand order and grouping.
+   This helper consumes both input keys, including on unsupported expressions. */
+static char* cond_text_binary(char*left, const char*op, char*right);
+
+static struct sdf_cond_expr_s condition_binary(char op, const char*text_op,
+                                              struct sdf_cond_expr_s left,
+                                              struct sdf_cond_expr_s right)
+{
+      struct sdf_cond_expr_s result = {SDF_COND_UNSUPPORTED, 0, 0, 0};
+      if (op == 'e' && left.kind == SDF_COND_NAME
+          && right.kind == SDF_COND_CONSTANT) {
+            char length[3*sizeof(size_t)+1];
+            size_t name_len = strlen(left.key);
+            size_t length_len;
+            sprintf(length, "%zu", name_len);
+            length_len = strlen(length);
+            if (name_len <= (size_t)-1 - length_len - 5) {
+                  result.key = malloc(name_len + length_len + 5);
+                  if (result.key) {
+                        sprintf(result.key, " E%s:%s%c", length, left.key,
+                                right.value ? '1' : '0');
+                        result.kind = SDF_COND_EXPRESSION;
+                  }
+            }
+      } else if (op == 'a' && left.kind == SDF_COND_EXPRESSION
+                 && right.kind == SDF_COND_EXPRESSION) {
+            size_t left_len = strlen(left.key);
+            size_t right_len = strlen(right.key);
+            if (right_len <= (size_t)-1 - 3
+                && left_len <= (size_t)-1 - right_len - 3) {
+                  result.key = malloc(left_len + right_len + 3);
+                  if (result.key) {
+                        memcpy(result.key, " A", 2);
+                        memcpy(result.key + 2, left.key, left_len);
+                        memcpy(result.key + 2 + left_len, right.key, right_len + 1);
+                        result.kind = SDF_COND_EXPRESSION;
+                  }
+            }
+      }
+      result.text = cond_text_binary(left.text, text_op, right.text);
+      free(left.key);
+      free(right.key);
+      return result;
+}
+
 /* This is the hierarchy separator to use. */
 char sdf_use_hchar = '.';
 
@@ -150,6 +197,7 @@ static char* cond_text_unary(const char*op, char*arg)
       struct port_with_edge_s port_with_edge;
       struct sdf_delval_list_s delval_list;
       struct interconnect_port_s interconnect_port;
+      struct sdf_cond_expr_s condition;
 };
 
 %token K_ABSOLUTE K_CELL K_CELLTYPE K_COND K_CONDELSE K_DATE K_DELAYFILE
@@ -168,7 +216,7 @@ static char* cond_text_unary(const char*op, char*arg)
 %token <real_val> REAL_NUMBER
 %token <int_val> INTEGER
 
-%destructor { free($$); } conditional_port_expr cond_primary
+%destructor { free($$.key); free($$.text); } conditional_port_expr cond_primary
 %type <string_val> celltype
 %type <string_val> cell_instance
 %type <string_val> hierarchical_identifier
@@ -184,7 +232,7 @@ static char* cond_text_unary(const char*op, char*arg)
 
 %type <delval_list> delval_list
 
-%type <string_val> conditional_port_expr cond_primary
+%type <condition> conditional_port_expr cond_primary
 %type <int_val> scalar_constant
 
 %left K_LOR
@@ -444,26 +492,26 @@ del_def
 	           sdf_parse_path, @2.first_line); }
   | '(' K_COND conditional_port_expr
     '(' K_IOPATH port_spec port_instance delval_list ')' ')'
-      { if ($3)
+      { if ($3.text)
             sdf_cond_iopath_delays($6.vpi_edge, $6.string_val, $7, &$8,
-                                   @2.first_line, $3);
+                                   @2.first_line, $3.text, $3.key);
         else if (sdf_flag_warning)
             vpi_printf("SDF WARNING: %s:%d: COND not supported.\n",
                        sdf_parse_path, @2.first_line);
-	free($3);
+	free($3.key); free($3.text);
 	free($6.string_val);
 	free($7);
       }
   | '(' K_COND QSTRING conditional_port_expr
     '(' K_IOPATH port_spec port_instance delval_list ')' ')'
-      { if ($4)
+      { if ($4.text)
             sdf_cond_iopath_delays($7.vpi_edge, $7.string_val, $8, &$9,
-                                   @2.first_line, $4);
+                                   @2.first_line, $4.text, $4.key);
         else if (sdf_flag_warning)
             vpi_printf("SDF WARNING: %s:%d: COND not supported.\n",
                        sdf_parse_path, @2.first_line);
 	free($3);
-	free($4);
+	free($4.key); free($4.text);
 	free($7.string_val);
 	free($8);
       }
@@ -472,7 +520,7 @@ del_def
 	           sdf_parse_path, @2.first_line); }
   | '(' K_CONDELSE '(' K_IOPATH port_spec port_instance delval_list ')' ')'
       { sdf_cond_iopath_delays($5.vpi_edge, $5.string_val, $6, &$7,
-                               @2.first_line, 0);
+                               @2.first_line, 0, 0);
 	free($5.string_val);
 	free($6);
       }
@@ -561,48 +609,56 @@ conditional_port_expr
   : cond_primary
       { $$ = $1; }
   | conditional_port_expr K_LAND conditional_port_expr
-      { $$ = cond_text_binary($1, "&&", $3); }
+      { $$ = condition_binary('a', "&&", $1, $3); }
   | conditional_port_expr K_LOR conditional_port_expr
-      { $$ = cond_text_binary($1, "||", $3); }
+      { $$ = condition_binary(0, "||", $1, $3); }
   | conditional_port_expr '&' conditional_port_expr
-      { $$ = cond_text_binary($1, "&", $3); }
+      { $$ = condition_binary(0, "&", $1, $3); }
   | conditional_port_expr '|' conditional_port_expr
-      { $$ = cond_text_binary($1, "|", $3); }
+      { $$ = condition_binary(0, "|", $1, $3); }
   | conditional_port_expr '^' conditional_port_expr
-      { $$ = cond_text_binary($1, "^", $3); }
+      { $$ = condition_binary(0, "^", $1, $3); }
   | conditional_port_expr K_EQ conditional_port_expr
-      { $$ = cond_text_binary($1, "==", $3); }
+      { $$ = condition_binary('e', "==", $1, $3); }
   | conditional_port_expr K_NE conditional_port_expr
-      { $$ = cond_text_binary($1, "!=", $3); }
+      { $$ = condition_binary(0, "!=", $1, $3); }
   | conditional_port_expr K_CEQ conditional_port_expr
-      { $$ = cond_text_binary($1, "===", $3); }
+      { $$ = condition_binary(0, "===", $1, $3); }
   | conditional_port_expr K_CNE conditional_port_expr
-      { $$ = cond_text_binary($1, "!==", $3); }
+      { $$ = condition_binary(0, "!==", $1, $3); }
   ;
 
 cond_primary
   : hierarchical_identifier
       { char*name = local_condition_name($1);
-        $$ = name ? cond_text_name(name) : 0; }
+        $$.kind = name ? SDF_COND_NAME : SDF_COND_UNSUPPORTED;
+        $$.key = name ? strdup(name) : 0;
+        $$.value = 0;
+        $$.text = name ? cond_text_name(name) : 0;
+      }
   | hierarchical_identifier '[' INTEGER ']'
       { char*name = local_condition_name($1);
-        $$ = name ? cond_text_name(name) : 0;
-        if ($$) {
-              size_t len = strlen($$) + 32;
+        $$.kind = SDF_COND_UNSUPPORTED; $$.key = 0; $$.value = 0;
+        $$.text = name ? cond_text_name(name) : 0;
+        if ($$.text) {
+              size_t len = strlen($$.text) + 32;
               char*selected = malloc(len);
-              snprintf(selected, len, "%s[%lu]", $$, $3);
-              free($$);
-              $$ = selected;
+              snprintf(selected, len, "%s[%lu]", $$.text, $3);
+              free($$.text);
+              $$.text = selected;
         }
       }
   | scalar_constant
-      { $$ = strdup($1 ? "1'b1" : "1'b0"); }
+      { $$.kind = SDF_COND_CONSTANT; $$.key = 0; $$.value = $1;
+        $$.text = strdup($1 ? "1'b1" : "1'b0"); }
   | '(' conditional_port_expr ')'
       { $$ = $2; }
   | '!' cond_primary
-      { $$ = cond_text_unary("!", $2); }
+      { $$.kind = SDF_COND_UNSUPPORTED; $$.key = 0; $$.value = 0;
+        $$.text = cond_text_unary("!", $2.text); free($2.key); }
   | '~' cond_primary
-      { $$ = cond_text_unary("~", $2); }
+      { $$.kind = SDF_COND_UNSUPPORTED; $$.key = 0; $$.value = 0;
+        $$.text = cond_text_unary("~", $2.text); free($2.key); }
   ;
 
 equality_operator
