@@ -1113,3 +1113,5 @@ sdf_cond_vlog95	vvp_tests/sdf_cond_vlog95.json
 
 sdf_cond_bit_select	vvp_tests/sdf_cond_bit_select.json
 sdf_cond_bitwise_select	vvp_tests/sdf_cond_bitwise_select.json
+
+interconnect_continuous_output_alias	vvp_tests/interconnect_continuous_output_alias.json

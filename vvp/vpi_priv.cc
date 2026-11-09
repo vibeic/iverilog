@@ -1617,6 +1617,15 @@ static vvp_net_t*interconnect_output_bit(vvp_net_ptr_t input, unsigned bit,
       } else if (const auto*concat = dynamic_cast<vvp_fun_concat*>(input.ptr()->fun)) {
             if (bit >= concat->input_width(input.port())) return nullptr;
             output = concat->input_offset(input.port()) + bit;
+      } else if (dynamic_cast<vvp_fun_bufz*>(input.ptr()->fun)
+                 && !dynamic_cast<vvp_fun_buft*>(input.ptr()->fun)) {
+              // A continuous assignment can retain a BUFZ between a scalar
+              // output port and the concat driving a vector output port.
+              // It preserves the bit identity (including Z); keep it in the
+              // circuit and search through it, rather than treating it as
+              // an unrelated logic gate. Port BUFTs remain route boundaries.
+            if (input.port() != 0) return nullptr;
+            output = bit;
       } else if (const auto*part = dynamic_cast<vvp_fun_part_sa*>(input.ptr()->fun)) {
             if (bit < part->get_base() || bit - part->get_base() >= part->get_wid())
                   return nullptr;
