@@ -1,0 +1,12 @@
+(DELAYFILE
+ (SDFVERSION "3.0")
+ (TIMESCALE 1ns)
+ (CELL
+  (CELLTYPE "ap_wrapper")
+  (INSTANCE)
+  (DELAY (ABSOLUTE
+   (INTERCONNECT v.Z[3] P[8] (10) (10))
+   (INTERCONNECT v.Z[4] P[9] (11) (11))
+  ))
+ )
+)

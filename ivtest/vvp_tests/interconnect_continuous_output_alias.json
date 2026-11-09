@@ -1,0 +1,10 @@
+{
+  "type": "normal",
+  "source": "interconnect_continuous_output_alias.v",
+  "iverilog-args": [
+    "-g2012",
+    "-gspecify",
+    "-ginterconnect"
+  ],
+  "gold": "interconnect_continuous_output_alias"
+}

@@ -1,0 +1,11 @@
+(DELAYFILE
+ (SDFVERSION "3.0")
+ (TIMESCALE 1ns)
+ (CELL
+  (CELLTYPE "af_wrapper")
+  (INSTANCE)
+  (DELAY (ABSOLUTE
+   (INTERCONNECT u.Z R[0] (2) (2))
+  ))
+ )
+)
