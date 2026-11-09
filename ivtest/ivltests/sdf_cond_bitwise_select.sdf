@@ -1,0 +1,10 @@
+(DELAYFILE
+ (SDFVERSION "3.0") (DESIGN "top") (DIVIDER .) (TIMESCALE 1ps)
+ (CELL (CELLTYPE "selected_cell") (INSTANCE dut)
+  (DELAY (ABSOLUTE
+   (COND DM[3]==1'b1 & DM[5]==1'b0 (IOPATH A Z (3) (5)))
+   (COND DM[3]==1'b0 & DM[5]==1'b1 (IOPATH A Z (7) (11))))))
+ (CELL (CELLTYPE "selected_cell") (INSTANCE ascending)
+  (DELAY (ABSOLUTE
+   (COND DM[3]==1'b1 & DM[5]==1'b0 (IOPATH A Z (3) (5)))
+   (COND DM[3]==1'b0 & DM[5]==1'b1 (IOPATH A Z (7) (11)))))))
