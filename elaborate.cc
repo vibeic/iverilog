@@ -7525,13 +7525,37 @@ static void spec_path_condit_name(perm_string name, std::ostream&out)
  * same as the Verilog expression over 0/1 port values; anything else
  * returns false and the path gets no condition text.
  */
-static bool spec_path_condit_text(const NetExpr*expr, std::ostream&out)
+// A one-bit constant select is still a one-bit condition operand. Keep its
+// declared label (not the internal, zero-based offset) in the SDF predicate.
+static const NetESignal* spec_path_condition_bit(const NetExpr*expr, long&index)
+{
+      const NetESelect*select = dynamic_cast<const NetESelect*>(expr);
+      if (!select || select->expr_width() != 1) return nullptr;
+      const NetESignal*sig = dynamic_cast<const NetESignal*>(select->sub_expr());
+      const NetEConst*base = dynamic_cast<const NetEConst*>(select->select());
+      if (!sig || sig->word_index() || sig->sig()->packed_dimensions() != 1
+          || !base || !base->value().is_defined()) return nullptr;
+      long offset = base->value().as_long();
+      if (offset < 0 || (unsigned long)offset >= sig->vector_width()) return nullptr;
+      index = sig->lsi() + (sig->msi() >= sig->lsi() ? offset : -offset);
+      return sig;
+}
+
+static bool spec_path_condit_text(const NetExpr*expr, std::ostream&out,
+                                  bool comparison_operand = false)
 {
       if (const NetESignal*sig = dynamic_cast<const NetESignal*>(expr)) {
 	    if (sig->expr_width() != 1 || sig->word_index())
 		  return false;
 	    spec_path_condit_name(sig->name(), out);
 	    return true;
+      }
+
+      long index;
+      if (const NetESignal*sig = comparison_operand ? spec_path_condition_bit(expr, index) : nullptr) {
+            spec_path_condit_name(sig->name(), out);
+            out << "[" << index << "]";
+            return true;
       }
 
       if (const NetEConst*con = dynamic_cast<const NetEConst*>(expr)) {
@@ -7589,10 +7613,12 @@ static bool spec_path_condit_text(const NetExpr*expr, std::ostream&out)
 	    if (bitwise && bin->expr_width() != 1)
 		  return false;
 	    out << "(";
-	    if (! spec_path_condit_text(bin->left(), out))
+	    const bool selected_compare = bin->op() == 'e'
+                  && bin->left()->expr_width() == 1 && bin->right()->expr_width() == 1;
+	    if (! spec_path_condit_text(bin->left(), out, selected_compare))
 		  return false;
 	    out << ")" << op << "(";
-	    if (! spec_path_condit_text(bin->right(), out))
+	    if (! spec_path_condit_text(bin->right(), out, selected_compare))
 		  return false;
 	    out << ")";
 	    return true;
