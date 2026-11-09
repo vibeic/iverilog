@@ -1,0 +1,3 @@
+SDF ERROR: ivltests/interconnect_output_alias_boundaries_bad.sdf:8: Could not find intermodpath!
+SDF ERROR: ivltests/interconnect_output_alias_boundaries_bad.sdf:9: Could not find intermodpath!
+PASSED

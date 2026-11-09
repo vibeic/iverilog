@@ -1,0 +1,12 @@
+{
+  "type": "normal",
+  "source": "interconnect_output_alias_boundaries.v",
+  "iverilog-args": [
+    "-g2012",
+    "-gspecify",
+    "-ginterconnect",
+    "-s",
+    "top"
+  ],
+  "gold": "interconnect_output_alias_boundaries"
+}

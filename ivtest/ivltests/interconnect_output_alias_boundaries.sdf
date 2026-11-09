@@ -1,0 +1,28 @@
+(DELAYFILE
+ (SDFVERSION "3.0")
+ (TIMESCALE 1ns)
+ (CELL
+  (CELLTYPE "ab_source")
+  (INSTANCE s)
+  (DELAY (ABSOLUTE
+   (IOPATH D Z (5) (5))
+  ))
+ )
+ (CELL
+  (CELLTYPE "ab_relay")
+  (INSTANCE relay_u)
+  (DELAY (ABSOLUTE
+   (IOPATH I O (3) (3))
+  ))
+ )
+ (CELL
+  (CELLTYPE "ab_wrapper")
+  (INSTANCE)
+  (DELAY (ABSOLUTE
+   (INTERCONNECT s.Z T[0] (2) (2))
+   (INTERCONNECT s.Z T[1] (4) (4))
+   (INTERCONNECT s.Z relay_u.I (2) (2))
+   (INTERCONNECT relay_u.O H[0] (3) (3))
+  ))
+ )
+)
