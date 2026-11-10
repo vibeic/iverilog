@@ -109,7 +109,7 @@ static struct sdf_cond_expr_s condition_binary(char op, const char*text_op,
                         result.kind = SDF_COND_EXPRESSION;
                   }
             }
-      } else if (op == 'a' && left.kind == SDF_COND_EXPRESSION
+      } else if ((op == 'a' || op == 'o') && left.kind == SDF_COND_EXPRESSION
                  && right.kind == SDF_COND_EXPRESSION) {
             size_t left_len = strlen(left.key);
             size_t right_len = strlen(right.key);
@@ -117,7 +117,7 @@ static struct sdf_cond_expr_s condition_binary(char op, const char*text_op,
                 && left_len <= (size_t)-1 - right_len - 3) {
                   result.key = malloc(left_len + right_len + 3);
                   if (result.key) {
-                        memcpy(result.key, " A", 2);
+                        memcpy(result.key, op == 'o' ? " O" : " A", 2);
                         memcpy(result.key + 2, left.key, left_len);
                         memcpy(result.key + 2 + left_len, right.key, right_len + 1);
                         result.kind = SDF_COND_EXPRESSION;
@@ -611,7 +611,7 @@ conditional_port_expr
   | conditional_port_expr K_LAND conditional_port_expr
       { $$ = condition_binary('a', "&&", $1, $3); }
   | conditional_port_expr K_LOR conditional_port_expr
-      { $$ = condition_binary(0, "||", $1, $3); }
+      { $$ = condition_binary('o', "||", $1, $3); }
   | conditional_port_expr '&' conditional_port_expr
       { $$ = condition_binary(0, "&", $1, $3); }
   | conditional_port_expr '|' conditional_port_expr
