@@ -158,6 +158,8 @@ br_gh1588_fail			vvp_tests/br_gh1588_fail.json
 br_gh1591a			vvp_tests/br_gh1591a.json
 br_gh1591b			vvp_tests/br_gh1591b.json
 br_gh1591c			vvp_tests/br_gh1591c.json
+br_gh1711a			vvp_tests/br_gh1711a.json
+br_gh1711b			vvp_tests/br_gh1711b.json
 br_gh1730			vvp_tests/br_gh1730.json
 br_gh1617			vvp_tests/br_gh1617.json
 br_gh1618			vvp_tests/br_gh1618.json
@@ -168,6 +170,7 @@ br_gh1692b			vvp_tests/br_gh1692b.json
 br_gh1692c			vvp_tests/br_gh1692c.json
 br_gh1692d			vvp_tests/br_gh1692d.json
 br_gh1751			vvp_tests/br_gh1751.json
+br_gh1758			vvp_tests/br_gh1758.json
 ca_time_real			vvp_tests/ca_time_real.json
 case1				vvp_tests/case1.json
 case2				vvp_tests/case2.json
@@ -266,6 +269,10 @@ func_return_real_inc_dec	vvp_tests/func_return_real_inc_dec.json
 func_return_vpi_select		vvp_tests/func_return_vpi_select.json
 function_escaped_name		vvp_tests/function_escaped_name.json
 function_escaped_name_strict	vvp_tests/function_escaped_name_strict.json
+function_name_block_fail		vvp_tests/function_name_block_fail.json
+function_name_shadowing		vvp_tests/function_name_shadowing.json
+function_name_typedef_fail	vvp_tests/function_name_typedef_fail.json
+function_name_variable_fail	vvp_tests/function_name_variable_fail.json
 gate_instance_array_shadow_fail	vvp_tests/gate_instance_array_shadow_fail.json
 gate_instance_function_shadow_fail	vvp_tests/gate_instance_function_shadow_fail.json
 gate_instance_hierarchy_shadow_fail	vvp_tests/gate_instance_hierarchy_shadow_fail.json
@@ -420,6 +427,16 @@ sdf_cond_escaped		vvp_tests/sdf_cond_escaped.json
 sdf_cond_fallback		vvp_tests/sdf_cond_fallback.json
 sdf_cond_ifnone			vvp_tests/sdf_cond_ifnone.json
 sdf_condelse_plain		vvp_tests/sdf_condelse_plain.json
+sdf_interconnect_increment	vvp_tests/sdf_interconnect_increment.json
+sdf_interconnect_increment_overflow	vvp_tests/sdf_interconnect_increment_overflow.json
+sdf_interconnect_increment_single	vvp_tests/sdf_interconnect_increment_single.json
+sdf_interconnect_increment_subtract	vvp_tests/sdf_interconnect_increment_subtract.json
+sdf_interconnect_increment_null	vvp_tests/sdf_interconnect_increment_null.json
+sdf_interconnect_increment_cardinality	vvp_tests/sdf_interconnect_increment_cardinality.json
+# Preserve raw INTERCONNECT values across annotation and VPI writes.
+sdf_interconnect_accumulated_state	vvp_tests/sdf_interconnect_accumulated_state.json
+sdf_interconnect_accumulated_coarse	vvp_tests/sdf_interconnect_accumulated_coarse.json
+sdf_interconnect_accumulated_range	vvp_tests/sdf_interconnect_accumulated_range.json
 sdf_interconnect1		vvp_tests/sdf_interconnect1.json
 sdf_interconnect2		vvp_tests/sdf_interconnect2.json
 sdf_interconnect3		vvp_tests/sdf_interconnect3.json
@@ -1154,3 +1171,5 @@ check_scope_cleanup_automatic	vvp_tests/check_scope_cleanup_automatic.json
 # Caller-specific input aliases must not specialize a reused module body.
 vlog95_port_alias_instance	vvp_tests/vlog95_port_alias_instance.json
 vlog95_port_alias_instance_nested	vvp_tests/vlog95_port_alias_instance_nested.json
+
+sdf_wildcard_ic_increment	vvp_tests/sdf_wildcard_ic_increment.json
