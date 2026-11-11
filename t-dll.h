@@ -544,6 +544,7 @@ struct ivl_net_logic_s {
 
 struct ivl_switch_s {
       ivl_switch_type_t type;
+      bool inout_bridge;
       unsigned width;
       unsigned part;
       unsigned offset;

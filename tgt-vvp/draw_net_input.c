@@ -162,6 +162,12 @@ static struct vvp_nexus_data*new_nexus_data(void)
 
 static int nexus_drive_is_strength_aware(ivl_nexus_ptr_t nptr);
 
+static int nexus_ptr_drives(ivl_nexus_ptr_t ptr)
+{
+      return ivl_nexus_ptr_drive0(ptr) != IVL_DR_HiZ
+	  || ivl_nexus_ptr_drive1(ptr) != IVL_DR_HiZ;
+}
+
 /*
  * Can the value on this nexus carry strengths other than the standard
  * "6" (strong)? This is the test draw_net_input_x() makes to mark a net
@@ -219,8 +225,7 @@ static int nexus_carries_strength(ivl_nexus_t nex)
 		  break;
 	    }
 
-	    if ((ivl_nexus_ptr_drive0(nptr) == IVL_DR_HiZ)
-		&& (ivl_nexus_ptr_drive1(nptr) == IVL_DR_HiZ))
+	    if (!nexus_ptr_drives(nptr))
 		  continue;
 
 	    if (nexus_drive_is_strength_aware(nptr))
@@ -309,6 +314,224 @@ static ivl_signal_t find_modpath(ivl_nexus_t nex)
       }
 
       return 0;
+}
+
+static int unique_scalar_modpath(ivl_nexus_t nex, ivl_signal_t sig)
+{
+      if (ivl_signal_width(sig) != 1 || ivl_signal_dimensions(sig)
+	  || ivl_signal_data_type(sig) != IVL_VT_LOGIC
+	  || ivl_signal_nex(sig, 0) != nex)
+	    return 0;
+
+      for (unsigned idx = 0; idx < ivl_nexus_ptrs(nex); ++idx) {
+	    ivl_signal_t other = ivl_nexus_ptr_sig(ivl_nexus_ptr(nex, idx));
+	    if (other && other != sig && ivl_signal_npath(other))
+		  return 0;
+      }
+      for (unsigned idx = 0; idx < ivl_signal_npath(sig); ++idx) {
+	    if (ivl_path_scope(ivl_signal_path(sig, idx)) != ivl_signal_scope(sig))
+		  return 0;
+      }
+      return 1;
+}
+
+static int scalar_inout_bridge(ivl_switch_t sw)
+{
+      return ivl_switch_is_inout_bridge(sw) && ivl_switch_width(sw) == 1;
+}
+
+/* An inside nexus can have at most one parent-facing bridge in this model. */
+static int parent_inout_bridge(ivl_nexus_t nex, ivl_switch_t*parent)
+{
+      *parent = 0;
+      for (unsigned idx = 0; idx < ivl_nexus_ptrs(nex); ++idx) {
+	    ivl_nexus_ptr_t ptr = ivl_nexus_ptr(nex, idx);
+	    ivl_switch_t sw = ivl_nexus_ptr_switch(ptr);
+	    if (!sw || ivl_nexus_ptr_pin(ptr) != 1 || !ivl_switch_is_inout_bridge(sw))
+		  continue;
+	    if (*parent || !scalar_inout_bridge(sw) || ivl_switch_a(sw) == nex)
+		  return 0;
+	    *parent = sw;
+      }
+      return 1;
+}
+
+static int scope_is_within(ivl_scope_t scope, ivl_scope_t ancestor)
+{
+      for (; scope; scope = ivl_scope_parent(scope)) {
+	    if (scope == ancestor)
+		  return 1;
+      }
+      return 0;
+}
+
+static ivl_scope_t nexus_driver_scope(ivl_nexus_ptr_t ptr)
+{
+      ivl_net_logic_t logic = ivl_nexus_ptr_log(ptr);
+      if (logic)
+	    return ivl_logic_scope(logic);
+
+      ivl_lpm_t lpm = ivl_nexus_ptr_lpm(ptr);
+      if (lpm)
+	    return ivl_lpm_scope(lpm);
+
+      ivl_net_const_t constant = ivl_nexus_ptr_con(ptr);
+      if (constant)
+	    return ivl_const_scope(constant);
+
+      ivl_signal_t sig = ivl_nexus_ptr_sig(ptr);
+      return sig ? ivl_signal_scope(sig) : 0;
+}
+
+/* Return -1 for an implicit pull or a driver outside the required scope. */
+static int nexus_contributions(ivl_nexus_t nex, ivl_scope_t inside)
+{
+      int drives = 0;
+      for (unsigned idx = 0; idx < ivl_nexus_ptrs(nex); ++idx) {
+	    ivl_nexus_ptr_t ptr = ivl_nexus_ptr(nex, idx);
+	    ivl_signal_t sig = ivl_nexus_ptr_sig(ptr);
+	    if (sig && (ivl_signal_type(sig) == IVL_SIT_TRI0
+			|| ivl_signal_type(sig) == IVL_SIT_TRI1))
+		  return -1;
+	    if (!nexus_ptr_drives(ptr))
+		  continue;
+	      /* A hierarchical lvalue can put an outside driver on this nexus. */
+	    if (inside && !scope_is_within(nexus_driver_scope(ptr), inside))
+		  return -1;
+	    drives = 1;
+      }
+      return drives;
+}
+
+struct modpath_scan {
+      ivl_nexus_t owner;
+      ivl_nexus_t*nexa;
+      size_t count, capacity;
+};
+
+static struct vvp_nexus_data*modpath_nexus_data(ivl_nexus_t nex)
+{
+      struct vvp_nexus_data*data = ivl_nexus_get_private(nex);
+      if (!data) {
+	    data = new_nexus_data();
+	    ivl_nexus_set_private(nex, data);
+      }
+      return data;
+}
+
+static void visit_modpath_nexus(struct modpath_scan*scan, ivl_nexus_t nex)
+{
+      struct vvp_nexus_data*data = modpath_nexus_data(nex);
+      if (data->modpath_scan_owner == scan->owner)
+	    return;
+      data->modpath_scan_owner = scan->owner;
+
+      if (scan->count == scan->capacity) {
+	    scan->capacity = scan->capacity ? 2*scan->capacity : 8;
+	    scan->nexa = realloc(scan->nexa, scan->capacity * sizeof(ivl_nexus_t));
+      }
+      scan->nexa[scan->count++] = nex;
+}
+
+/* Prove coverage of the whole inside component before queuing any path. */
+static int check_modpath_coverage(struct modpath_scan*scan, ivl_switch_t boundary)
+{
+      ivl_nexus_t outside = ivl_switch_a(boundary);
+      visit_modpath_nexus(scan, scan->owner);
+
+	/* First find eligible carriers along directed implicit bridges. A local
+	   ModPath ends that chain so we never stack two inherited owners. */
+      for (size_t idx = 0; idx < scan->count; ++idx) {
+	    ivl_nexus_t nex = scan->nexa[idx];
+	    ivl_switch_t parent;
+	    if (!parent_inout_bridge(nex, &parent) || !parent)
+		  return 0;
+	    ivl_scope_t scope = ivl_switch_scope(parent);
+	    int drives = nexus_contributions(nex, scope);
+	    if (nex != scan->owner) {
+		  ivl_signal_t local = find_modpath(nex);
+		  if (local) {
+			if (drives != 1 || !unique_scalar_modpath(nex, local)
+			    || !scope_is_within(ivl_signal_scope(local), scope))
+			      return 0;
+			continue;
+		  }
+	    }
+	    if (drives)
+		  return 0;
+
+	    for (unsigned pos = 0; pos < ivl_nexus_ptrs(nex); ++pos) {
+		  ivl_nexus_ptr_t ptr = ivl_nexus_ptr(nex, pos);
+		  ivl_switch_t sw = ivl_nexus_ptr_switch(ptr);
+		  if (!sw || ivl_nexus_ptr_pin(ptr) != 0 || !scalar_inout_bridge(sw))
+			continue;
+		  ivl_nexus_t child = ivl_switch_b(sw);
+		  if (child == outside
+		      || !scope_is_within(ivl_scope_parent(ivl_switch_scope(sw)), scope))
+			return 0;
+		  visit_modpath_nexus(scan, child);
+	    }
+      }
+
+	/* Then inspect every remaining terminal branch in either direction.
+	   A driver found only in this pass would leave the owner partly timed. */
+      size_t eligible = scan->count;
+      for (size_t idx = 0; idx < scan->count; ++idx) {
+	    ivl_nexus_t nex = scan->nexa[idx];
+	    if (idx >= eligible && nexus_contributions(nex, 0))
+		  return 0;
+
+	    for (unsigned pos = 0; pos < ivl_nexus_ptrs(nex); ++pos) {
+		  ivl_nexus_ptr_t ptr = ivl_nexus_ptr(nex, pos);
+		  ivl_switch_t sw = ivl_nexus_ptr_switch(ptr);
+		  unsigned pin = ivl_nexus_ptr_pin(ptr);
+		  if (!sw || sw == boundary || pin > 1)
+			continue;
+		  ivl_nexus_t other = pin == 0 ? ivl_switch_b(sw) : ivl_switch_a(sw);
+		  if (other == outside)
+			return 0;
+		  visit_modpath_nexus(scan, other);
+	    }
+      }
+      return 1;
+}
+
+static ivl_signal_t find_inherited_modpath(ivl_nexus_t nex, ivl_signal_t local)
+{
+      ivl_switch_t bridge;
+      if (!parent_inout_bridge(nex, &bridge) || !bridge
+	  || !unique_scalar_modpath(nex, local)
+	  || !scope_is_within(ivl_signal_scope(local), ivl_switch_scope(bridge)))
+	    return 0;
+
+      ivl_signal_t owner = 0;
+      while (bridge) {
+	    nex = ivl_switch_a(bridge);
+	    ivl_scope_t inside = ivl_switch_scope(bridge);
+	    if (!parent_inout_bridge(nex, &bridge))
+		  return 0;
+	    if (bridge && !scope_is_within(ivl_scope_parent(inside), ivl_switch_scope(bridge)))
+		  return 0;
+
+	    ivl_signal_t path = find_modpath(nex);
+	    if (!path)
+		  continue;
+	    if (owner || !bridge || ivl_signal_port(path) != IVL_SIP_INOUT
+		|| ivl_signal_scope(path) != ivl_switch_scope(bridge)
+		|| !unique_scalar_modpath(nex, path))
+		  return 0;
+
+	    struct vvp_nexus_data*data = modpath_nexus_data(nex);
+	    if (!data->modpath_coverage) {
+		  struct modpath_scan scan = { .owner = nex };
+		  data->modpath_coverage = check_modpath_coverage(&scan, bridge) ? 1 : -1;
+		  free(scan.nexa);
+	    }
+	    if (data->modpath_coverage < 0)
+		  return 0;
+	    owner = path;
+      }
+      return owner;
 }
 
 static void str_repeat(char*buf, const char*str, unsigned rpt)
@@ -723,8 +946,7 @@ static void draw_net_input_x(ivl_nexus_t nex,
 	    }
 
 	      /* Skip input only pins. */
-	    if ((ivl_nexus_ptr_drive0(nptr) == IVL_DR_HiZ)
-		&& (ivl_nexus_ptr_drive1(nptr) == IVL_DR_HiZ))
+	    if (!nexus_ptr_drives(nptr))
 		  continue;
 
 	      /* Mark the strength-aware flag if the driver can
@@ -830,18 +1052,14 @@ static void draw_net_input_x(ivl_nexus_t nex,
 	/* If the nexus has exactly one driver, then simply draw
 	   it. Note that this will *not* work if the nexus is not a
 	   TRI type nexus. */
+      ivl_signal_t path_sig = find_modpath(nex);
+      ivl_signal_t inherited = island && path_sig ? find_inherited_modpath(nex, path_sig) : 0;
       if (ndrivers == 1 && res == IVL_SIT_TRI) {
-	    ivl_signal_t path_sig = find_modpath(nex);
+	    nex_private = draw_net_input_drive(nex, drivers[0]);
 	    if (path_sig) {
-		  char*nex_str = draw_net_input_drive(nex, drivers[0]);
-		  char modpath_label[64];
-		  snprintf(modpath_label, sizeof modpath_label,
-			   "V_%p_0/m", path_sig);
-		  nex_private = strdup(modpath_label);
-		  draw_modpath(path_sig, nex_str, 0);
-
-	    } else {
-		  nex_private = draw_net_input_drive(nex, drivers[0]);
+		  nex_private = draw_modpath(path_sig, nex_private, 0, 0);
+		  if (inherited)
+			nex_private = draw_modpath(inherited, nex_private, 0, nex);
 	    }
 	    if (island) {
 		  char*tmp = draw_island_port(island, island_input_flag, nex, nex_data, nex_private);
@@ -859,20 +1077,13 @@ static void draw_net_input_x(ivl_nexus_t nex,
       }
 
       driver_labels = malloc(ndrivers * sizeof(char*));
-      ivl_signal_t path_sig = find_modpath(nex);
-      if (path_sig) {
-	    for (idx = 0; idx < ndrivers; idx += 1) {
-		  char*nex_str = draw_net_input_drive(nex, drivers[idx]);
-		  char modpath_label[64];
-		  snprintf(modpath_label, sizeof modpath_label,
-			   "V_%p_%u/m", path_sig, idx);
-		  driver_labels[idx] = strdup(modpath_label);
-		  draw_modpath(path_sig, nex_str, idx);
-	    }
-      } else {
-	    for (idx = 0; idx < ndrivers; idx += 1) {
-		  driver_labels[idx] = draw_net_input_drive(nex, drivers[idx]);
-	    }
+      for (idx = 0; idx < ndrivers; idx += 1) {
+	    char*label = draw_net_input_drive(nex, drivers[idx]);
+	    if (path_sig)
+		  label = draw_modpath(path_sig, label, idx, 0);
+	    if (inherited)
+		  label = draw_modpath(inherited, label, idx, nex);
+	    driver_labels[idx] = label;
       }
       fprintf(vvp_out, "RS_%p .resolv %s", nex, resolv_type);
       for (idx = 0; idx < ndrivers; idx += 1) {

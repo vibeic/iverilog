@@ -1281,7 +1281,8 @@ static void isolate_and_connect(Design*des, NetScope*scope, const PGModule*mod,
 	    {
 		  NetTran*tmp = new NetTran(scope, scope->local_symbol(),
 					    sig->vector_width(),
-					    sig->vector_width(), 0);
+					    sig->vector_width(), 0,
+					    sig->vector_width() == port->vector_width());
 		  tmp->set_line(*mod);
 		  des->add_node(tmp);
 		  connect(tmp->pin(1), port->pin(0));
@@ -2968,7 +2969,7 @@ void PGModule::elaborate_mod_(Design*des, const Module*rmod, NetScope*scope) con
 			NetScope* inner_scope = scope->instance_arrays[get_name()][0];
 			NetTran*tmp = new NetTran(inner_scope, inner_scope->local_symbol(),
 						  sig->vector_width(),
-						  sig->vector_width(), 0);
+						  sig->vector_width(), 0, true);
 			tmp->set_line(*this);
 			des->add_node(tmp);
 			  // Join each side as a nexus of its own that takes in

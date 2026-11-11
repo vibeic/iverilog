@@ -99,7 +99,8 @@ extern char* process_octal_codes(const char*txt, unsigned wid);
 /*
  * modpath.c symbols.
  *
- * draw_modpath arranges for a .modpath record to be written out.
+ * draw_modpath queues a .modpath record and returns its allocated label.
+ * Pass the driven nexus for an inherited path, or NULL for a local path.
  *
  * cleanup_modpath() cleans up any pending .modpath records that may
  * have been scheduled by draw_modpath() but not yet written.
@@ -107,7 +108,8 @@ extern char* process_octal_codes(const char*txt, unsigned wid);
  * Note: draw_modpath drive_label must be malloc'ed by the
  * caller. This function will free the string sometime in the future.
  */
-extern void draw_modpath(ivl_signal_t path_sig, char*drive_label, unsigned drive_index);
+extern char*draw_modpath(ivl_signal_t path_sig, char*drive_label,
+			 unsigned drive_index, ivl_nexus_t carrier);
 extern void cleanup_modpath(void);
 
 /*
@@ -146,6 +148,9 @@ struct vvp_nexus_data {
       int flags;
 	/* nexus_carries_strength() caches its answer here. */
       int carries_strength;
+	/* Inherited ModPath coverage cache and the last owner to visit this nexus. */
+      int modpath_coverage;
+      ivl_nexus_t modpath_scan_owner;
 	/* draw_net_in_scope uses these to identify the controlling word. */
       ivl_signal_t net;
       unsigned net_word;
