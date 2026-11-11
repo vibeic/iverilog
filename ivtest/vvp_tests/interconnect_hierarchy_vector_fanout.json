@@ -1,0 +1,11 @@
+{
+  "type": "normal",
+  "source": "interconnect_hierarchy_vector_fanout.v",
+  "iverilog-args": [
+    "-g2012",
+    "-ginterconnect",
+    "-s",
+    "top"
+  ],
+  "gold": "interconnect_hierarchy_vector_fanout"
+}
