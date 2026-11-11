@@ -1,0 +1,13 @@
+{
+    "type": "normal",
+    "source": "sdf_bidir_nested_modpath_handoff.v",
+    "gold": "sdf_bidir_nested_modpath_handoff",
+    "iverilog-args": [
+        "-g2012",
+        "-gspecify",
+        "-ginterconnect"
+    ],
+    "vvp-args": [
+        "-N"
+    ]
+}

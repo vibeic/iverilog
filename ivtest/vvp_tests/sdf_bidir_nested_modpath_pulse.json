@@ -1,0 +1,13 @@
+{
+    "type": "normal",
+    "source": "sdf_bidir_nested_modpath_pulse.v",
+    "gold": "sdf_bidir_nested_modpath_pulse",
+    "iverilog-args": [
+        "-g2012",
+        "-gspecify",
+        "-ginterconnect"
+    ],
+    "vvp-args": [
+        "-N"
+    ]
+}
