@@ -2050,9 +2050,10 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 		    // If both ports are vpiOutput and port2 is not a vector,
 		    // we have to reassign the __vpiSignal so that the delayed
 		    // values get dumped
-		  if (output_signal && !port2_has_index) {
-			net2->fil = net1->fil;
-			net1->fil = nullptr;
+		  if (output_signal && !port2_has_index && output_signal->node != net2) {
+                        vvp_net_t*signal_node = output_signal->node;
+			net2->fil = signal_node->fil;
+			signal_node->fil = nullptr;
 			output_signal->node = net2;
 		  }
 
