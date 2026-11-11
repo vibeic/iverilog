@@ -57,9 +57,12 @@ NetTran::NetTran(NetScope*scope__, perm_string n, ivl_switch_type_t tt,
       off_ = 0;
 }
 
-NetTran::NetTran(NetScope*scope__, perm_string n, unsigned wid, unsigned part, unsigned off)
-: NetNode(scope__, n, 2), type_(IVL_SW_TRAN_VP), wid_(wid), part_(part), off_(off)
+NetTran::NetTran(NetScope*scope__, perm_string n, unsigned wid, unsigned part,
+                 unsigned off, bool inout_bridge)
+: NetNode(scope__, n, 2), type_(IVL_SW_TRAN_VP), wid_(wid), part_(part), off_(off),
+  inout_bridge_(inout_bridge)
 {
+      ivl_assert(*this, !inout_bridge || (wid == part && off == 0));
       pin(0).set_dir(Link::PASSIVE);
       pin(1).set_dir(Link::PASSIVE);
 }

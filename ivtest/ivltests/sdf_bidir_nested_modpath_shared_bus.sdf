@@ -1,0 +1,7 @@
+(DELAYFILE
+ (SDFVERSION "3.0") (DESIGN "top") (DIVIDER .) (TIMESCALE 1ps)
+ (CELL (CELLTYPE "shared_bus_cell") (INSTANCE dut0)
+  (DELAY (ABSOLUTE (IOPATH OUT PAD (3) (5)))))
+ (CELL (CELLTYPE "shared_bus_cell") (INSTANCE dut1)
+  (DELAY (ABSOLUTE (IOPATH OUT PAD (7) (9)))))
+)

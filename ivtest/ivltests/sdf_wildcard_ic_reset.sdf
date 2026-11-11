@@ -1,0 +1,6 @@
+(DELAYFILE
+ (SDFVERSION "3.0")
+ (CELL (CELLTYPE "pair") (INSTANCE *)
+   (DELAY (ABSOLUTE (INTERCONNECT u1.y u2.a (4:4:4))))
+ )
+)

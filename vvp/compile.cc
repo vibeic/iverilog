@@ -1673,10 +1673,11 @@ void compile_extend_signed(char*label, long wid, struct symb_s arg)
 }
 
 struct __vpiModPath* compile_modpath(char*label, unsigned width,
-                                     struct symb_s drv, struct symb_s dest)
+                                     struct symb_s drv, struct symb_s dest,
+                                     bool inherited)
 {
       vvp_net_t*net = new vvp_net_t;
-      vvp_fun_modpath*obj = new vvp_fun_modpath(net, width);
+      vvp_fun_modpath*obj = new vvp_fun_modpath(net, width, inherited);
       net->fun = obj;
 
       input_connect(net, 0, drv.text);

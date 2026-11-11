@@ -1,0 +1,7 @@
+PAD event 1 time=103 value=1
+PAD event 2 time=205 value=0
+PAD event 3 time=307 value=z
+PAD event 4 time=407 value=0
+PASS outbound events=4
+PASS inbound checks=3
+PASSED

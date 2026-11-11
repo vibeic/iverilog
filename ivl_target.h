@@ -2378,6 +2378,10 @@ extern ivl_statement_t ivl_stmt_step_stmt(ivl_statement_t net);
  * ivl_switch_b
  *    The a and b ports are the two ports of the switch.
  *
+ * ivl_switch_is_inout_bridge
+ *    True for an implicit full-width module inout connection, with
+ *    the external nexus at A and the internal nexus at B.
+ *
  * ivl_switch_enable
  *    If the device has an enable (tranifX) then this is the enable
  *    port.
@@ -2391,6 +2395,7 @@ extern ivl_statement_t ivl_stmt_step_stmt(ivl_statement_t net);
  * a fixed width. The unused bits are padded to Z on the A side.
  */
 extern ivl_switch_type_t ivl_switch_type(ivl_switch_t net);
+extern int ivl_switch_is_inout_bridge(ivl_switch_t net);
 extern ivl_scope_t ivl_switch_scope(ivl_switch_t net);
 extern const char*ivl_switch_basename(ivl_switch_t net);
 extern ivl_nexus_t ivl_switch_a(ivl_switch_t net);

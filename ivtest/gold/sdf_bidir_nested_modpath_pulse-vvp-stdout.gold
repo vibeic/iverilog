@@ -1,0 +1,2 @@
+PASS mixed-delay same-slot pulse rejection
+ivltests/sdf_bidir_nested_modpath_pulse.v:39: $finish called at 132 (1ps)

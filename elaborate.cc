@@ -1281,7 +1281,8 @@ static void isolate_and_connect(Design*des, NetScope*scope, const PGModule*mod,
 	    {
 		  NetTran*tmp = new NetTran(scope, scope->local_symbol(),
 					    sig->vector_width(),
-					    sig->vector_width(), 0);
+					    sig->vector_width(), 0,
+					    sig->vector_width() == port->vector_width());
 		  tmp->set_line(*mod);
 		  des->add_node(tmp);
 		  connect(tmp->pin(1), port->pin(0));
@@ -2968,7 +2969,7 @@ void PGModule::elaborate_mod_(Design*des, const Module*rmod, NetScope*scope) con
 			NetScope* inner_scope = scope->instance_arrays[get_name()][0];
 			NetTran*tmp = new NetTran(inner_scope, inner_scope->local_symbol(),
 						  sig->vector_width(),
-						  sig->vector_width(), 0);
+						  sig->vector_width(), 0, true);
 			tmp->set_line(*this);
 			des->add_node(tmp);
 			  // Join each side as a nexus of its own that takes in
@@ -5113,6 +5114,23 @@ NetProc* PCallTask::elaborate_method_(Design*des, NetScope*scope,
 									       "$ivl_darray_method$shuffle",
 									       parm_names);
 			      }
+			}
+
+			  /* Property is a class handle (not queue/darray).
+			     Find the method in that class and build the call
+			     using a property-access expression as "this". */
+			if (const netclass_t*prop_class = dynamic_cast<const netclass_t*>(ptype)) {
+			      NetScope*task = prop_class->method_from_name(method_name);
+			      if (task == 0) {
+				    cerr << get_fileline() << ": error: "
+					 << "Can't find task " << method_name
+					 << " in class " << prop_class->get_name() << endl;
+				    des->errors += 1;
+				    return 0;
+			      }
+			      NetEProperty*use_this = new NetEProperty(net, pidx);
+			      use_this->set_line(*this);
+			      return elaborate_build_call_(des, scope, task, use_this, false);
 			}
 		  }
 	    }

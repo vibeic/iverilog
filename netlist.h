@@ -2192,10 +2192,11 @@ class NetTran  : public NetNode, public IslandBranch {
               unsigned wid);
 	// Create a TRAN_VP
       NetTran(NetScope*scope, perm_string n, unsigned wid,
-	      unsigned part, unsigned off);
+	      unsigned part, unsigned off, bool inout_bridge = false);
       ~NetTran() override;
 
       ivl_switch_type_t type() const { return type_; }
+      bool inout_bridge() const { return inout_bridge_; }
 
 	// These are only used for IVL_SW_TRAN_PV
       unsigned vector_width() const;
@@ -2210,6 +2211,7 @@ class NetTran  : public NetNode, public IslandBranch {
       unsigned wid_;
       unsigned part_;
       unsigned off_;
+      bool inout_bridge_ = false;
 };
 
 /* =========
