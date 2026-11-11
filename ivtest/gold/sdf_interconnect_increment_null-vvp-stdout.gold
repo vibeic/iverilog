@@ -1,2 +1,2 @@
-SDF ERROR: ivltests/sdf_interconnect_increment_null.sdf:5: Could not find handles for both ports!
+SDF ERROR: ivltests/sdf_interconnect_increment_null.sdf:5: INTERCONNECT source port src.MISSING: Cannot find port MISSING on test.src.
 PASSED
