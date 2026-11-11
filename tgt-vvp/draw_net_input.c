@@ -403,6 +403,23 @@ static int nexus_contributions(ivl_nexus_t nex, ivl_scope_t inside)
       return drives;
 }
 
+static int owner_uncovered_contributions(ivl_nexus_t nex, ivl_scope_t owner_scope)
+{
+      for (unsigned idx = 0; idx < ivl_nexus_ptrs(nex); ++idx) {
+	    ivl_nexus_ptr_t ptr = ivl_nexus_ptr(nex, idx);
+	    ivl_signal_t sig = ivl_nexus_ptr_sig(ptr);
+	    if (sig && (ivl_signal_type(sig) == IVL_SIT_TRI0
+			|| ivl_signal_type(sig) == IVL_SIT_TRI1))
+		  return 1;
+	    if (!nexus_ptr_drives(ptr))
+		  continue;
+	    ivl_scope_t driver_scope = nexus_driver_scope(ptr);
+	    if (!driver_scope || scope_is_within(driver_scope, owner_scope))
+		  return 1;
+      }
+      return 0;
+}
+
 struct modpath_scan {
       ivl_nexus_t owner;
       ivl_nexus_t*nexa;
@@ -473,23 +490,22 @@ static int check_modpath_coverage(struct modpath_scan*scan, ivl_switch_t boundar
 	    }
       }
 
-	/* Then inspect every remaining terminal branch in either direction.
-	   A driver found only in this pass would leave the owner partly timed. */
+	/* Walk the whole island, including the external network. An owner-scoped
+	   driver found only in this pass would leave the owner partly timed. */
       size_t eligible = scan->count;
+      ivl_scope_t owner_scope = ivl_switch_scope(boundary);
       for (size_t idx = 0; idx < scan->count; ++idx) {
 	    ivl_nexus_t nex = scan->nexa[idx];
-	    if (idx >= eligible && nexus_contributions(nex, 0))
+	    if (idx >= eligible && owner_uncovered_contributions(nex, owner_scope))
 		  return 0;
 
 	    for (unsigned pos = 0; pos < ivl_nexus_ptrs(nex); ++pos) {
 		  ivl_nexus_ptr_t ptr = ivl_nexus_ptr(nex, pos);
 		  ivl_switch_t sw = ivl_nexus_ptr_switch(ptr);
 		  unsigned pin = ivl_nexus_ptr_pin(ptr);
-		  if (!sw || sw == boundary || pin > 1)
+		  if (!sw || pin > 1)
 			continue;
 		  ivl_nexus_t other = pin == 0 ? ivl_switch_b(sw) : ivl_switch_a(sw);
-		  if (other == outside)
-			return 0;
 		  visit_modpath_nexus(scan, other);
 	    }
       }
