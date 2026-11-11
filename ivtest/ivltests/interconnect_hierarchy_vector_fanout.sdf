@@ -1,0 +1,7 @@
+(DELAYFILE (SDFVERSION "3.0") (TIMESCALE 1ns)
+ (CELL (CELLTYPE "top") (INSTANCE) (DELAY (ABSOLUTE
+  (INTERCONNECT s.src.Z d.a.A[0] (2) (2))
+  (INTERCONNECT s.src.Z d.a.A[1] (7) (7))
+  (INTERCONNECT s.src.Z d.b.A[0] (5) (5))
+  (INTERCONNECT s.src.Z direct.A[0] (3) (3))
+ ))))

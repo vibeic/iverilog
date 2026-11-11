@@ -349,6 +349,13 @@ extern void vpip_attach_to_current_scope(vpiHandle obj);
  * Otherwise return 0.
  */
 extern vvp_net_t* vpip_inout_port_source(vvp_net_t*net);
+
+/*
+ * If this node is the buffer that -ginterconnect put on a module port,
+ * return that port. Otherwise return 0.
+ */
+class vpiPortInfo;
+extern vpiPortInfo* vpip_port_of_buffer(vvp_net_t*net);
 extern __vpiScope* vpip_peek_context_scope(void);
 extern unsigned vpip_add_item_to_context(automatic_hooks_s*item,
                                          __vpiScope*scope);

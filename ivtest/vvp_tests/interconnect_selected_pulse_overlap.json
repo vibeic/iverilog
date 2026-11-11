@@ -1,0 +1,6 @@
+{
+  "type": "normal",
+  "source": "interconnect_selected_pulse_overlap.v",
+  "iverilog-args": ["-g2012", "-ginterconnect", "-s", "top"],
+  "gold": "interconnect_selected_pulse_overlap"
+}

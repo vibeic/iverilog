@@ -1,0 +1,12 @@
+{
+  "type": "normal",
+  "source": "interconnect_through_hierarchy.v",
+  "iverilog-args": [
+    "-g2012",
+    "-gspecify",
+    "-ginterconnect",
+    "-s",
+    "top"
+  ],
+  "gold": "interconnect_through_hierarchy"
+}

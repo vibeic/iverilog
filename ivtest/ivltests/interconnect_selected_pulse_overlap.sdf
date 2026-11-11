@@ -1,0 +1,6 @@
+(DELAYFILE (SDFVERSION "3.0") (TIMESCALE 1ns)
+ (CELL (CELLTYPE "top") (INSTANCE) (DELAY (ABSOLUTE
+  (INTERCONNECT source.s.Q dest.target.A[0] (2) (5))
+  (INTERCONNECT source.s.Q dest.second.A[1] (2) (5))
+  (INTERCONNECT scalar_source.Q reference.I (2) (5))
+ ))))

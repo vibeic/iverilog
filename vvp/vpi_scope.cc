@@ -865,6 +865,18 @@ vvp_net_t* vpip_inout_port_source(vvp_net_t*net)
       return cur->second;
 }
 
+static std::vector<vpiPortInfo*> port_buffers;
+
+vpiPortInfo* vpip_port_of_buffer(vvp_net_t*net)
+{
+      static std::map<vvp_net_t*, vpiPortInfo*> ports;
+      for (vpiPortInfo*port : port_buffers)
+	    if (port->get_port()) ports[port->get_port()] = port;
+      port_buffers.clear();
+      std::map<vvp_net_t*, vpiPortInfo*>::const_iterator cur = ports.find(net);
+      return cur == ports.end() ? 0 : cur->second;
+}
+
 void compile_port_info( unsigned index, int vpi_direction, unsigned width, const char *name, char* buffer )
 {
       vpiPortInfo* obj = new vpiPortInfo( vpip_peek_current_scope(),
@@ -872,6 +884,7 @@ void compile_port_info( unsigned index, int vpi_direction, unsigned width, const
       vpip_attach_to_current_scope(obj);
       if (vpi_direction == vpiInout && buffer)
 	    inout_port_buffers.push_back(obj);
+      if (buffer) port_buffers.push_back(obj);
 
 	// Create vpiPortBit objects
       for (unsigned i=0; i<width; i++) {

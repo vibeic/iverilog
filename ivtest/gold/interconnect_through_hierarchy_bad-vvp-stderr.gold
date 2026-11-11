@@ -1,0 +1,6 @@
+VPI error: Could not insert intermodpath!
+	port1 = X, port1_has_index = 0, port1_bit_index = 0
+	port2 = X, port2_has_index = 0, port2_bit_index = 0
+VPI error: Could not insert intermodpath!
+	port1 = clk, port1_has_index = 0, port1_bit_index = 0
+	port2 = A, port2_has_index = 0, port2_bit_index = 0

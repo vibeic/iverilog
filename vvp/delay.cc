@@ -1400,14 +1400,23 @@ void intermodpath_scalar_event::run_run()
       vvp_fun_intermodpath*o = owner;
       detach();
       o->scalar_->delivered = target;
-      o->net_->send_vec4(vvp_vector4_t(1, target), 0);
+      if (o->selected_ >= 0) {
+            vvp_vector8_t next = o->out_vec8_;
+            next.set_bit(o->selected_, vvp_scalar_t(target, 6, 6));
+            if (!next.eeq(o->out_vec8_)) {
+                  o->out_vec8_ = next;
+                  o->net_->send_vec8(o->out_vec8_);
+            }
+      } else {
+            o->net_->send_vec4(vvp_vector4_t(1, target), 0);
+      }
       // The generic scheduler deletes this payload after return.
 }
 
 void vvp_fun_intermodpath::scalar_request_(vvp_bit4_t value, vvp_time64_t delay)
 {
       const vvp_time64_t due = schedule_simtime() + delay;
-      cur_vec4_.set_bit(0, value);
+      cur_vec4_.set_bit(selected_ >= 0 ? selected_ : 0, value);
 
       // The default rejection limit is this trailing transition's delay.
       // Reject negative or shorter nominal pulses, preserving equality.
@@ -1449,8 +1458,12 @@ vvp_fun_intermodpath::vvp_fun_intermodpath(vvp_net_t*net, const vvp_vector4_t&cu
   out_vec8_(current, 6, 6), scalar_(0), width_known_(true)
 {
       assert(selected < current.size());
-      for (unsigned idx = 0 ;  idx < 12 ;  idx += 1)
+      scalar_ = new intermodpath_scalar_state;
+      scalar_->delivered = current.value(selected);
+      for (unsigned idx = 0 ;  idx < 12 ;  idx += 1) {
 	    delay_[idx] = 0;
+            delay_real_[idx] = 0.0;
+      }
 }
 
 vvp_fun_intermodpath::~vvp_fun_intermodpath()
@@ -1560,7 +1573,7 @@ void vvp_fun_intermodpath::recv_vec8(vvp_net_ptr_t port, const vvp_vector8_t&bit
                   net_->send_vec8(out_vec8_);
             }
             if (was != now)
-                  schedule_generic(this, delay_from_edge(was, now, delay_), false);
+                  scalar_request_(now, delay_from_edge(was, now, delay_));
             return;
       }
       if (!transparent_) {
@@ -1590,16 +1603,6 @@ void vvp_fun_intermodpath::recv_vec4_pv(vvp_net_ptr_t port, const vvp_vector4_t&
 
 void vvp_fun_intermodpath::run_run()
 {
-      if (selected_ >= 0) {
-	      // Like the one-bit path, deliver the latest value of the bit.
-	    vvp_vector8_t next = out_vec8_;
-	    next.set_bit(selected_, vvp_scalar_t(cur_vec4_.value(selected_), 6, 6));
-	    if (! next.eeq(out_vec8_)) {
-		  out_vec8_ = next;
-		  net_->send_vec8(out_vec8_);
-	    }
-	    return;
-      }
       if (transparent_) net_->send_vec8(cur_vec8_);
       else net_->send_vec4(cur_vec4_, 0);
 }
