@@ -1662,8 +1662,7 @@ interconnect_route_t check_connected_to_concat8_and_part_sa(
 {
       vvp_net_ptr_t prev = vvp_net_ptr_t(nullptr, 0);
       while (cur.ptr()) {
-            if (cur.ptr() == net2 && bit == destination_bit
-                && dynamic_cast<vvp_fun_part_sa*>(parent.ptr()->fun)) {
+            if (cur.ptr() == net2 && bit == destination_bit) {
                   return {true, prev.ptr() ? prev : parent, prev.ptr() == nullptr, parent.ptr()};
             }
             unsigned output_bit;
@@ -1978,6 +1977,12 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 			link_width = driver_part->get_wid();
 		  else if (driver == port1->get_port())
 			link_width = port1->get_width();
+                  else if (dynamic_cast<vvp_fun_bufz*>(driver->fun)
+                           && !dynamic_cast<vvp_fun_buft*>(driver->fun)
+                           && port1->get_width() == 1 && port2->get_width() == 1)
+                        // A scalar continuous assignment retains its own BUFZ.
+                        // Delay only its destination link, after strength conversion.
+                        link_width = 1;
 
 		    // The one exception is the vector port buffer of a named
 		    // source bit: that link is given a path that delays only
