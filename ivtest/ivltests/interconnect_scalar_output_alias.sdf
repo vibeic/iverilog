@@ -1,0 +1,13 @@
+(DELAYFILE
+ (SDFVERSION "3.0")
+ (TIMESCALE 1ns)
+ (CELL
+  (CELLTYPE "scalar_alias_wrapper")
+  (INSTANCE)
+  (DELAY (ABSOLUTE
+   (INTERCONNECT source.Z Y (2) (2))
+   (INTERCONNECT source.Z A (5) (5))
+   (INTERCONNECT tie_cell.ZN C (3) (3))
+  ))
+ )
+)
