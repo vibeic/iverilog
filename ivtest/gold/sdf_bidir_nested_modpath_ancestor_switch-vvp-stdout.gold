@@ -1,0 +1,2 @@
+SDF ERROR: ivltests/sdf_bidir_nested_modpath_ancestor_switch.sdf:5: Unable to match ModPath a -> p in top.dut
+PASS ancestor switch outbound=2 inbound=3

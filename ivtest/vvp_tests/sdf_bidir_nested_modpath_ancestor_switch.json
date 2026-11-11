@@ -1,0 +1,16 @@
+{
+    "type": "normal",
+    "source": "sdf_bidir_nested_modpath_ancestor_switch.v",
+    "gold": "sdf_bidir_nested_modpath_ancestor_switch",
+    "iverilog-args": [
+        "-g2012",
+        "-gspecify",
+        "-ginterconnect"
+    ],
+    "vvp-args": [
+        "-N"
+    ],
+    "vvp-args-extended": [
+        "-sdf-warn"
+    ]
+}
