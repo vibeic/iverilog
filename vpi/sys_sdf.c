@@ -504,7 +504,7 @@ void sdf_interconnect_delays(struct interconnect_port_s port1,
 
       for (idx = 0 ; idx < sdf_cur_cells_cnt ; idx += 1) {
 	    sdf_cur_cell = sdf_cur_cells[idx];
-	    sdf_interconnect_delays_one(&port1, &port2, delval_list, sdf_lineno);
+	    sdf_interconnect_delays_one(&port1, &port2, delval_list, increment, sdf_lineno);
       }
 }
 
