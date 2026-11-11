@@ -327,6 +327,7 @@ ivl_switch_delay
 ivl_switch_enable
 ivl_switch_file
 ivl_switch_island
+ivl_switch_is_inout_bridge
 ivl_switch_lineno
 ivl_switch_offset
 ivl_switch_part

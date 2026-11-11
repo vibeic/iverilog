@@ -603,6 +603,15 @@ void modpath_scalar_event::run_run()
       // The generic scheduler deletes this payload after return.
 }
 
+bool vvp_fun_modpath::all_path_delays_zero_() const
+{
+      for (const vvp_fun_modpath_src*src = src_list_; src; src = src->next_)
+            if (!src->all_delays_zero_) return false;
+      for (const vvp_fun_modpath_src*src = ifnone_list_; src; src = src->next_)
+            if (!src->all_delays_zero_) return false;
+      return true;
+}
+
 void vvp_fun_modpath::scalar_request_(vvp_bit4_t value, vvp_time64_t delay,
                                     vvp_time64_t reject_limit)
 {
@@ -622,12 +631,21 @@ void vvp_fun_modpath::scalar_request_(vvp_bit4_t value, vvp_time64_t delay,
       const vvp_bit4_t base = scalar_->pending.empty() ? scalar_->delivered
                             : scalar_->pending.back()->target;
       if (value == base) return;
+
+      // A nonzero path can let a later same-slot transition reject this one.
+      if (inherited_ && delay == 0 && reject_limit == 0 && scalar_->pending.empty()
+          && all_path_delays_zero_()) {
+            scalar_->delivered = value;
+            net_->send_vec4(vvp_vector4_t(1, value), 0);
+            return;
+      }
+
       modpath_scalar_event*event = new modpath_scalar_event(this, value, due);
       schedule_generic(event, delay, false, true, true);
 }
 
-vvp_fun_modpath::vvp_fun_modpath(vvp_net_t*net, unsigned width)
-: net_(net), scalar_(width == 1 ? new modpath_scalar_state : 0),
+vvp_fun_modpath::vvp_fun_modpath(vvp_net_t*net, unsigned width, bool inherited)
+: net_(net), inherited_(inherited), scalar_(width == 1 ? new modpath_scalar_state : 0),
   src_list_(0), ifnone_list_(0)
 {
       cur_vec4_ = vvp_vector4_t(width, BIT4_X);
@@ -825,8 +843,7 @@ void vvp_fun_modpath::run_run()
 vvp_fun_modpath_src::vvp_fun_modpath_src(vvp_time64_t const del[12], bool wait_for_edge)
 : waiting_for_edge_(wait_for_edge)
 {
-      for (unsigned idx = 0 ;  idx < 12 ;  idx += 1)
-	    delay_[idx] = del[idx];
+      put_delay12(del);
 
       next_ = 0;
       wake_time_ = 0;
@@ -845,8 +862,11 @@ void vvp_fun_modpath_src::get_delay12(vvp_time64_t val[12]) const
 
 void vvp_fun_modpath_src::put_delay12(const vvp_time64_t val[12])
 {
-      for (unsigned idx = 0 ;  idx < 12 ;  idx += 1)
+      all_delays_zero_ = true;
+      for (unsigned idx = 0 ;  idx < 12 ;  idx += 1) {
 	    delay_[idx] = val[idx];
+	    all_delays_zero_ &= val[idx] == 0;
+      }
 }
 
 void vvp_fun_modpath_src::recv_vec4(vvp_net_ptr_t port, const vvp_vector4_t&bit,

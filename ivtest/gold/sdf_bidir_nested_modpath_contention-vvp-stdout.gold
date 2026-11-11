@@ -1,0 +1,2 @@
+PASS pending-drive contention
+ivltests/sdf_bidir_nested_modpath_contention.v:44: $finish called at 130 (1ps)

@@ -195,7 +195,8 @@ inline uint64_t strtouint64(const char*str, char**endptr, int base)
 ".import"       { return K_IMPORT; }
 ".island"       { return K_ISLAND; }
 ".latch"        { return K_LATCH; }
-".modpath"      { return K_MODPATH; }
+".modpath"      { yylval.flag = false; return K_MODPATH; }
+".modpath/inherited" { yylval.flag = true; return K_MODPATH; }
 ".net"          { return K_NET; }
 ".net/2s"       { return K_NET_2S; }
 ".net/2u"       { return K_NET_2U; }

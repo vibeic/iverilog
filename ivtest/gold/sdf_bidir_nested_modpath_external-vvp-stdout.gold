@@ -1,0 +1,9 @@
+SDF ERROR: ivltests/sdf_bidir_nested_modpath_external.sdf:5: Unable to match COND ModPath OUT -> PAD in top.dut
+SDF ERROR: ivltests/sdf_bidir_nested_modpath_external.sdf:7: Unable to match COND ModPath OE_N -> PAD in top.dut
+PAD event 1 time=100 value=1
+PAD event 2 time=200 value=0
+PAD event 3 time=300 value=z
+PAD event 4 time=400 value=0
+PASS outbound events=4
+PASS inbound checks=3
+ivltests/sdf_bidir_nested_modpath_external.v:97: $finish called at 660 (1ps)

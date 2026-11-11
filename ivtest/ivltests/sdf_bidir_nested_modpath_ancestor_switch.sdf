@@ -1,0 +1,8 @@
+(DELAYFILE
+ (SDFVERSION "3.0") (DESIGN "top") (DIVIDER .) (TIMESCALE 1ps)
+ (CELL (CELLTYPE "ancestor_switch_cell") (INSTANCE dut)
+  (DELAY (ABSOLUTE
+   (IOPATH a p (3) (5))
+  ))
+ )
+)

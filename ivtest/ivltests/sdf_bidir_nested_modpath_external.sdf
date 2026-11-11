@@ -1,0 +1,8 @@
+(DELAYFILE
+ (SDFVERSION "3.0") (DESIGN "top") (DIVIDER .) (TIMESCALE 1ps)
+ (CELL (CELLTYPE "probe_cell") (INSTANCE dut)
+  (DELAY (ABSOLUTE
+   (COND OE_N==1'b0 & DM[2]==1'b1 & DM[1]==1'b1 & DM[0]==1'b0 & SLOW==1'b0
+    (IOPATH OUT PAD (3) (5)))
+   (COND DM[2]==1'b1 & DM[1]==1'b1 & DM[0]==1'b0 & SLOW==1'b0
+    (IOPATH OE_N PAD (7) (7) (7) (7) (7) (7)))))))

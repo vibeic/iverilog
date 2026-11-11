@@ -56,7 +56,7 @@ static ivl_signal_t find_path_source_port(ivl_delaypath_t path)
 * modpath record.
 */
 static void draw_modpath_record(const char*label, const char*driver,
-				ivl_signal_t path_sig)
+				ivl_signal_t path_sig, int inherited)
 {
       unsigned idx;
       typedef const char*ccharp;
@@ -80,7 +80,8 @@ static void draw_modpath_record(const char*label, const char*driver,
       }
 
       fprintf(vvp_out, "  .scope S_%p;\n", ivl_path_scope(ivl_signal_path(path_sig,0)));
-      fprintf(vvp_out, "%s .modpath %u %s v%p_0", label, width, driver, path_sig);
+      fprintf(vvp_out, "%s .modpath%s %u %s v%p_0", label,
+	      inherited ? "/inherited" : "", width, driver, path_sig);
 
       for (idx = 0 ;  idx < ivl_signal_npath(path_sig); idx += 1) {
 	    ivl_delaypath_t path = ivl_signal_path(path_sig, idx);
@@ -147,32 +148,39 @@ static void draw_modpath_record(const char*label, const char*driver,
 struct modpath_item {
       ivl_signal_t path_sig;
       char*drive_label;
-      unsigned drive_index;
+      char label[128];
+      int inherited;
       struct modpath_item*next;
 };
 
 static struct modpath_item*modpath_list = 0;
 
-void draw_modpath(ivl_signal_t path_sig, char*drive_label, unsigned drive_index)
+char*draw_modpath(ivl_signal_t path_sig, char*drive_label, unsigned drive_index,
+		  ivl_nexus_t carrier)
 {
       struct modpath_item*cur = calloc(1, sizeof(struct modpath_item));
       cur->path_sig = path_sig;
       cur->drive_label = drive_label;
-      cur->drive_index = drive_index;
+      cur->inherited = carrier != 0;
+      if (carrier)
+	    snprintf(cur->label, sizeof cur->label, "V_%p_%p_%u/m",
+		     path_sig, carrier, drive_index);
+      else
+	    snprintf(cur->label, sizeof cur->label, "V_%p_%u/m", path_sig, drive_index);
       cur->next = modpath_list;
       modpath_list = cur;
+      return strdup(cur->label);
 }
 
 void cleanup_modpath(void)
 {
       while (modpath_list) {
 	    struct modpath_item*cur = modpath_list;
-	    char modpath_label[64];
 
 	    modpath_list = cur->next;
 
-	    snprintf(modpath_label, sizeof modpath_label, "V_%p_%u/m", cur->path_sig, cur->drive_index);
-	    draw_modpath_record(modpath_label, cur->drive_label, cur->path_sig);
+	    draw_modpath_record(cur->label, cur->drive_label, cur->path_sig,
+				cur->inherited);
 	    free(cur->drive_label);
 	    free(cur);
       }
