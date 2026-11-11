@@ -1,0 +1,18 @@
+(DELAYFILE
+ (SDFVERSION "3.0")
+ (TIMESCALE 1ns)
+ (CELL
+  (CELLTYPE "th_parent")
+  (INSTANCE)
+  (DELAY (ABSOLUTE
+   (INTERCONNECT clk mprj.in0.A (2) (2))
+   (INTERCONNECT clk mprj.in1.A (3) (3))
+   (INTERCONNECT d[1] mprj.in2.A (4) (4))
+   (INTERCONNECT mprj.out0.X q (5) (5))
+   (INTERCONNECT mprj.out0.X top0.A (6) (6))
+   (INTERCONNECT top0.X r (1) (1))
+   (INTERCONNECT mprj.out1.X o[0] (7) (7))
+   (INTERCONNECT mprj.out2.X o[1] (8) (8))
+  ))
+ )
+)

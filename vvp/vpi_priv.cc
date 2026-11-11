@@ -1607,6 +1607,23 @@ vpiHandle vpi_handle_by_name(const char *name, vpiHandle scope)
       return out;
 }
 
+// The two ports named by the interconnect record being placed. Its wire
+// leaves the modules that enclose the source through their output ports and
+// enters the modules that enclose the destination through their input
+// ports. It never passes through a module that encloses neither.
+static vpiPortInfo*route_source = nullptr;
+static vpiPortInfo*route_destination = nullptr;
+
+static bool port_inside_module_of(vpiPortInfo*port, vpiPortInfo*boundary)
+{
+      if (!port) return false;
+      const __vpiScope*module = dynamic_cast<__vpiScope*>(vpi_handle(vpiScope, boundary));
+      const __vpiScope*scope = dynamic_cast<__vpiScope*>(vpi_handle(vpiScope, port));
+      for (scope = scope ? scope->scope : nullptr; scope; scope = scope->scope)
+            if (scope == module) return true;
+      return false;
+}
+
 // Translate a source bit through one structural projection or concatenation.
 static vvp_net_t*interconnect_output_bit(vvp_net_ptr_t input, unsigned bit,
                                           unsigned&output, bool projection)
@@ -1617,13 +1634,22 @@ static vvp_net_t*interconnect_output_bit(vvp_net_ptr_t input, unsigned bit,
       } else if (const auto*concat = dynamic_cast<vvp_fun_concat*>(input.ptr()->fun)) {
             if (bit >= concat->input_width(input.port())) return nullptr;
             output = concat->input_offset(input.port()) + bit;
+      } else if (dynamic_cast<vvp_fun_buft*>(input.ptr()->fun)) {
+              // The buffer of a port between the two named ports: a level
+              // of hierarchy the wire crosses, with no delay of its own.
+            vpiPortInfo*port = vpip_port_of_buffer(input.ptr());
+            if (!port || input.port() != 0) return nullptr;
+            vpiPortInfo*inner = port->get_direction() == vpiInput ? route_destination
+                  : port->get_direction() == vpiOutput ? route_source : nullptr;
+            if (!port_inside_module_of(inner, port)) return nullptr;
+            output = bit;
       } else if (dynamic_cast<vvp_fun_bufz*>(input.ptr()->fun)
                  && !dynamic_cast<vvp_fun_buft*>(input.ptr()->fun)) {
               // A continuous assignment can retain a BUFZ between a scalar
               // output port and the concat driving a vector output port.
               // It preserves the bit identity (including Z); keep it in the
               // circuit and search through it, rather than treating it as
-              // an unrelated logic gate. Port BUFTs remain route boundaries.
+              // an unrelated logic gate.
             if (input.port() != 0) return nullptr;
             output = bit;
       } else if (const auto*part = dynamic_cast<vvp_fun_part_sa*>(input.ptr()->fun)) {
@@ -1790,6 +1816,9 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
             port1_has_index = false;
       if (port2_has_index && port2->get_width() == 1 && port2_bit_index == 0)
             port2_has_index = false;
+
+      route_source = port1;
+      route_destination = port2;
 
 	// Return an existing path before inspecting the rewired connection.
 	// Keep bit selections in the key: base ports alone do not identify it.
@@ -1977,6 +2006,8 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 			link_width = driver_part->get_wid();
 		  else if (driver == port1->get_port())
 			link_width = port1->get_width();
+		  else if (vpiPortInfo*crossed = vpip_port_of_buffer(driver))
+			link_width = crossed->get_width();
                   else if (dynamic_cast<vvp_fun_bufz*>(driver->fun)
                            && !dynamic_cast<vvp_fun_buft*>(driver->fun)
                            && port1->get_width() == 1 && port2->get_width() == 1)
