@@ -10,10 +10,11 @@
 //       C=1 uses the COND values, C=0 the CONDELSE values.
 //   u2: three if() paths plus ifnone on posedge CK (a scan flip-flop
 //       arc). The SDF writes the conditions differently from the model
-//       (operand order, == vs ===, !S vs S==1'b0), so the COND has to be
-//       matched by its logic, not its spelling.
+//       (!S vs S==1'b0 and operand order on legacy expressions). The
+//       supported scalar case-equality path preserves its source identity.
 //   u3: the same cell, annotated from a second SDF file whose COND
-//       expressions use the unary and bitwise operators ! ~ & |.
+//       legacy expressions use unary and bitwise operators. The
+//       supported case-equality path uses the model's exact condition.
 //       A COND no if() path has (E) is an SDF ERROR, not a guess.
 //   u4: two if() paths whose conditions are vector bit selects, which
 //       the annotator cannot compare: a COND there is still ambiguous,

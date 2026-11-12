@@ -10,7 +10,7 @@
    (ABSOLUTE
     (IOPATH (posedge CK) Q (2) (2))
     (COND !S && T (IOPATH (posedge CK) Q (71) (72)))
-    (COND S & ~T (IOPATH (posedge CK) Q (81) (82)))
+    (COND S===1'b1 && T===1'b0 (IOPATH (posedge CK) Q (81) (82)))
     (COND !(!T | !S) (IOPATH (posedge CK) Q (91) (92)))
     (CONDELSE (IOPATH (posedge CK) Q (65) (66)))
     (COND E (IOPATH (posedge CK) Q (99) (99)))

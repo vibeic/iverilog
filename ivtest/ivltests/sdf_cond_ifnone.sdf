@@ -24,7 +24,7 @@
    (ABSOLUTE
     (IOPATH (posedge CK) Q (2) (2))
     (COND T===1'b1 && S===1'b0 (IOPATH (posedge CK) Q (31) (32)))
-    (COND T==1'b0 && S==1'b1 (IOPATH (posedge CK) Q (41) (42)))
+    (COND S===1'b1 && T===1'b0 (IOPATH (posedge CK) Q (41) (42)))
     (COND (T==1'b1) && (S==1'b1) (IOPATH (posedge CK) Q (51) (52)))
     (CONDELSE (IOPATH (posedge CK) Q (61) (62)))
    )
