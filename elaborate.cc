@@ -3747,7 +3747,7 @@ NetProc* PAssign::elaborate(Design*des, NetScope*scope) const
 	   netlist. The compound statement is exactly equivalent. */
 
       if (delay || event_) {
-	    unsigned wid = count_lval_width(lv);
+	    unsigned wid = rv->expr_width();
 
 	    const netvector_t*tmp2_vec = new netvector_t(rv->expr_type(),wid-1,0);
 	    NetNet*tmp = new NetNet(scope, scope->local_symbol(),
@@ -4580,6 +4580,20 @@ NetProc* PCallTask::elaborate_sys(Design*des, NetScope*scope) const
 	    NetBlock*noop = new NetBlock(NetBlock::SEQU, scope);
 	    noop->set_line(*this);
 	    return noop;
+      }
+
+      if (name == "$cast") {
+	    bool ok = parm_count == 2 && eparms[0] && eparms[1];
+	    if (parm_count != 2) {
+		  cerr << get_fileline() << ": error: The $cast task takes "
+		       << "exactly two(2) arguments." << endl;
+		  des->errors += 1;
+	    }
+	    if (!ok || !check_class_cast_args(des, this, eparms[0], eparms[1])) {
+		  NetBlock*noop = new NetBlock(NetBlock::SEQU, scope);
+		  noop->set_line(*this);
+		  return noop;
+	    }
       }
 
       scope->calls_sys_task(true);
@@ -7680,7 +7694,8 @@ static std::string ordinary_path_condition_key(Design*des, NetScope*scope,
             return name;
       }
 
-      if (binary->peek_opcode() == 'e') { // Logical equality, not case equality.
+      if (binary->peek_opcode() == 'e' || binary->peek_opcode() == 'E') {
+            const bool case_equal = binary->peek_opcode() == 'E';
             std::string name = ordinary_path_condition_name(des, scope,
                                                    binary->peek_left(), true);
             const PENumber*number = dynamic_cast<const PENumber*>(binary->peek_right());
@@ -7695,9 +7710,9 @@ static std::string ordinary_path_condition_key(Design*des, NetScope*scope,
             if (!value.has_len() || value.len() != 1 || value.has_sign()
                 || value.is_single() || !value.is_defined()) return " U";
             std::ostringstream key;
-            key << " E" << name.size() << ':' << name
+            key << (case_equal ? " C" : " E") << name.size() << ':' << name
                 << (value.is_zero() ? '0' : '1');
-            text = "(\\" + name + "  == 1'b" +
+            text = "(\\" + name + (case_equal ? "  === 1'b" : "  == 1'b") +
                   (value.is_zero() ? "0)" : "1)");
             return key.str();
       }

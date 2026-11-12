@@ -15,6 +15,10 @@ array_packed_value_list		vvp_tests/array_packed_value_list.json
 array_packed_write_read		vvp_tests/array_packed_write_read.json
 array_query_invalid_signedness	vvp_tests/array_query_invalid_signedness.json
 array_slice_concat		vvp_tests/array_slice_concat.json
+assign_op_array_select		vvp_tests/assign_op_array_select.json
+assign_op_array_select_indices	vvp_tests/assign_op_array_select_indices.json
+assign_op_negative_select	vvp_tests/assign_op_negative_select.json
+assign_op_negative_select_const	vvp_tests/assign_op_negative_select_const.json
 assign_op_return_select		vvp_tests/assign_op_return_select.json
 assign_op_signed1		vvp_tests/assign_op_signed1.json
 assign_op_signed2		vvp_tests/assign_op_signed2.json
@@ -140,6 +144,9 @@ br_gh1711b			vvp_tests/br_gh1711b.json
 br_gh1730			vvp_tests/br_gh1730.json
 br_gh1751			vvp_tests/br_gh1751.json
 br_gh1758			vvp_tests/br_gh1758.json
+br_gh1765			vvp_tests/br_gh1765.json
+ca_func2			vvp_tests/ca_func2.json
+ca_time_real			vvp_tests/ca_time_real.json
 case1				vvp_tests/case1.json
 case2				vvp_tests/case2.json
 case2-S				vvp_tests/case2-S.json
@@ -429,6 +436,9 @@ port_header_duplicate_explicit_first_fail	vvp_tests/port_header_duplicate_explic
 port_header_duplicate_fail	vvp_tests/port_header_duplicate_fail.json
 port_header_duplicate_implicit_first_fail	vvp_tests/port_header_duplicate_implicit_first_fail.json
 pr903				vvp_tests/pr903.json
+pow_const_unknown		vvp_tests/pow_const_unknown.json
+pow_property			vvp_tests/pow_property.json
+pow_two_state			vvp_tests/pow_two_state.json
 pr1388974			vvp_tests/pr1388974.json
 pr1701890			vvp_tests/pr1701890.json
 pr1864110a			vvp_tests/pr1864110a.json
@@ -460,6 +470,7 @@ real_negative_zero		vvp_tests/real_negative_zero.json
 real_net_init			vvp_tests/real_net_init.json
 real_net_release		vvp_tests/real_net_release.json
 real_net_signed_zero		vvp_tests/real_net_signed_zero.json
+real_to_two_state_nonfinite	vvp_tests/real_to_two_state_nonfinite.json
 real_to_wide_integer_round_zero	vvp_tests/real_to_wide_integer_round_zero.json
 real_unary_minus_inf		vvp_tests/real_unary_minus_inf.json
 real_unary_minus_nan		vvp_tests/real_unary_minus_nan.json
@@ -497,6 +508,7 @@ sdf_bidir_zero	vvp_tests/sdf_bidir_zero.json
 sdf_condelse_plain		vvp_tests/sdf_condelse_plain.json
 sdf_cond_bitwise_select	vvp_tests/sdf_cond_bitwise_select.json
 sdf_cond_bit_select	vvp_tests/sdf_cond_bit_select.json
+sdf_cond_case_equality		vvp_tests/sdf_cond_case_equality.json
 sdf_cond_edges			vvp_tests/sdf_cond_edges.json
 sdf_cond_escaped		vvp_tests/sdf_cond_escaped.json
 sdf_cond_escaped_expr	vvp_tests/sdf_cond_escaped_expr.json
@@ -583,6 +595,8 @@ strength_net_change		vvp_tests/strength_net_change.json
 strength_net_release		vvp_tests/strength_net_release.json
 strength_notif			vvp_tests/strength_notif.json
 strength_resistive_mos		vvp_tests/strength_resistive_mos.json
+string_cast_delay_assign	vvp_tests/string_cast_delay_assign.json
+string_delay_assign		vvp_tests/string_delay_assign.json
 struct_duplicate_member_fail	vvp_tests/struct_duplicate_member_fail.json
 struct_enum_partsel		vvp_tests/struct_enum_partsel.json
 struct_field_left_right		vvp_tests/struct_field_left_right.json
@@ -673,6 +687,17 @@ sv_chained_constructor3		vvp_tests/sv_chained_constructor3.json
 sv_chained_constructor4		vvp_tests/sv_chained_constructor4.json
 sv_chained_constructor5		vvp_tests/sv_chained_constructor5.json
 sv_class_array_single_element	vvp_tests/sv_class_array_single_element.json
+sv_class_cast			vvp_tests/sv_class_cast.json
+sv_class_cast_lvalue_fail	vvp_tests/sv_class_cast_lvalue_fail.json
+sv_class_cast_multi		vvp_tests/sv_class_cast_multi.json
+sv_class_cast_nonclass_fail	vvp_tests/sv_class_cast_nonclass_fail.json
+sv_class_cast_null		vvp_tests/sv_class_cast_null.json
+sv_class_cast_prop		vvp_tests/sv_class_cast_prop.json
+sv_class_cast_task		vvp_tests/sv_class_cast_task.json
+sv_class_cast_task_fail	vvp_tests/sv_class_cast_task_fail.json
+sv_class_cast_this_fail	vvp_tests/sv_class_cast_this_fail.json
+sv_class_cast_unrelated_fail	vvp_tests/sv_class_cast_unrelated_fail.json
+sv_class_cast_virtual		vvp_tests/sv_class_cast_virtual.json
 sv_class_const_derived		vvp_tests/sv_class_const_derived.json
 sv_class_const_nested_block	vvp_tests/sv_class_const_nested_block.json
 sv_class_const_static_assign_fail	vvp_tests/sv_class_const_static_assign_fail.json
