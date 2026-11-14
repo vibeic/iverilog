@@ -596,6 +596,7 @@ strength_net_release		vvp_tests/strength_net_release.json
 strength_notif			vvp_tests/strength_notif.json
 strength_resistive_mos		vvp_tests/strength_resistive_mos.json
 string_cast_delay_assign	vvp_tests/string_cast_delay_assign.json
+string_const_vec_val		vvp_tests/string_const_vec_val.json
 string_delay_assign		vvp_tests/string_delay_assign.json
 struct_duplicate_member_fail	vvp_tests/struct_duplicate_member_fail.json
 struct_enum_partsel		vvp_tests/struct_enum_partsel.json
@@ -977,6 +978,9 @@ sv_string_getc			vvp_tests/sv_string_getc.json
 sv_string_getc_err		vvp_tests/sv_string_getc_err.json
 sv_string_i_compare		vvp_tests/sv_string_i_compare.json
 sv_string_i_compare_err		vvp_tests/sv_string_i_compare_err.json
+sv_string_idx			vvp_tests/sv_string_idx.json
+sv_string_idx_err1		vvp_tests/sv_string_idx_err1.json
+sv_string_idx_err2		vvp_tests/sv_string_idx_err2.json
 sv_string_len_err		vvp_tests/sv_string_len_err.json
 sv_string_method_substr_too_few_arg_fail	vvp_tests/sv_string_method_substr_too_few_arg_fail.json
 sv_string_tolower_err		vvp_tests/sv_string_tolower_err.json
