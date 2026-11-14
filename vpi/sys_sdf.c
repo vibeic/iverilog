@@ -25,6 +25,7 @@
 # include  <ctype.h>
 # include  <assert.h>
 # include  <errno.h>
+# include  <stdint.h>
 
 /*
  * These are static context
@@ -80,6 +81,25 @@ static double sdf_delay_scale(vpiHandle scope)
 static vpiHandle*sdf_cur_cells = NULL;
 static unsigned  sdf_cur_cells_cnt = 0;
 static unsigned  sdf_cur_cells_max = 0;
+
+# define SDF_SCOPE_INDEX_BUCKETS 127
+
+struct sdf_scope_index_entry_s {
+      char*name;
+      vpiHandle handle;
+      unsigned ordinal;
+};
+
+struct sdf_scope_index_s {
+      vpiHandle scope;
+      int type;
+      struct sdf_scope_index_entry_s*entries;
+      unsigned count;
+      struct sdf_scope_index_s*next;
+};
+
+/* Borrow hierarchy handles only while one SDF file is processed. */
+static struct sdf_scope_index_s*sdf_scope_index[SDF_SCOPE_INDEX_BUCKETS];
 
 /* Check accumulated INTERCONNECT values using the receiver's rounding and
    global scaling. The runtime also validates real writes; this preflight
@@ -158,22 +178,96 @@ static char* next_component(char**cursor)
       return name;
 }
 
-static vpiHandle find_scope(vpiHandle scope, const char*name, int type)
+static unsigned sdf_scope_index_hash(vpiHandle scope, int type)
 {
+      uintptr_t value = (uintptr_t)scope;
+      return (unsigned)((value >> 4) ^ (value >> 17) ^ (unsigned)type)
+             % SDF_SCOPE_INDEX_BUCKETS;
+}
+
+static int sdf_scope_index_entry_compare(const void*lhs, const void*rhs)
+{
+      const struct sdf_scope_index_entry_s*a = lhs;
+      const struct sdf_scope_index_entry_s*b = rhs;
+      int cmp = strcmp(a->name, b->name);
+      if (cmp) return cmp;
+      if (a->ordinal < b->ordinal) return -1;
+      return a->ordinal > b->ordinal;
+}
+
+static struct sdf_scope_index_s*sdf_scope_index_build(vpiHandle scope, int type)
+{
+      unsigned bucket = sdf_scope_index_hash(scope, type);
+      struct sdf_scope_index_s*result = calloc(1, sizeof *result);
+      assert(result);
+      result->scope = scope;
+      result->type = type;
+      result->next = sdf_scope_index[bucket];
+      sdf_scope_index[bucket] = result;
+
       vpiHandle idx = vpi_iterate(type, scope);
-	/* If this scope has no children of this type, it cannot contain
-	 * the requested name. */
-      if (idx == 0) return 0;
-
-      vpiHandle cur;
-      while ( (cur = vpi_scan(idx)) ) {
-
-	    if ( strcmp(name, vpi_get_str(vpiName,cur)) == 0) {
-		  vpi_free_object(idx);
-		  return cur;
+      if (idx) {
+	    unsigned capacity = 0;
+	    vpiHandle cur;
+	    while ( (cur = vpi_scan(idx)) ) {
+		  if (result->count == capacity) {
+			capacity = capacity ? 2 * capacity : 16;
+			struct sdf_scope_index_entry_s*entries = realloc(
+			      result->entries, capacity * sizeof *result->entries);
+			assert(entries);
+			result->entries = entries;
+		  }
+		  result->entries[result->count].name = strdup(vpi_get_str(vpiName, cur));
+		  assert(result->entries[result->count].name);
+		  result->entries[result->count].handle = cur;
+		  result->entries[result->count].ordinal = result->count;
+		  result->count += 1;
 	    }
       }
 
+      if (result->count > 1)
+	    qsort(result->entries, result->count, sizeof *result->entries,
+		  sdf_scope_index_entry_compare);
+      return result;
+}
+
+static void sdf_scope_index_clear(void)
+{
+      unsigned idx;
+      for (idx = 0 ; idx < SDF_SCOPE_INDEX_BUCKETS ; idx += 1) {
+	    struct sdf_scope_index_s*node = sdf_scope_index[idx];
+	    while (node) {
+		  struct sdf_scope_index_s*next = node->next;
+		  unsigned entry;
+		  for (entry = 0 ; entry < node->count ; entry += 1)
+			free(node->entries[entry].name);
+		  free(node->entries);
+		  free(node);
+		  node = next;
+	    }
+	    sdf_scope_index[idx] = 0;
+      }
+}
+
+static vpiHandle find_scope(vpiHandle scope, const char*name, int type)
+{
+      unsigned bucket = sdf_scope_index_hash(scope, type);
+      struct sdf_scope_index_s*node = sdf_scope_index[bucket];
+      while (node && (node->scope != scope || node->type != type))
+	    node = node->next;
+      if (node == 0) node = sdf_scope_index_build(scope, type);
+
+      unsigned first = 0;
+      unsigned last = node->count;
+      while (first < last) {
+	    unsigned mid = first + (last - first) / 2;
+	    if (strcmp(node->entries[mid].name, name) < 0)
+		  first = mid + 1;
+	    else
+		  last = mid;
+      }
+      if (first < node->count && strcmp(node->entries[first].name, name) == 0)
+	    return node->entries[first].handle;
       return 0;
 }
 
@@ -1554,6 +1648,7 @@ static PLI_INT32 sys_sdf_annotate_calltf(ICARUS_VPI_CONST PLI_BYTE8*name)
       sdf_callh = callh;
       sdf_process_file(sdf_fd, fname);
       sdf_cond_cache_clear();
+      sdf_scope_index_clear();
 	/* The cell list is only used while a file is processed. Free
 	   it, since the module (and so the pointer) is gone at exit. */
       free(sdf_cur_cells);
