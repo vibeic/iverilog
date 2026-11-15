@@ -402,6 +402,7 @@ struct __vpiSignal : public __vpiHandle {
 	/* Flags */
       unsigned signed_flag  : 1;
       unsigned is_netarray  : 1; // This is word of a net array
+      unsigned vec_flag     : 1; // A vector (has a range), not a scalar
 	/* The represented value is here. */
       vvp_net_t*node;
 
@@ -880,6 +881,9 @@ struct __vpiArray : public __vpiArrayBase, public __vpiHandle {
 	// Words of a variable array currently held by a procedural `force`
 	// (roadmap #48). Empty for the overwhelming common case (fast path).
       std::set<unsigned> forced_words_;
+	// Words of a variable array: 1 for vectors, 0 for scalars, -1 if
+	// the .array statement does not say.
+      signed char word_vec;
 
 private:
       unsigned array_count;

@@ -958,6 +958,8 @@ sv_lval_concat_uarray_fail4	vvp_tests/sv_lval_concat_uarray_fail4.json
 sv_lval_idx_part_invalid_base_down_fail	vvp_tests/sv_lval_idx_part_invalid_base_down_fail.json
 sv_mixed_assign1		vvp_tests/sv_mixed_assign1.json
 sv_mixed_assign2		vvp_tests/sv_mixed_assign2.json
+sv_mixed_assign3		vvp_tests/sv_mixed_assign3.json
+sv_mixed_assign4		vvp_tests/sv_mixed_assign4.json
 sv_mixed_assign_error1		vvp_tests/sv_mixed_assign_error1.json
 sv_mixed_assign_error2		vvp_tests/sv_mixed_assign_error2.json
 sv_mixed_assign_error3		vvp_tests/sv_mixed_assign_error3.json
@@ -1266,6 +1268,7 @@ vams_abs3			vvp_tests/vams_abs3.json
 vams_min_max_default_argument	vvp_tests/vams_min_max_default_argument.json
 vardly_undefined_vec		vvp_tests/vardly_undefined_vec.json
 va_math				vvp_tests/va_math.json
+vcd_scalar_vector		vvp_tests/vcd_scalar_vector.json
 vlog95_hier_events		vvp_tests/vlog95_hier_events.json
 vlog95_hier_inputs		vvp_tests/vlog95_hier_inputs.json
 vlog95_port_alias_instance	vvp_tests/vlog95_port_alias_instance.json
@@ -1287,7 +1290,9 @@ vpi_interconnect_scope		vvp_tests/vpi_interconnect_scope.json
 vpi_net_array_word_select_signedness	vvp_tests/vpi_net_array_word_select_signedness.json
 vpi_part_select_range		vvp_tests/vpi_part_select_range.json
 vpi_queue_pattern_prefix	vvp_tests/vpi_queue_pattern_prefix.json
+vpi_scalar_vector		vvp_tests/vpi_scalar_vector.json
 vpi_short_package_fullname	vvp_tests/vpi_short_package_fullname.json
+vpi_var_array_vector		vvp_tests/vpi_var_array_vector.json
 vpi_vector4_integer		vvp_tests/vpi_vector4_integer.json
 vvp_quiet_mode			vvp_tests/vvp_quiet_mode.json
 wait_condition_real		vvp_tests/wait_condition_real.json
