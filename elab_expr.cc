@@ -31,6 +31,7 @@
 # include  "pform.h"
 # include  "netlist.h"
 # include  "netclass.h"
+# include  "PClass.h"
 # include  "netenum.h"
 # include  "netparray.h"
 # include  "netvector.h"
@@ -5235,6 +5236,22 @@ NetExpr* PECallFunction::elaborate_expr_method_par_(Design*des, NetScope*scope,
 	    return 0;
       }
 
+      // The name() method of an enumeration parameter. The value is a
+      // constant, so find the matching enumeration name at compile time. If
+      // the value does not match any name, the result is the empty string,
+      // which is what name() returns for a variable.
+      if (dynamic_cast<const netenum_t*>(par_type) && method_name == "name") {
+	    const NetEConst*par_const = dynamic_cast<const NetEConst*>(par_val);
+	    if (par_const) {
+		  check_number_of_args(des, method_name, *this, 0, parms_.size());
+		  const netenum_t*netenum = dynamic_cast<const netenum_t*>(par_type);
+		  perm_string item = netenum->find_value(par_const->value());
+		  NetEConst*use_val = new NetECString(item.nil() ? "" : item.str());
+		  use_val->set_line(*this);
+		  return use_val;
+	    }
+      }
+
       // If we haven't figured out what to do with this method by now,
       // something went wrong.
       cerr << get_fileline() << ": sorry: Don't know how to handle method '"
@@ -6370,7 +6387,21 @@ ivl_type_t PEIdent::elaborate_type(
 	    return nullptr;
       }
 
-      ivl_type_t base_type = type_def->elaborate_type(des, declaration_scope);
+	// Within a class, the name of the class refers to the class
+	// itself. For a specialization of a parameterized class, that
+	// is the specialization and not the class as declared.
+      ivl_type_t base_type = nullptr;
+      auto class_type = dynamic_cast<const class_type_t*>(type_def->get_data_type());
+      if (class_type) {
+	    for (NetScope*cur = scope ; cur && !base_type ; cur = cur->parent()) {
+		  const netclass_t*cur_class = cur->class_def();
+		  if (cur_class && cur_class->pclass()
+		      && cur_class->pclass()->type == class_type)
+			base_type = cur_class;
+	    }
+      }
+      if (!base_type)
+	    base_type = type_def->elaborate_type(des, declaration_scope);
       if (!base_type)
 	    return nullptr;
 
