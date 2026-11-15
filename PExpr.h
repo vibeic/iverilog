@@ -467,6 +467,10 @@ class PEIdent : public PExpr {
 	// textually after the task call: passing UINT_MAX disables the
 	// lexical declaration-order restriction in symbol_search().
 
+	// True if the name is the declaration of a class, and not a
+	// typedef of one.
+      bool names_class_declaration(Design *des, NetScope *scope) const;
+
     private:
       // Type testing and elaboration normally happen as a pair. Preserve the
       // lookup result between them, but only reuse it in the same scope.
