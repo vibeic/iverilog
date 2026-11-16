@@ -1,0 +1,9 @@
+{
+    "type" : "normal",
+    "source" : "port_concat_interconnect.v",
+    "iverilog-args" : [ "-ginterconnect" ],
+    "vlog95" : {
+        "__comment" : "vlog95 does not support the generated TRAN_VP switches.",
+        "type" : "TE"
+    }
+}
