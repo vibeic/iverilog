@@ -24,6 +24,16 @@ CFLAGS = @CFLAGS@
 CPPFLAGS = @CPPFLAGS@
 LDFLAGS = @LDFLAGS@
 suffix = @install_suffix@
+# Installed shared-libvvp builds in a non-system prefix need their library
+# directory while the native regression drivers launch vvp. Preserve caller
+# search paths and avoid an empty path element (the current directory).
+ifeq (@LIBVVP@,yes)
+prefix = @prefix@
+exec_prefix = @exec_prefix@
+libdir = @libdir@
+export LD_LIBRARY_PATH := $(libdir)$(if $(LD_LIBRARY_PATH),:$(LD_LIBRARY_PATH))
+export DYLD_LIBRARY_PATH := $(libdir)$(if $(DYLD_LIBRARY_PATH),:$(DYLD_LIBRARY_PATH))
+endif
 ifeq (@install_suffix@,)
 opts =
 else
