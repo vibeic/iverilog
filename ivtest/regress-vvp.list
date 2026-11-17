@@ -71,6 +71,7 @@ br_gh383b			vvp_tests/br_gh383b.json
 br_gh383c			vvp_tests/br_gh383c.json
 br_gh383d			vvp_tests/br_gh383d.json
 br_gh413			vvp_tests/br_gh413.json
+br_gh439			vvp_tests/br_gh439.json
 br_gh440			vvp_tests/br_gh440.json
 br_gh483a			vvp_tests/br_gh483a.json
 br_gh483b			vvp_tests/br_gh483b.json
@@ -180,8 +181,6 @@ cast_real_invalid1		vvp_tests/cast_real_invalid1.json
 cast_real_invalid2		vvp_tests/cast_real_invalid2.json
 cast_real_invalid3		vvp_tests/cast_real_invalid3.json
 cast_real_invalid4		vvp_tests/cast_real_invalid4.json
-ca_func2			vvp_tests/ca_func2.json
-ca_time_real			vvp_tests/ca_time_real.json
 check_scope_cleanup		vvp_tests/check_scope_cleanup.json
 check_scope_cleanup_automatic	vvp_tests/check_scope_cleanup_automatic.json
 class_property_array_invalid_compare	vvp_tests/class_property_array_invalid_compare.json
@@ -484,7 +483,6 @@ pr1864110a			vvp_tests/pr1864110a.json
 pr1864110b			vvp_tests/pr1864110b.json
 pr1864115			vvp_tests/pr1864115.json
 pr1916261a			vvp_tests/pr1916261a.json
-pr1916261a			vvp_tests/pr1916261a.json
 pr2509349a			vvp_tests/pr2509349a.json
 pr2509349b			vvp_tests/pr2509349b.json
 pr2800985b			vvp_tests/pr2800985b.json
@@ -699,6 +697,12 @@ sv_assign_pattern_repl_count_fail	vvp_tests/sv_assign_pattern_repl_count_fail.js
 sv_assign_pattern_repl_neg_fail	vvp_tests/sv_assign_pattern_repl_neg_fail.json
 sv_assign_pattern_repl_nonconst_fail	vvp_tests/sv_assign_pattern_repl_nonconst_fail.json
 sv_assign_pattern_repl_zero_fail	vvp_tests/sv_assign_pattern_repl_zero_fail.json
+sv_assign_pattern_typed	vvp_tests/sv_assign_pattern_typed.json
+sv_assign_pattern_typed_count_fail	vvp_tests/sv_assign_pattern_typed_count_fail.json
+sv_assign_pattern_typed_key_fail	vvp_tests/sv_assign_pattern_typed_key_fail.json
+sv_assign_pattern_typed_nontype_fail	vvp_tests/sv_assign_pattern_typed_nontype_fail.json
+sv_assign_pattern_typed_prefix_fail	vvp_tests/sv_assign_pattern_typed_prefix_fail.json
+sv_assign_pattern_typed_unpacked_expr_fail	vvp_tests/sv_assign_pattern_typed_unpacked_expr_fail.json
 sv_assign_pattern_unbound_fail	vvp_tests/sv_assign_pattern_unbound_fail.json
 sv_automatic_2state		vvp_tests/sv_automatic_2state.json
 sv_bad_member_lval_proc_fail	vvp_tests/sv_bad_member_lval_proc_fail.json
@@ -806,8 +810,13 @@ sv_class_prop_task_dup_fail	vvp_tests/sv_class_prop_task_dup_fail.json
 sv_class_prop_type_dup_fail	vvp_tests/sv_class_prop_type_dup_fail.json
 sv_class_prop_type_name		vvp_tests/sv_class_prop_type_name.json
 sv_class_prop_wildcard_type_name	vvp_tests/sv_class_prop_wildcard_type_name.json
+sv_class_queue_prop_elem	vvp_tests/sv_class_queue_prop_elem.json
+sv_class_queue_prop_elem_fail	vvp_tests/sv_class_queue_prop_elem_fail.json
+sv_class_queue_prop_foreach	vvp_tests/sv_class_queue_prop_foreach.json
+sv_class_queue_prop_last	vvp_tests/sv_class_queue_prop_last.json
 sv_class_queue_prop_locators	vvp_tests/sv_class_queue_prop_locators.json
 sv_class_queue_prop_methods	vvp_tests/sv_class_queue_prop_methods.json
+sv_class_queue_prop_size_str_real	vvp_tests/sv_class_queue_prop_size_str_real.json
 sv_class_static_array		vvp_tests/sv_class_static_array.json
 sv_class_task_expr_fail		vvp_tests/sv_class_task_expr_fail.json
 sv_const1			vvp_tests/sv_const1.json
