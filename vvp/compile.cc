@@ -1727,14 +1727,13 @@ struct __vpiModPath* compile_modpath(char*label, unsigned width,
                                      bool inherited)
 {
       vvp_net_t*net = new vvp_net_t;
-      vvp_fun_modpath*obj = new vvp_fun_modpath(net, width, inherited);
+      __vpiModPath*modpath = vpip_make_modpath(net);
+      vvp_fun_modpath*obj = new vvp_fun_modpath(net, width, modpath, inherited);
       net->fun = obj;
 
       input_connect(net, 0, drv.text);
 
       define_functor_symbol(label, net);
-
-      __vpiModPath*modpath = vpip_make_modpath(net);
 
       compile_vpi_lookup(&modpath->path_term_out.expr, dest.text);
 
