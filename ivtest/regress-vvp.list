@@ -696,6 +696,7 @@ sdf_interconnect_scope_top_us	vvp_tests/sdf_interconnect_scope_top_us.json
 sdf_interconnect_scope_up_output	vvp_tests/sdf_interconnect_scope_up_output.json
 sdf_multidriver_readback	vvp_tests/sdf_multidriver_readback.json
 sdf_wildcard_ic_increment	vvp_tests/sdf_wildcard_ic_increment.json
+sdf_wildcard_tchk	vvp_tests/sdf_wildcard_tchk.json
 setup_hdl_boundaries	vvp_tests/setup_hdl_boundaries.json
 setup_hdl_conditional_fail	vvp_tests/setup_hdl_conditional_fail.json
 setup_hdl_edge_data_fail	vvp_tests/setup_hdl_edge_data_fail.json
@@ -1478,4 +1479,3 @@ width_hdl_vector_fail	vvp_tests/width_hdl_vector_fail.json
 wild_cmp_delay			vvp_tests/wild_cmp_delay.json
 wreal				vvp_tests/wreal.json
 writemem-invalid		vvp_tests/writemem-invalid.json
-sdf_wildcard_tchk	vvp_tests/sdf_wildcard_tchk.json

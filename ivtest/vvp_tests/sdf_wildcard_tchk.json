@@ -8,5 +8,5 @@
         "-s",
         "tb"
     ],
-    "vpi-sources": ["vpi/period_limits.c", "vpi/pulse_history.c"]
+    "vpi-sources": ["vpi/period_limits.c", "vpi/pulse_history.c", "vpi/setup_hold_audit.c"]
 }
