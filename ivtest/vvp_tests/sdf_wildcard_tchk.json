@@ -1,0 +1,12 @@
+{
+    "type": "normal",
+    "source": "sdf_wildcard_tchk.v",
+    "iverilog-args": [
+        "-g2012",
+        "-gspecify",
+        "-Ttyp",
+        "-s",
+        "tb"
+    ],
+    "vpi-sources": ["vpi/period_limits.c", "vpi/pulse_history.c"]
+}
