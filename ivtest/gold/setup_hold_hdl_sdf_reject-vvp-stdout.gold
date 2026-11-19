@@ -13,7 +13,6 @@ SDF WARNING: ivltests/setup_hold_hdl_reject.sdf:8: conditional or hierarchical S
 SDF WARNING: ivltests/setup_hold_hdl_reject.sdf:8: conditional or hierarchical HOLD event not supported.
 SDF WARNING: ivltests/setup_hold_hdl_reject.sdf:9: conditional or hierarchical SETUP event not supported.
 SDF WARNING: ivltests/setup_hold_hdl_reject.sdf:9: conditional or hierarchical HOLD event not supported.
-SDF ERROR: ivltests/setup_hold_hdl_reject.sdf:11: Cannot find absent_instance in scope tb.
 SDF ERROR: ivltests/setup_hold_hdl_reject.sdf:11: Unable to find absent_instance in scope tb.
 SDF WARNING: ivltests/setup_hold_hdl_reject.sdf:12: SETUPHOLD not supported.
 SH_OBJECT tb.wrong_data setup C/posedge D/any limit=10 ticks=10 events=0

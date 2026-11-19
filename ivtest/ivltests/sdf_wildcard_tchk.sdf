@@ -2,5 +2,4 @@
   (CELL (CELLTYPE "wtchk_leaf") (INSTANCE *)
     (TIMINGCHECK
       (WIDTH (posedge CLK) (20:20:20))
-      (PERIOD (posedge CLK) (30:30:30))
-      (SETUP D (posedge CLK) (40:40:40)))))
+      (PERIOD (posedge CLK) (30:30:30)))))

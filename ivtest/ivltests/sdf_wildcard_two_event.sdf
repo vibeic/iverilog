@@ -1,0 +1,4 @@
+(DELAYFILE (SDFVERSION "3.0") (TIMESCALE 1ps)
+  (CELL (CELLTYPE "wtchk_leaf") (INSTANCE *)
+    (TIMINGCHECK
+      (SETUP D (posedge CLK) (40:40:40)))))
