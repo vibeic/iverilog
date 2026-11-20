@@ -659,21 +659,27 @@ extern vpiHandle vpip_make_intermodpath_iterator(void);
 class vvp_fun_tchk_width;
 class vvp_fun_tchk_period;
 class vvp_fun_tchk_two_event;
+class vvp_fun_tchk_recrem;
+class vvp_fun_tchk_setuphold;
 class __vpiTchkRefTerm : public __vpiHandle {
     public:
-      __vpiTchkRefTerm(int edge, vpiHandle expr) : edge_(edge), expr_(expr) { }
+      __vpiTchkRefTerm(int edge, vpiHandle expr, vpiHandle condition = nullptr,
+                      unsigned condition_mode = 2);
+      ~__vpiTchkRefTerm() override;
       int get_type_code(void) const override { return vpiTchkTerm; }
       int vpi_get(int code) override;
       vpiHandle vpi_handle(int code) override;
     private:
       int edge_;
       vpiHandle expr_;
+      vpiHandle condition_;
+      bool owns_condition_;
 };
 
 class __vpiTchkWidth : public __vpiHandle {
     public:
       __vpiTchkWidth(__vpiScope* scope, unsigned file_idx, unsigned lineno,
-                     vvp_fun_tchk_width* fun);
+                     vvp_fun_tchk_width* fun, unsigned condition_form);
       ~__vpiTchkWidth();
       int get_type_code(void) const override { return vpiTchk; }
       int vpi_get(int code) override;
@@ -684,6 +690,8 @@ class __vpiTchkWidth : public __vpiHandle {
       vpiHandle notifier_;
       // Borrowed from the declaring scope, like reference_ and notifier_.
       vpiHandle condition_;
+      // 0/1 denote case equality, 2 a bare signal, 3 unavailable metadata.
+      unsigned condition_form_;
     private:
       __vpiScope* scope_;
       unsigned file_idx_;
@@ -696,7 +704,7 @@ class __vpiTchkWidth : public __vpiHandle {
 class __vpiTchkPeriod : public __vpiHandle {
     public:
       __vpiTchkPeriod(__vpiScope* scope, unsigned file_idx, unsigned lineno,
-                     vvp_fun_tchk_period* fun);
+                     vvp_fun_tchk_period* fun, unsigned condition_form);
       ~__vpiTchkPeriod();
       int get_type_code(void) const override { return vpiTchk; }
       int vpi_get(int code) override;
@@ -707,6 +715,8 @@ class __vpiTchkPeriod : public __vpiHandle {
       vpiHandle notifier_;
       // Borrowed from the declaring scope, like reference_ and notifier_.
       vpiHandle condition_;
+      // 0/1 denote case equality, 2 a bare signal, 3 unavailable metadata.
+      unsigned condition_form_;
     private:
       __vpiScope* scope_;
       unsigned file_idx_;
@@ -731,6 +741,8 @@ class __vpiTchkTwoEvent : public __vpiHandle {
       vpiHandle notifier_;
       vpiHandle reference_condition_;
       vpiHandle data_condition_;
+      unsigned reference_condition_mode_;
+      unsigned data_condition_mode_;
     private:
       __vpiScope* scope_;
       unsigned file_idx_;
@@ -739,6 +751,50 @@ class __vpiTchkTwoEvent : public __vpiHandle {
       __vpiTchkRefTerm* reference_term_;
       __vpiTchkRefTerm* data_term_;
       friend class vvp_fun_tchk_two_event;
+};
+
+class __vpiTchkRecRem : public __vpiHandle {
+    public:
+      __vpiTchkRecRem(__vpiScope* scope, unsigned file_idx, unsigned lineno,
+                         vvp_fun_tchk_recrem* fun);
+      ~__vpiTchkRecRem();
+      int get_type_code(void) const override { return vpiTchk; }
+      int vpi_get(int code) override;
+      vpiHandle vpi_handle(int code) override;
+      void vpi_get_delays(p_vpi_delay delays) override;
+      void vpi_put_delays(p_vpi_delay delays) override;
+      vpiHandle reference_, data_, notifier_;
+      vpiHandle reference_condition_, data_condition_;
+      unsigned reference_condition_mode_, data_condition_mode_;
+    private:
+      __vpiScope* scope_;
+      unsigned file_idx_, lineno_;
+      vvp_fun_tchk_recrem* fun_;
+      __vpiTchkRefTerm* reference_term_;
+      __vpiTchkRefTerm* data_term_;
+      friend class vvp_fun_tchk_recrem;
+};
+
+class __vpiTchkSetupHold : public __vpiHandle {
+    public:
+      __vpiTchkSetupHold(__vpiScope* scope, unsigned file_idx, unsigned lineno,
+                         vvp_fun_tchk_setuphold* fun);
+      ~__vpiTchkSetupHold();
+      int get_type_code(void) const override { return vpiTchk; }
+      int vpi_get(int code) override;
+      vpiHandle vpi_handle(int code) override;
+      void vpi_get_delays(p_vpi_delay delays) override;
+      void vpi_put_delays(p_vpi_delay delays) override;
+      vpiHandle reference_, data_, notifier_;
+      vpiHandle reference_condition_, data_condition_;
+      unsigned reference_condition_mode_, data_condition_mode_;
+    private:
+      __vpiScope* scope_;
+      unsigned file_idx_, lineno_;
+      vvp_fun_tchk_setuphold* fun_;
+      __vpiTchkRefTerm* reference_term_;
+      __vpiTchkRefTerm* data_term_;
+      friend class vvp_fun_tchk_setuphold;
 };
 
 extern void vpip_tchk_violation(vpiHandle tchk);

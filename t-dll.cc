@@ -632,6 +632,12 @@ bool dll_target::start_design(const Design*des)
       const char*removal_support = query ? query("supports-removal") : nullptr;
       removal_checks_supported_ = removal_support && strcmp(removal_support, "1") == 0;
 
+      const char*recrem_support = query ? query("supports-recrem") : nullptr;
+      recrem_checks_supported_ = recrem_support && strcmp(recrem_support, "1") == 0;
+
+      const char*setuphold_support = query ? query("supports-setuphold") : nullptr;
+      setuphold_checks_supported_ = setuphold_support && strcmp(setuphold_support, "1") == 0;
+
       stmt_cur_ = 0;
 
 	// Initialize the design object.
@@ -2926,6 +2932,64 @@ void dll_target::removal_check(const NetRemoval*check)
       obj->file = check->get_file();
       obj->lineno = check->get_lineno();
       obj->scope->removals_.push_back(obj);
+}
+
+void dll_target::recrem_check(const NetRecRem*check)
+{
+      if (!recrem_checks_supported_) {
+            cerr << check->get_fileline()
+                 << ": warning: target does not support $recrem; check ignored."
+                 << endl;
+            return;
+      }
+
+      ivl_recrem_t obj = new ivl_recrem_s;
+      obj->scope = find_scope(des_, check->scope());
+      obj->reference = find_signal(des_, check->reference());
+      obj->data = find_signal(des_, check->data());
+      obj->notifier = check->notifier() ? find_signal(des_, check->notifier()) : nullptr;
+      obj->reference_condition = check->reference_condition()
+            ? find_signal(des_, check->reference_condition()) : nullptr;
+      obj->data_condition = check->data_condition()
+            ? find_signal(des_, check->data_condition()) : nullptr;
+      obj->reference_condition_kind = check->reference_condition_kind();
+      obj->data_condition_kind = check->data_condition_kind();
+      obj->reference_edge = check->reference_edge();
+      obj->data_edge = check->data_edge();
+      obj->recovery_limit = check->recovery_limit();
+      obj->removal_limit = check->removal_limit();
+      obj->file = check->get_file();
+      obj->lineno = check->get_lineno();
+      obj->scope->recrems_.push_back(obj);
+}
+
+void dll_target::setuphold_check(const NetSetupHold*check)
+{
+      if (!setuphold_checks_supported_) {
+            cerr << check->get_fileline()
+                 << ": warning: target does not support $setuphold; check ignored."
+                 << endl;
+            return;
+      }
+
+      ivl_setuphold_t obj = new ivl_setuphold_s;
+      obj->scope = find_scope(des_, check->scope());
+      obj->reference = find_signal(des_, check->reference());
+      obj->data = find_signal(des_, check->data());
+      obj->notifier = check->notifier() ? find_signal(des_, check->notifier()) : nullptr;
+      obj->reference_condition = check->reference_condition()
+            ? find_signal(des_, check->reference_condition()) : nullptr;
+      obj->data_condition = check->data_condition()
+            ? find_signal(des_, check->data_condition()) : nullptr;
+      obj->reference_condition_kind = check->reference_condition_kind();
+      obj->data_condition_kind = check->data_condition_kind();
+      obj->reference_edge = check->reference_edge();
+      obj->data_edge = check->data_edge();
+      obj->setup_limit = check->setup_limit();
+      obj->hold_limit = check->hold_limit();
+      obj->file = check->get_file();
+      obj->lineno = check->get_lineno();
+      obj->scope->setupholds_.push_back(obj);
 }
 
 bool dll_target::signal_paths(const NetNet*net)

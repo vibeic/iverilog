@@ -1573,14 +1573,74 @@ static int sdf_tchk_limit_valid(double value, vpiHandle scope)
       return isfinite(total) && total < ldexpl(1.0L, 64);
 }
 
+/* Match the supported source expression, not its value at annotation time.
+ * An absent SDF condition is a wildcard; an explicit one requires the same
+ * local scalar signal and expression form on that timing-check terminal. */
+static int sdf_tchk_condition_matches(vpiHandle term,
+                                     struct sdf_tchk_condition_s condition)
+{
+      if (condition.kind == SDF_TCHK_COND_NONE) return 1;
+      vpiHandle expression = vpi_handle(vpiCondition, term);
+      if (!expression) return 0;
+      vpiHandle signal = expression;
+      if (condition.kind == SDF_TCHK_COND_EQ0 ||
+          condition.kind == SDF_TCHK_COND_EQ1) {
+            if (vpi_get(vpiType, expression) != vpiOperation ||
+                vpi_get(vpiOpType, expression) != vpiCaseEqOp) return 0;
+            vpiHandle operands = vpi_iterate(vpiOperand, expression);
+            vpiHandle operand, pair[2];
+            unsigned count = 0;
+            while (operands && (operand = vpi_scan(operands))) {
+                  if (count == 2) {
+                        vpi_free_object(operands);
+                        return 0;
+                  }
+                  pair[count++] = operand;
+            }
+            if (count != 2 || vpi_get(vpiType, pair[1]) != vpiConstant ||
+                vpi_get(vpiSize, pair[1]) != 1) return 0;
+            s_vpi_value value;
+            value.format = vpiScalarVal;
+            vpi_get_value(pair[1], &value);
+            int wanted = condition.kind == SDF_TCHK_COND_EQ0 ? vpi0 : vpi1;
+            if (value.value.scalar != wanted) return 0;
+            signal = pair[0];
+      } else if (condition.kind != SDF_TCHK_COND_BARE) return 0;
+      int type = vpi_get(vpiType, signal);
+      if ((type != vpiNet && type != vpiReg) || vpi_get(vpiSize, signal) != 1)
+            return 0;
+      const char* name = vpi_get_str(vpiName, signal);
+      return name && !strcmp(condition.name, name);
+}
+
+static int sdf_tchk_terminal_matches(vpiHandle check, int role,
+                                    struct sdf_tchk_port_s event)
+{
+      struct port_with_edge_s port = event.port;
+      vpiHandle term = vpi_handle(role, check);
+      if (!term || (port.vpi_edge != vpiNoEdge &&
+                    vpi_get(vpiEdge, term) != port.vpi_edge)) return 0;
+      vpiHandle signal = vpi_handle(vpiExpr, term);
+      return signal && !strcmp(port.string_val, vpi_get_str(vpiName, signal)) &&
+            sdf_tchk_condition_matches(term, event.condition);
+}
+
 /* Single-limit matching follows the timing-check object/terminal scheme
  * introduced by Leo Moser's timingcheck-width work. Values use the SDF header
  * timescale; object type prevents WIDTH/PERIOD cross-binding. */
 static void sdf_single_limit_one(int check_type, const char* check_name,
-                             int edge, const char* reference,
+                             struct sdf_tchk_port_s event,
                              struct sdf_delay_s limit, int lineno)
 {
-      if (!sdf_cur_cell || !limit.defined) return;
+      int edge = event.port.vpi_edge;
+      const char* reference = event.port.string_val;
+      if (!reference || event.condition.kind == SDF_TCHK_COND_UNSUPPORTED) {
+            vpi_printf("SDF WARNING: %s:%d: conditional or hierarchical %s event not supported.\n",
+                       sdf_fname, lineno, check_name);
+            return;
+      }
+      if (!sdf_cur_cell || !limit.defined ||
+          (check_type == vpiPeriod && !sdf_cur_cell_type_matches)) return;
       if (!isfinite(limit.value) || limit.value < 0) {
             vpi_printf("SDF ERROR: %s:%d: invalid %s limit\n", sdf_fname, lineno, check_name);
             return;
@@ -1589,11 +1649,8 @@ static void sdf_single_limit_one(int check_type, const char* check_name,
       vpiHandle check;
       unsigned matches = 0;
       while (checks && (check = vpi_scan(checks))) {
-            if (vpi_get(vpiTchkType, check) != check_type) continue;
-            vpiHandle term = vpi_handle(vpiTchkRefTerm, check);
-            if (!term || (edge != vpiNoEdge && vpi_get(vpiEdge, term) != edge)) continue;
-            vpiHandle signal = vpi_handle(vpiExpr, term);
-            if (!signal || strcmp(reference, vpi_get_str(vpiName, signal))) continue;
+            if (vpi_get(vpiTchkType, check) != check_type ||
+                !sdf_tchk_terminal_matches(check, vpiTchkRefTerm, event)) continue;
             /* Count object bindings, not successful value updates. */
             matches += 1;
             vpiHandle scope = vpi_handle(vpiScope, check);
@@ -1625,64 +1682,67 @@ static void sdf_single_limit_one(int check_type, const char* check_name,
 
 /* Apply each record to every cell selected by INSTANCE, including (*). */
 static void sdf_single_limit(int check_type, const char* check_name,
-                             int edge, const char* reference,
+                             struct sdf_tchk_port_s event,
                              struct sdf_delay_s limit, int lineno)
 {
       for (unsigned idx = 0; idx < sdf_cur_cells_cnt; ++idx) {
             sdf_cur_cell = sdf_cur_cells[idx];
-            sdf_single_limit_one(check_type, check_name, edge, reference,
+            sdf_single_limit_one(check_type, check_name, event,
                                  limit, lineno);
       }
 }
 
-void sdf_width_limits(int edge, const char* reference,
+void sdf_width_limits(struct sdf_tchk_port_s reference,
                       struct sdf_delay_s limit, int lineno)
 {
-      sdf_single_limit(vpiWidth, "WIDTH", edge, reference, limit, lineno);
+      sdf_single_limit(vpiWidth, "WIDTH", reference, limit, lineno);
 }
 
-void sdf_period_limits(int edge, const char* reference,
+void sdf_period_limits(struct sdf_tchk_port_s reference,
                        struct sdf_delay_s limit, int lineno)
 {
-      if (!sdf_cur_cell_type_matches) return;
-      sdf_single_limit(vpiPeriod, "PERIOD", edge, reference, limit, lineno);
+      sdf_single_limit(vpiPeriod, "PERIOD", reference, limit, lineno);
 }
 
-static int sdf_tchk_terminal_matches(vpiHandle check, int role,
-                                    struct port_with_edge_s port)
+/* Convert an already validated limit using the same local rounding and
+ * integer global scaling as vpi_put_delays. Keeping omitted slots in simulation
+ * ticks avoids a lossy round trip through double precision. */
+static void sdf_tchk_limit_time(double value, vpiHandle scope, p_vpi_time time)
 {
-      vpiHandle term = vpi_handle(role, check);
-      if (!term || (port.vpi_edge != vpiNoEdge &&
-                    vpi_get(vpiEdge, term) != port.vpi_edge)) return 0;
-      vpiHandle signal = vpi_handle(vpiExpr, term);
-      return signal && !strcmp(port.string_val, vpi_get_str(vpiName, signal));
+      int precision = vpi_get(vpiTimePrecision, scope);
+      int local_shift = vpi_get(vpiTimeUnit, scope) - precision;
+      int global_shift = precision - vpi_get(vpiTimePrecision, 0);
+      PLI_UINT64 ticks = (PLI_UINT64)(value * pow(10.0, local_shift) + 0.5);
+      for (int idx = 0; idx < global_shift; idx += 1) ticks *= 10;
+      time->type = vpiSimTime;
+      time->high = ticks >> 32;
+      time->low = ticks & 0xffffffff;
 }
 
-/* SETUP/HOLD SDF records list data before reference. RECOVERY/REMOVAL
- * records list the asynchronous reference before the clock/data event.
- * Match object roles explicitly; an unqualified SDF port matches either edge. */
-static void sdf_two_event_limits_one(int check_type, struct port_with_edge_s first,
-                          struct port_with_edge_s second,
-                          struct sdf_delay_s limit, int lineno)
+/* SDF lists asynchronous reference before clock/data for RECOVERY, REMOVAL
+ * and RECREM.
+ * Standard cross-mapping updates standalone checks and the corresponding
+ * combined limit slots. An omitted slot retains the existing object value. */
+static void sdf_recovery_removal_values_one(int check_type, struct sdf_tchk_port_s reference,
+                                  struct sdf_tchk_port_s data,
+                                  struct sdf_delay_s recovery,
+                                  struct sdf_delay_s removal, int lineno)
 {
-      const char* name;
-      int reset_check;
-      switch (check_type) {
-          case vpiSetup: name = "SETUP"; reset_check = 0; break;
-          case vpiHold: name = "HOLD"; reset_check = 0; break;
-          case vpiRecovery: name = "RECOVERY"; reset_check = 1; break;
-          case vpiRemoval: name = "REMOVAL"; reset_check = 1; break;
-          default: assert(0); return;
-      }
-      struct port_with_edge_s reference = reset_check ? first : second;
-      struct port_with_edge_s data = reset_check ? second : first;
-      if (!data.string_val || !reference.string_val) {
+      const char* name = check_type == vpiRecovery ? "RECOVERY" :
+                         check_type == vpiRemoval ? "REMOVAL" : "RECREM";
+      assert(check_type == vpiRecovery || check_type == vpiRemoval ||
+             check_type == vpiRecrem);
+      if (!data.port.string_val || !reference.port.string_val ||
+          data.condition.kind == SDF_TCHK_COND_UNSUPPORTED ||
+          reference.condition.kind == SDF_TCHK_COND_UNSUPPORTED) {
             vpi_printf("SDF WARNING: %s:%d: conditional or hierarchical %s event not supported.\n",
                        sdf_fname, lineno, name);
             return;
       }
-      if (!sdf_cur_cell || !sdf_cur_cell_type_matches || !limit.defined) return;
-      if (!isfinite(limit.value) || limit.value < 0) {
+      if (!sdf_cur_cell || !sdf_cur_cell_type_matches ||
+          (!recovery.defined && !removal.defined)) return;
+      if ((recovery.defined && (!isfinite(recovery.value) || recovery.value < 0)) ||
+          (removal.defined && (!isfinite(removal.value) || removal.value < 0))) {
             vpi_printf("SDF ERROR: %s:%d: invalid %s limit\n",
                        sdf_fname, lineno, name);
             return;
@@ -1691,48 +1751,225 @@ static void sdf_two_event_limits_one(int check_type, struct port_with_edge_s fir
       vpiHandle check;
       unsigned matches = 0;
       while (checks && (check = vpi_scan(checks))) {
-            if (vpi_get(vpiTchkType, check) != check_type ||
-                !sdf_tchk_terminal_matches(check, vpiTchkDataTerm, data) ||
+            int target = vpi_get(vpiTchkType, check);
+            if (target != vpiRecrem && target != vpiRecovery && target != vpiRemoval)
+                  continue;
+            if (check_type != vpiRecrem && target != check_type &&
+                target != vpiRecrem) continue;
+            if ((target == vpiRecovery && !recovery.defined) ||
+                (target == vpiRemoval && !removal.defined)) continue;
+            if (!sdf_tchk_terminal_matches(check, vpiTchkDataTerm, data) ||
                 !sdf_tchk_terminal_matches(check, vpiTchkRefTerm, reference))
                   continue;
             matches += 1;
             vpiHandle scope = vpi_handle(vpiScope, check);
-            double scaled_limit = limit.value * sdf_delay_scale(scope);
-            if (!sdf_tchk_limit_valid(scaled_limit, scope)) {
+            double scale = sdf_delay_scale(scope);
+            double scaled_recovery = recovery.value * scale;
+            double scaled_removal = removal.value * scale;
+            // Validate the record before any write, including both supplied
+            // values when the record also addresses a standalone peer.
+            if ((recovery.defined && !sdf_tchk_limit_valid(scaled_recovery, scope)) ||
+                (removal.defined && !sdf_tchk_limit_valid(scaled_removal, scope))) {
                   vpi_printf("SDF ERROR: %s:%d: unrepresentable %s limit\n",
                              sdf_fname, lineno, name);
                   continue;
             }
-            s_vpi_time value;
+            s_vpi_time values[2];
             s_vpi_delay delays;
-            memset(&value, 0, sizeof value);
+            memset(values, 0, sizeof values);
             memset(&delays, 0, sizeof delays);
-            value.type = vpiScaledRealTime;
-            value.real = scaled_limit;
-            delays.da = &value;
-            delays.no_of_delays = 1;
+            delays.da = values;
+            delays.no_of_delays = target == vpiRecrem ? 2 : 1;
             delays.time_type = vpiScaledRealTime;
+            if (target == vpiRecrem) {
+                  delays.time_type = vpiSimTime;
+                  vpi_get_delays(check, &delays);
+                  if (recovery.defined)
+                        sdf_tchk_limit_time(scaled_recovery, scope, &values[0]);
+                  if (removal.defined)
+                        sdf_tchk_limit_time(scaled_removal, scope, &values[1]);
+            } else {
+                  values[0].type = vpiScaledRealTime;
+                  values[0].real = target == vpiRecovery ? scaled_recovery : scaled_removal;
+            }
             vpi_put_delays(check, &delays);
-            if (sdf_flag_inform)
-                  vpi_printf("SDF INFO: %s:%d: %s %s -> %s limit %g\n",
-                             sdf_fname, lineno, name, first.string_val,
-                             second.string_val, value.real);
+            if (sdf_flag_inform) {
+                  if (check_type == vpiRecrem)
+                        vpi_printf("SDF INFO: %s:%d: RECREM %s -> %s annotated\n",
+                                   sdf_fname, lineno, reference.port.string_val, data.port.string_val);
+                  else
+                        vpi_printf("SDF INFO: %s:%d: %s %s -> %s limit %g\n",
+                                   sdf_fname, lineno, name, reference.port.string_val,
+                                   data.port.string_val,
+                                   check_type == vpiRecovery ? scaled_recovery : scaled_removal);
+            }
       }
       if (!matches)
             vpi_printf("SDF ERROR: %s:%d: Unable to match %s %s -> %s in %s\n",
-                       sdf_fname, lineno, name, first.string_val,
-                       second.string_val, vpi_get_str(vpiFullName, sdf_cur_cell));
+                       sdf_fname, lineno, name, reference.port.string_val,
+                       data.port.string_val, vpi_get_str(vpiFullName, sdf_cur_cell));
 }
 
-void sdf_two_event_limits(int check_type, struct port_with_edge_s first,
-                          struct port_with_edge_s second,
-                          struct sdf_delay_s limit, int lineno)
+static void sdf_recovery_removal_values(int check_type, struct sdf_tchk_port_s reference,
+                                   struct sdf_tchk_port_s data,
+                                   struct sdf_delay_s recovery,
+                                   struct sdf_delay_s removal, int lineno)
 {
-      if (!sdf_cur_cell_type_matches) return;
       for (unsigned idx = 0; idx < sdf_cur_cells_cnt; ++idx) {
             sdf_cur_cell = sdf_cur_cells[idx];
-            sdf_two_event_limits_one(check_type, first, second, limit, lineno);
+            sdf_recovery_removal_values_one(check_type, reference, data, recovery, removal, lineno);
       }
+}
+
+static void sdf_recovery_removal_limits(int check_type, struct sdf_tchk_port_s reference,
+                           struct sdf_tchk_port_s data,
+                           struct sdf_delay_s limit, int lineno)
+{
+      struct sdf_delay_s omitted = {0, 0.0};
+      assert(check_type == vpiRecovery || check_type == vpiRemoval);
+      sdf_recovery_removal_values(check_type, reference, data,
+                            check_type == vpiRecovery ? limit : omitted,
+                            check_type == vpiRemoval ? limit : omitted, lineno);
+}
+
+void sdf_recrem_limits(struct sdf_tchk_port_s reference,
+                          struct sdf_tchk_port_s data,
+                          struct sdf_delay_s recovery,
+                          struct sdf_delay_s removal, int lineno)
+{
+      sdf_recovery_removal_values(vpiRecrem, reference, data, recovery, removal, lineno);
+}
+
+/* SDF lists data before reference for SETUP, HOLD and SETUPHOLD.
+ * Standard cross-mapping updates standalone checks and the corresponding
+ * combined limit slots. An omitted slot retains the existing object value. */
+static void sdf_setup_hold_values_one(int check_type, struct sdf_tchk_port_s data,
+                                  struct sdf_tchk_port_s reference,
+                                  struct sdf_delay_s setup,
+                                  struct sdf_delay_s hold, int lineno)
+{
+      const char* name = check_type == vpiSetup ? "SETUP" :
+                         check_type == vpiHold ? "HOLD" : "SETUPHOLD";
+      assert(check_type == vpiSetup || check_type == vpiHold ||
+             check_type == vpiSetupHold);
+      if (!data.port.string_val || !reference.port.string_val ||
+          data.condition.kind == SDF_TCHK_COND_UNSUPPORTED ||
+          reference.condition.kind == SDF_TCHK_COND_UNSUPPORTED) {
+            vpi_printf("SDF WARNING: %s:%d: conditional or hierarchical %s event not supported.\n",
+                       sdf_fname, lineno, name);
+            return;
+      }
+      if (!sdf_cur_cell || !sdf_cur_cell_type_matches ||
+          (!setup.defined && !hold.defined)) return;
+      if ((setup.defined && (!isfinite(setup.value) || setup.value < 0)) ||
+          (hold.defined && (!isfinite(hold.value) || hold.value < 0))) {
+            vpi_printf("SDF ERROR: %s:%d: invalid %s limit\n",
+                       sdf_fname, lineno, name);
+            return;
+      }
+      vpiHandle checks = vpi_iterate(vpiTchk, sdf_cur_cell);
+      vpiHandle check;
+      unsigned matches = 0;
+      while (checks && (check = vpi_scan(checks))) {
+            int target = vpi_get(vpiTchkType, check);
+            if (target != vpiSetupHold && target != vpiSetup && target != vpiHold)
+                  continue;
+            if (check_type != vpiSetupHold && target != check_type &&
+                target != vpiSetupHold) continue;
+            if ((target == vpiSetup && !setup.defined) ||
+                (target == vpiHold && !hold.defined)) continue;
+            if (!sdf_tchk_terminal_matches(check, vpiTchkDataTerm, data) ||
+                !sdf_tchk_terminal_matches(check, vpiTchkRefTerm, reference))
+                  continue;
+            matches += 1;
+            vpiHandle scope = vpi_handle(vpiScope, check);
+            double scale = sdf_delay_scale(scope);
+            double scaled_setup = setup.value * scale;
+            double scaled_hold = hold.value * scale;
+            // Validate the record before any write, including both supplied
+            // values when the record also addresses a standalone peer.
+            if ((setup.defined && !sdf_tchk_limit_valid(scaled_setup, scope)) ||
+                (hold.defined && !sdf_tchk_limit_valid(scaled_hold, scope))) {
+                  vpi_printf("SDF ERROR: %s:%d: unrepresentable %s limit\n",
+                             sdf_fname, lineno, name);
+                  continue;
+            }
+            s_vpi_time values[2];
+            s_vpi_delay delays;
+            memset(values, 0, sizeof values);
+            memset(&delays, 0, sizeof delays);
+            delays.da = values;
+            delays.no_of_delays = target == vpiSetupHold ? 2 : 1;
+            delays.time_type = vpiScaledRealTime;
+            if (target == vpiSetupHold) {
+                  delays.time_type = vpiSimTime;
+                  vpi_get_delays(check, &delays);
+                  if (setup.defined)
+                        sdf_tchk_limit_time(scaled_setup, scope, &values[0]);
+                  if (hold.defined)
+                        sdf_tchk_limit_time(scaled_hold, scope, &values[1]);
+            } else {
+                  values[0].type = vpiScaledRealTime;
+                  values[0].real = target == vpiSetup ? scaled_setup : scaled_hold;
+            }
+            vpi_put_delays(check, &delays);
+            if (sdf_flag_inform) {
+                  if (check_type == vpiSetupHold)
+                        vpi_printf("SDF INFO: %s:%d: SETUPHOLD %s -> %s annotated\n",
+                                   sdf_fname, lineno, data.port.string_val, reference.port.string_val);
+                  else
+                        vpi_printf("SDF INFO: %s:%d: %s %s -> %s limit %g\n",
+                                   sdf_fname, lineno, name, data.port.string_val,
+                                   reference.port.string_val,
+                                   check_type == vpiSetup ? scaled_setup : scaled_hold);
+            }
+      }
+      if (!matches)
+            vpi_printf("SDF ERROR: %s:%d: Unable to match %s %s -> %s in %s\n",
+                       sdf_fname, lineno, name, data.port.string_val,
+                       reference.port.string_val, vpi_get_str(vpiFullName, sdf_cur_cell));
+}
+
+static void sdf_setup_hold_values(int check_type, struct sdf_tchk_port_s data,
+                                   struct sdf_tchk_port_s reference,
+                                   struct sdf_delay_s setup,
+                                   struct sdf_delay_s hold, int lineno)
+{
+      for (unsigned idx = 0; idx < sdf_cur_cells_cnt; ++idx) {
+            sdf_cur_cell = sdf_cur_cells[idx];
+            sdf_setup_hold_values_one(check_type, data, reference, setup, hold, lineno);
+      }
+}
+
+static void sdf_setup_hold_limits(int check_type, struct sdf_tchk_port_s data,
+                           struct sdf_tchk_port_s reference,
+                           struct sdf_delay_s limit, int lineno)
+{
+      struct sdf_delay_s omitted = {0, 0.0};
+      assert(check_type == vpiSetup || check_type == vpiHold);
+      sdf_setup_hold_values(check_type, data, reference,
+                            check_type == vpiSetup ? limit : omitted,
+                            check_type == vpiHold ? limit : omitted, lineno);
+}
+
+void sdf_setuphold_limits(struct sdf_tchk_port_s data,
+                          struct sdf_tchk_port_s reference,
+                          struct sdf_delay_s setup,
+                          struct sdf_delay_s hold, int lineno)
+{
+      sdf_setup_hold_values(vpiSetupHold, data, reference, setup, hold, lineno);
+}
+
+/* SETUP/HOLD SDF records list data before reference. RECOVERY/REMOVAL
+ * records list the asynchronous reference before the clock/data event. */
+void sdf_two_event_limits(int check_type, struct sdf_tchk_port_s first,
+                          struct sdf_tchk_port_s second,
+                          struct sdf_delay_s limit, int lineno)
+{
+      if (check_type == vpiRecovery || check_type == vpiRemoval)
+            sdf_recovery_removal_limits(check_type, first, second, limit, lineno);
+      else
+            sdf_setup_hold_limits(check_type, first, second, limit, lineno);
 }
 
 static PLI_INT32 sys_sdf_annotate_calltf(ICARUS_VPI_CONST PLI_BYTE8*name)

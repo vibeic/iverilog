@@ -131,6 +131,7 @@ static const struct opcode_table_s opcode_table[] = {
       { "%cast2",   of_CAST2,  0,  {OA_NONE,     OA_NONE,     OA_NONE} },
       { "%cmp/e",   of_CMPE,   0,  {OA_NONE,     OA_NONE,     OA_NONE} },
       { "%cmp/ne",  of_CMPNE,  0,  {OA_NONE,     OA_NONE,     OA_NONE} },
+      { "%cmp/obj", of_CMPOBJ, 0,  {OA_NONE,     OA_NONE,     OA_NONE} },
       { "%cmp/s",   of_CMPS,   0,  {OA_NONE,     OA_NONE,     OA_NONE} },
       { "%cmp/str", of_CMPSTR, 0,  {OA_NONE,     OA_NONE,     OA_NONE} },
       { "%cmp/u",   of_CMPU,   0,  {OA_NONE,     OA_NONE,     OA_NONE} },
@@ -2260,12 +2261,22 @@ void compile_island(char*label, char*type)
       free(type);
 }
 
+/* A missing expression (3) is valid for any of the four evaluation tables.
+ * The optional forms use the same 0/1 case equality and 2 bare encoding
+ * as the two-event VPI terminal. */
+static bool valid_pulse_condition(uint64_t code, uint64_t form)
+{
+      if (form == 3) return code <= 3;
+      return form <= 2 && code == (form == 0 ? 0u : 1u);
+}
+
 /* Adapted from the unconditional WIDTH runtime hookup in Leo Moser's
  * timingcheck-width work. The compiler now supplies real declarations. */
 void compile_tchk_width(unsigned file_idx, unsigned lineno, char* edge,
                         struct symb_s reference, double limit,
                         double threshold, char* notifier,
-                        char* condition, uint64_t condition_value)
+                        char* condition, uint64_t condition_code,
+                        uint64_t condition_form)
 {
       int start_edge = 0;
       if (strcmp(edge, "posedge") == 0) start_edge = 1;
@@ -2273,7 +2284,7 @@ void compile_tchk_width(unsigned file_idx, unsigned lineno, char* edge,
       delete[] edge;
       __vpiScope* scope = vpip_peek_current_scope();
       vvp_time64_t limit_ticks, threshold_ticks;
-      if (!start_edge || condition_value > 1 ||
+      if (!start_edge || !valid_pulse_condition(condition_code, condition_form) ||
           !vpip_tchk_delay_to_ticks(limit, scope, limit_ticks) ||
           !vpip_tchk_delay_to_ticks(threshold, scope, threshold_ticks)) {
             yyerror("invalid WIDTH edge/condition or unrepresentable limit/threshold");
@@ -2286,9 +2297,9 @@ void compile_tchk_width(unsigned file_idx, unsigned lineno, char* edge,
       vvp_net_t* net = new vvp_net_t;
       vvp_fun_tchk_width* fun = new vvp_fun_tchk_width(start_edge,
                                                      limit_ticks, threshold_ticks,
-                                                     condition_value);
+                                                     condition_code);
       net->fun = fun;
-      __vpiTchkWidth* obj = new __vpiTchkWidth(scope, file_idx, lineno, fun);
+      __vpiTchkWidth* obj = new __vpiTchkWidth(scope, file_idx, lineno, fun, condition_form);
       fun->vpi_tchk = obj;
       input_connect(net, 0, strdup(reference.text));
       compile_vpi_lookup(&obj->reference_, reference.text);
@@ -2300,7 +2311,8 @@ void compile_tchk_width(unsigned file_idx, unsigned lineno, char* edge,
 
 void compile_tchk_period(unsigned file_idx, unsigned lineno, char* edge,
                         struct symb_s reference, double limit, char* notifier,
-                        char* condition, uint64_t condition_value)
+                        char* condition, uint64_t condition_code,
+                         uint64_t condition_form)
 {
       int reference_edge = 0;
       if (strcmp(edge, "posedge") == 0) reference_edge = 1;
@@ -2308,7 +2320,7 @@ void compile_tchk_period(unsigned file_idx, unsigned lineno, char* edge,
       delete[] edge;
       __vpiScope* scope = vpip_peek_current_scope();
       vvp_time64_t limit_ticks;
-      if (!reference_edge || condition_value > 1 ||
+      if (!reference_edge || !valid_pulse_condition(condition_code, condition_form) ||
           !vpip_tchk_delay_to_ticks(limit, scope, limit_ticks)) {
             yyerror("invalid PERIOD edge/condition or unrepresentable limit");
             free(reference.text);
@@ -2319,9 +2331,9 @@ void compile_tchk_period(unsigned file_idx, unsigned lineno, char* edge,
 
       vvp_net_t* net = new vvp_net_t;
       vvp_fun_tchk_period* fun = new vvp_fun_tchk_period(reference_edge,
-                                                     limit_ticks, condition_value);
+                                                     limit_ticks, condition_code);
       net->fun = fun;
-      __vpiTchkPeriod* obj = new __vpiTchkPeriod(scope, file_idx, lineno, fun);
+      __vpiTchkPeriod* obj = new __vpiTchkPeriod(scope, file_idx, lineno, fun, condition_form);
       fun->vpi_tchk = obj;
       input_connect(net, 0, strdup(reference.text));
       compile_vpi_lookup(&obj->reference_, reference.text);
@@ -2345,8 +2357,8 @@ void compile_tchk_two_event(int kind, unsigned file_idx, unsigned lineno,
                              char* reference_edge_text, struct symb_s reference,
                              char* data_edge_text, struct symb_s data,
                              double limit, char* notifier,
-                             char* reference_condition, uint64_t reference_condition_value,
-                             char* data_condition, uint64_t data_condition_value)
+                             char* reference_condition, uint64_t reference_condition_mode,
+                             char* data_condition, uint64_t data_condition_mode)
 {
       int reference_edge = 0, data_edge = 0;
       bool edges_valid = parse_tchk_event_edge(reference_edge_text, reference_edge)
@@ -2363,7 +2375,7 @@ void compile_tchk_two_event(int kind, unsigned file_idx, unsigned lineno,
       delete[] reference_condition;
       delete[] data_condition;
       vvp_time64_t limit_ticks;
-      if (!edges_valid || reference_condition_value > 1 || data_condition_value > 1
+      if (!edges_valid || reference_condition_mode > 2 || data_condition_mode > 2
           || !vpip_tchk_delay_to_ticks(limit, scope, limit_ticks)) {
             yyerror("invalid two-event timing-check edge or unrepresentable limit");
             free(reference.text);
@@ -2377,9 +2389,127 @@ void compile_tchk_two_event(int kind, unsigned file_idx, unsigned lineno,
       vvp_net_t* net = new vvp_net_t;
       vvp_fun_tchk_two_event* fun = new vvp_fun_tchk_two_event(
             kind, reference_edge, data_edge, limit_ticks,
-            reference_condition_value, data_condition_value);
+            reference_condition_mode == 0 ? 0 : 1,
+            data_condition_mode == 0 ? 0 : 1);
       net->fun = fun;
       __vpiTchkTwoEvent* obj = new __vpiTchkTwoEvent(scope, file_idx, lineno, fun);
+      obj->reference_condition_mode_ = reference_condition_mode;
+      obj->data_condition_mode_ = data_condition_mode;
+      fun->vpi_tchk = obj;
+      input_connect(net, 0, strdup(reference.text));
+      input_connect(net, 1, strdup(data.text));
+      compile_vpi_lookup(&obj->reference_, reference.text);
+      compile_vpi_lookup(&obj->data_, data.text);
+      if (*notifier) compile_vpi_lookup(&obj->notifier_, notifier);
+      else free(notifier);
+      if (reference_condition_label)
+            compile_vpi_lookup(&obj->reference_condition_, reference_condition_label);
+      if (data_condition_label)
+            compile_vpi_lookup(&obj->data_condition_, data_condition_label);
+      vpip_attach_to_current_scope(obj);
+}
+
+
+void compile_tchk_recrem(unsigned file_idx, unsigned lineno,
+                            char* reference_edge_text, struct symb_s reference,
+                            char* data_edge_text, struct symb_s data,
+                            double recovery_limit, double removal_limit, char* notifier,
+                            char* reference_condition, uint64_t reference_condition_value,
+                            char* data_condition, uint64_t data_condition_value)
+{
+      int reference_edge = 0, data_edge = 0;
+      bool edges_valid = parse_tchk_event_edge(reference_edge_text, reference_edge)
+                      && parse_tchk_event_edge(data_edge_text, data_edge);
+      delete[] reference_edge_text;
+      delete[] data_edge_text;
+      __vpiScope* scope = vpip_peek_current_scope();
+      // Condition labels are quoted VVP strings (new[]); deferred VPI lookups
+      // take malloc-owned labels. An empty label denotes an unqualified role.
+      char* reference_condition_label = reference_condition && *reference_condition
+            ? strdup(reference_condition) : nullptr;
+      char* data_condition_label = data_condition && *data_condition
+            ? strdup(data_condition) : nullptr;
+      delete[] reference_condition;
+      delete[] data_condition;
+      vvp_time64_t recovery_ticks, removal_ticks;
+      if (!edges_valid || reference_condition_value > 2 || data_condition_value > 2
+          || !vpip_tchk_delay_to_ticks(recovery_limit, scope, recovery_ticks) ||
+          !vpip_tchk_delay_to_ticks(removal_limit, scope, removal_ticks)) {
+            yyerror("invalid RECREM edge or unrepresentable limits");
+            free(reference.text);
+            free(data.text);
+            free(notifier);
+            free(reference_condition_label);
+            free(data_condition_label);
+            return;
+      }
+
+      vvp_net_t* net = new vvp_net_t;
+      vvp_fun_tchk_recrem* fun = new vvp_fun_tchk_recrem(
+            reference_edge, data_edge, recovery_ticks, removal_ticks,
+            reference_condition_value == 0 ? 0 : 1,
+            data_condition_value == 0 ? 0 : 1);
+      net->fun = fun;
+      __vpiTchkRecRem* obj = new __vpiTchkRecRem(scope, file_idx, lineno, fun);
+      obj->reference_condition_mode_ = reference_condition_value;
+      obj->data_condition_mode_ = data_condition_value;
+      fun->vpi_tchk = obj;
+      input_connect(net, 0, strdup(reference.text));
+      input_connect(net, 1, strdup(data.text));
+      compile_vpi_lookup(&obj->reference_, reference.text);
+      compile_vpi_lookup(&obj->data_, data.text);
+      if (*notifier) compile_vpi_lookup(&obj->notifier_, notifier);
+      else free(notifier);
+      if (reference_condition_label)
+            compile_vpi_lookup(&obj->reference_condition_, reference_condition_label);
+      if (data_condition_label)
+            compile_vpi_lookup(&obj->data_condition_, data_condition_label);
+      vpip_attach_to_current_scope(obj);
+}
+
+
+void compile_tchk_setuphold(unsigned file_idx, unsigned lineno,
+                            char* reference_edge_text, struct symb_s reference,
+                            char* data_edge_text, struct symb_s data,
+                            double setup_limit, double hold_limit, char* notifier,
+                            char* reference_condition, uint64_t reference_condition_value,
+                            char* data_condition, uint64_t data_condition_value)
+{
+      int reference_edge = 0, data_edge = 0;
+      bool edges_valid = parse_tchk_event_edge(reference_edge_text, reference_edge)
+                      && parse_tchk_event_edge(data_edge_text, data_edge);
+      delete[] reference_edge_text;
+      delete[] data_edge_text;
+      __vpiScope* scope = vpip_peek_current_scope();
+      // Condition labels are quoted VVP strings (new[]); deferred VPI lookups
+      // take malloc-owned labels. An empty label denotes an unqualified role.
+      char* reference_condition_label = reference_condition && *reference_condition
+            ? strdup(reference_condition) : nullptr;
+      char* data_condition_label = data_condition && *data_condition
+            ? strdup(data_condition) : nullptr;
+      delete[] reference_condition;
+      delete[] data_condition;
+      vvp_time64_t setup_ticks, hold_ticks;
+      if (!edges_valid || reference_condition_value > 2 || data_condition_value > 2
+          || !vpip_tchk_delay_to_ticks(setup_limit, scope, setup_ticks) ||
+          !vpip_tchk_delay_to_ticks(hold_limit, scope, hold_ticks)) {
+            yyerror("invalid SETUPHOLD edge, condition mode or unrepresentable limit");
+            free(reference.text);
+            free(data.text);
+            free(notifier);
+            free(reference_condition_label);
+            free(data_condition_label);
+            return;
+      }
+
+      vvp_net_t* net = new vvp_net_t;
+      vvp_fun_tchk_setuphold* fun = new vvp_fun_tchk_setuphold(
+            reference_edge, data_edge, setup_ticks, hold_ticks,
+            reference_condition_value != 0, data_condition_value != 0);
+      net->fun = fun;
+      __vpiTchkSetupHold* obj = new __vpiTchkSetupHold(scope, file_idx, lineno, fun);
+      obj->reference_condition_mode_ = reference_condition_value;
+      obj->data_condition_mode_ = data_condition_value;
       fun->vpi_tchk = obj;
       input_connect(net, 0, strdup(reference.text));
       input_connect(net, 1, strdup(data.text));

@@ -2377,6 +2377,41 @@ static const char *vvp_port_info_type_str(ivl_signal_port_t ptype)
       }
 }
 
+/* Keep 0/1 as exact matches in VVP. The additional codes also admit X/Z.
+ * Case inequality then evaluates to true; logical comparisons evaluate to X. */
+static unsigned timing_condition_code(ivl_tchk_cond_t kind)
+{
+      switch (kind) {
+          case IVL_TCHK_COND_CASE_EQ0:
+          case IVL_TCHK_COND_BIT_NOT: return 0;
+          case IVL_TCHK_COND_BARE:
+          case IVL_TCHK_COND_CASE_EQ1: return 1;
+          case IVL_TCHK_COND_LOGIC_EQ0:
+          case IVL_TCHK_COND_CASE_NE1:
+          case IVL_TCHK_COND_LOGIC_NE1: return 2;
+          case IVL_TCHK_COND_LOGIC_EQ1:
+          case IVL_TCHK_COND_CASE_NE0:
+          case IVL_TCHK_COND_LOGIC_NE0: return 3;
+          default: assert(0); return 0;
+      }
+}
+
+/* The first field selects the runtime truth table. An optional second
+ * field names the declared expression for VPI/SDF matching. Older VVP
+ * records contain the truth table alone, which cannot identify a source
+ * expression: for example, ~EN and EN === 1'b0 both use table 0. */
+static void draw_pulse_condition(ivl_signal_t signal, ivl_tchk_cond_t kind)
+{
+      if (!signal) return;
+      fprintf(vvp_out, ", v%p_0, %u", signal, timing_condition_code(kind));
+      switch (kind) {
+          case IVL_TCHK_COND_CASE_EQ0: fprintf(vvp_out, ", 0"); break;
+          case IVL_TCHK_COND_CASE_EQ1: fprintf(vvp_out, ", 1"); break;
+          case IVL_TCHK_COND_BARE:     fprintf(vvp_out, ", 2"); break;
+          default: break;
+      }
+}
+
 /* Emit exactly one record for each elaborated declaration, after its signals. */
 static void draw_width_in_scope(ivl_width_t check)
 {
@@ -2388,10 +2423,7 @@ static void draw_width_in_scope(ivl_width_t check)
               ivl_width_threshold(check));
       if (notifier) fprintf(vvp_out, "v%p_0", notifier);
       else fprintf(vvp_out, "\"\"");
-      ivl_signal_t condition = ivl_width_condition(check);
-      if (condition)
-            fprintf(vvp_out, ", v%p_0, %u", condition,
-                    ivl_width_condition_kind(check) == IVL_TCHK_COND_EQ0 ? 0 : 1);
+      draw_pulse_condition(ivl_width_condition(check), ivl_width_condition_kind(check));
       fprintf(vvp_out, ";\n");
 }
 
@@ -2409,15 +2441,14 @@ static void draw_period_in_scope(ivl_period_t check)
               ivl_period_reference(check), ivl_period_limit(check));
       if (notifier) fprintf(vvp_out, "v%p_0", notifier);
       else fprintf(vvp_out, "\"\"");
-      ivl_signal_t condition = ivl_period_condition(check);
-      if (condition)
-            fprintf(vvp_out, ", v%p_0, %u", condition,
-                    ivl_period_condition_kind(check) == IVL_TCHK_COND_EQ0 ? 0 : 1);
+      draw_pulse_condition(ivl_period_condition(check), ivl_period_condition_kind(check));
       fprintf(vvp_out, ";\n");
 }
 
 /* Qualifier labels are quoted so the extended records remain unambiguous
- * with both present and omitted notifiers. An absent role uses an empty label. */
+ * with both present and omitted notifiers. An absent role uses an empty label.
+ * Modes 0/1 retain the case-equality value; mode 2 preserves a bare signal
+ * for standard VPI condition traversal without changing its runtime truth. */
 static void draw_two_event_conditions(ivl_signal_t reference,
                                        ivl_tchk_cond_t reference_kind,
                                        ivl_signal_t data,
@@ -2425,10 +2456,12 @@ static void draw_two_event_conditions(ivl_signal_t reference,
 {
       if (!reference && !data) return;
       if (reference) fprintf(vvp_out, ", \"v%p_0\", %u", reference,
-                             reference_kind == IVL_TCHK_COND_EQ0 ? 0 : 1);
+                             reference_kind == IVL_TCHK_COND_BARE ? 2 :
+                             reference_kind == IVL_TCHK_COND_CASE_EQ0 ? 0 : 1);
       else fprintf(vvp_out, ", \"\", 1");
       if (data) fprintf(vvp_out, ", \"v%p_0\", %u", data,
-                        data_kind == IVL_TCHK_COND_EQ0 ? 0 : 1);
+                        data_kind == IVL_TCHK_COND_BARE ? 2 :
+                        data_kind == IVL_TCHK_COND_CASE_EQ0 ? 0 : 1);
       else fprintf(vvp_out, ", \"\", 1");
 }
 
@@ -2501,6 +2534,42 @@ static void draw_removal_in_scope(ivl_removal_t check)
                                 ivl_removal_reference_condition_kind(check),
                                 ivl_removal_data_condition(check),
                                 ivl_removal_data_condition_kind(check));
+      fprintf(vvp_out, ";\n");
+}
+
+static void draw_recrem_in_scope(ivl_recrem_t check)
+{
+      ivl_signal_t notifier = ivl_recrem_notifier(check);
+      fprintf(vvp_out, "    .tchk_recrem %u %u, \"%s\", v%p_0, \"%s\", v%p_0, %.17e, %.17e, ",
+              ivl_file_table_index(ivl_recrem_file(check)), ivl_recrem_lineno(check),
+              two_event_edge(ivl_recrem_reference_edge(check)),
+              ivl_recrem_reference(check),
+              two_event_edge(ivl_recrem_data_edge(check)), ivl_recrem_data(check),
+              ivl_recrem_recovery_limit(check), ivl_recrem_removal_limit(check));
+      if (notifier) fprintf(vvp_out, "v%p_0", notifier);
+      else fprintf(vvp_out, "\"\"");
+      draw_two_event_conditions(ivl_recrem_reference_condition(check),
+                                ivl_recrem_reference_condition_kind(check),
+                                ivl_recrem_data_condition(check),
+                                ivl_recrem_data_condition_kind(check));
+      fprintf(vvp_out, ";\n");
+}
+
+static void draw_setuphold_in_scope(ivl_setuphold_t check)
+{
+      ivl_signal_t notifier = ivl_setuphold_notifier(check);
+      fprintf(vvp_out, "    .tchk_setuphold %u %u, \"%s\", v%p_0, \"%s\", v%p_0, %.17e, %.17e, ",
+              ivl_file_table_index(ivl_setuphold_file(check)), ivl_setuphold_lineno(check),
+              two_event_edge(ivl_setuphold_reference_edge(check)),
+              ivl_setuphold_reference(check),
+              two_event_edge(ivl_setuphold_data_edge(check)), ivl_setuphold_data(check),
+              ivl_setuphold_setup_limit(check), ivl_setuphold_hold_limit(check));
+      if (notifier) fprintf(vvp_out, "v%p_0", notifier);
+      else fprintf(vvp_out, "\"\"");
+      draw_two_event_conditions(ivl_setuphold_reference_condition(check),
+                                ivl_setuphold_reference_condition_kind(check),
+                                ivl_setuphold_data_condition(check),
+                                ivl_setuphold_data_condition_kind(check));
       fprintf(vvp_out, ";\n");
 }
 
@@ -2714,7 +2783,8 @@ int draw_scope(ivl_scope_t net, ivl_scope_t parent)
       }
 
       if (ivl_scope_setups(net) || ivl_scope_holds(net) ||
-          ivl_scope_recoveries(net) || ivl_scope_removals(net)) {
+          ivl_scope_recoveries(net) || ivl_scope_removals(net) ||
+          ivl_scope_recrems(net) || ivl_scope_setupholds(net)) {
             fprintf(vvp_out, "    .scope S_%p;\n", net);
             for (idx = 0; idx < ivl_scope_setups(net); idx += 1)
                   draw_setup_in_scope(ivl_scope_setup(net, idx));
@@ -2724,6 +2794,10 @@ int draw_scope(ivl_scope_t net, ivl_scope_t parent)
                   draw_recovery_in_scope(ivl_scope_recovery(net, idx));
             for (idx = 0; idx < ivl_scope_removals(net); idx += 1)
                   draw_removal_in_scope(ivl_scope_removal(net, idx));
+            for (idx = 0; idx < ivl_scope_recrems(net); idx += 1)
+                  draw_recrem_in_scope(ivl_scope_recrem(net, idx));
+            for (idx = 0; idx < ivl_scope_setupholds(net); idx += 1)
+                  draw_setuphold_in_scope(ivl_scope_setuphold(net, idx));
       }
 
       for (idx = 0 ;  idx < ivl_scope_events(net) ;  idx += 1) {

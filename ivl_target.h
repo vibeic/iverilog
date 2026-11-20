@@ -198,8 +198,10 @@ typedef struct ivl_parameter_s*ivl_parameter_t;
 typedef struct ivl_period_s   *ivl_period_t;
 typedef struct ivl_process_s  *ivl_process_t;
 typedef struct ivl_recovery_s    *ivl_recovery_t;
+typedef struct ivl_recrem_s *ivl_recrem_t;
 typedef struct ivl_removal_s    *ivl_removal_t;
 typedef struct ivl_scope_s    *ivl_scope_t;
+typedef struct ivl_setuphold_s *ivl_setuphold_t;
 typedef struct ivl_signal_s   *ivl_signal_t;
 typedef struct ivl_port_info_s*ivl_port_info_t;
 typedef struct ivl_switch_s   *ivl_switch_t;
@@ -468,15 +470,22 @@ typedef enum ivl_sfunc_as_task_e {
       IVL_SFUNC_AS_TASK_IGNORE  = 2
 } ivl_sfunc_as_task_t;
 
-/* Retained local scalar timing-event qualifier. NONE has no condition signal;
- * BARE, EQ0 and EQ1 preserve the source form for targets such as vlog95.
- * An event is admitted only when its signal is exactly 0 for EQ0, or exactly
- * 1 for BARE/EQ1; X and Z do not qualify. */
+/* Retained local scalar timing-event qualifier. NONE has no condition signal.
+ * CASE_EQ/CASE_NE preserve ===/!==; LOGIC_EQ/LOGIC_NE preserve ==/!=.
+ * SETUP, HOLD, RECOVERY and REMOVAL use BARE and CASE_EQ.
+ * WIDTH and PERIOD use all forms. */
 typedef enum ivl_tchk_cond_e {
       IVL_TCHK_COND_NONE = 0,
       IVL_TCHK_COND_BARE = 1,
-      IVL_TCHK_COND_EQ0 = 2,
-      IVL_TCHK_COND_EQ1 = 3
+      IVL_TCHK_COND_CASE_EQ0 = 2,
+      IVL_TCHK_COND_CASE_EQ1 = 3,
+      IVL_TCHK_COND_BIT_NOT = 4,
+      IVL_TCHK_COND_LOGIC_EQ0 = 5,
+      IVL_TCHK_COND_LOGIC_EQ1 = 6,
+      IVL_TCHK_COND_LOGIC_NE0 = 7,
+      IVL_TCHK_COND_LOGIC_NE1 = 8,
+      IVL_TCHK_COND_CASE_NE0 = 9,
+      IVL_TCHK_COND_CASE_NE1 = 10
 } ivl_tchk_cond_t;
 
 /* This is the type of a variable, and also used as the type for an
@@ -1952,6 +1961,11 @@ extern ivl_scope_t  ivl_period_scope(ivl_period_t check);
  *    includes the return value, as port 0. The remaining ports are
  *    the input ports in order.
  *
+ * ivl_scope_setuphold
+ *    Returns the check at idx, where 0 <= idx < ivl_scope_setupholds(net).
+ * ivl_scope_setupholds
+ *    Returns the number of $setuphold checks in this scope.
+ *
  * ivl_scope_sig
  * ivl_scope_sigs
  *    Scopes have 0 or more signals in them. These signals are
@@ -2077,6 +2091,25 @@ extern ivl_tchk_cond_t ivl_removal_reference_condition_kind(ivl_removal_t check)
 extern int ivl_removal_reference_edge(ivl_removal_t check);
 extern ivl_scope_t ivl_removal_scope(ivl_removal_t check);
 
+/* Combined RECREM: reference is control, data is clock. Limits use declaring
+ * scope units. Edges are -1 (negedge), 0 (any change), or 1 (posedge). */
+extern ivl_recrem_t ivl_scope_recrem(ivl_scope_t net, unsigned idx);
+extern unsigned ivl_scope_recrems(ivl_scope_t net);
+extern ivl_signal_t ivl_recrem_data(ivl_recrem_t check);
+extern ivl_signal_t ivl_recrem_data_condition(ivl_recrem_t check);
+extern ivl_tchk_cond_t ivl_recrem_data_condition_kind(ivl_recrem_t check);
+extern int ivl_recrem_data_edge(ivl_recrem_t check);
+extern const char*ivl_recrem_file(ivl_recrem_t check);
+extern unsigned ivl_recrem_lineno(ivl_recrem_t check);
+extern ivl_signal_t ivl_recrem_notifier(ivl_recrem_t check);
+extern double ivl_recrem_recovery_limit(ivl_recrem_t check);
+extern ivl_signal_t ivl_recrem_reference(ivl_recrem_t check);
+extern ivl_signal_t ivl_recrem_reference_condition(ivl_recrem_t check);
+extern ivl_tchk_cond_t ivl_recrem_reference_condition_kind(ivl_recrem_t check);
+extern int ivl_recrem_reference_edge(ivl_recrem_t check);
+extern double ivl_recrem_removal_limit(ivl_recrem_t check);
+extern ivl_scope_t ivl_recrem_scope(ivl_recrem_t check);
+
 extern unsigned     ivl_scope_events(ivl_scope_t net);
 extern ivl_event_t  ivl_scope_event(ivl_scope_t net, unsigned idx);
 extern const char* ivl_scope_file(ivl_scope_t net);
@@ -2105,6 +2138,8 @@ extern ivl_net_logic_t ivl_scope_mod_module_port_buffer(ivl_scope_t net, unsigne
 extern unsigned     ivl_scope_ports(ivl_scope_t net);
 extern ivl_signal_t ivl_scope_port(ivl_scope_t net, unsigned idx);
 extern ivl_nexus_t  ivl_scope_mod_port(ivl_scope_t net, unsigned idx);
+extern ivl_setuphold_t ivl_scope_setuphold(ivl_scope_t net, unsigned idx);
+extern unsigned ivl_scope_setupholds(ivl_scope_t net);
 extern unsigned     ivl_scope_sigs(ivl_scope_t net);
 extern ivl_signal_t ivl_scope_sig(ivl_scope_t net, unsigned idx);
 extern unsigned     ivl_scope_switches(ivl_scope_t net);
@@ -2120,6 +2155,24 @@ extern unsigned ivl_scope_func_width(ivl_scope_t net);
 
 extern unsigned    ivl_scope_widths(ivl_scope_t net);
 extern ivl_width_t ivl_scope_width(ivl_scope_t net, unsigned idx);
+
+/* Combined SETUPHOLD: normalized reference/data roles; limits use declaring
+ * scope units. Edges are -1 (negedge), 0 (any change), or 1 (posedge). Each
+ * event has an optional qualifier. A null signal with NONE is unconditional. */
+extern ivl_signal_t ivl_setuphold_data(ivl_setuphold_t check);
+extern ivl_signal_t ivl_setuphold_data_condition(ivl_setuphold_t check);
+extern ivl_tchk_cond_t ivl_setuphold_data_condition_kind(ivl_setuphold_t check);
+extern int ivl_setuphold_data_edge(ivl_setuphold_t check);
+extern const char*ivl_setuphold_file(ivl_setuphold_t check);
+extern double ivl_setuphold_hold_limit(ivl_setuphold_t check);
+extern unsigned ivl_setuphold_lineno(ivl_setuphold_t check);
+extern ivl_signal_t ivl_setuphold_notifier(ivl_setuphold_t check);
+extern ivl_signal_t ivl_setuphold_reference(ivl_setuphold_t check);
+extern ivl_signal_t ivl_setuphold_reference_condition(ivl_setuphold_t check);
+extern ivl_tchk_cond_t ivl_setuphold_reference_condition_kind(ivl_setuphold_t check);
+extern int ivl_setuphold_reference_edge(ivl_setuphold_t check);
+extern ivl_scope_t ivl_setuphold_scope(ivl_setuphold_t check);
+extern double ivl_setuphold_setup_limit(ivl_setuphold_t check);
 
 /* SIGNALS
  * Signals are named things in the Verilog source, like wires and

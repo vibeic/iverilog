@@ -47,20 +47,24 @@ bool vpip_tchk_delay_to_ticks(double value, const __vpiScope* scope,
 // Sample the current scalar directly at a physical reference delivery. A
 // separately cached condition input would depend on fanout delivery order when
 // the condition aliases the reference, and condition changes are not events.
-static bool timing_condition_satisfied(vpiHandle condition, unsigned wanted)
+static bool timing_condition_satisfied(vpiHandle condition, unsigned code)
 {
       if (!condition) return true;
       s_vpi_value value;
       value.format = vpiScalarVal;
       vpi_get_value(condition, &value);
-      return value.value.scalar == (wanted ? vpi1 : vpi0);
+      // Codes 2 and 3 also admit X/Z. Against a known bit, case inequality
+      // is true for X/Z, and a logical comparison yields X and qualifies.
+      if (code >= 2 && (value.value.scalar == vpiX || value.value.scalar == vpiZ))
+            return true;
+      return value.value.scalar == ((code & 1) ? vpi1 : vpi0);
 }
 
 vvp_fun_tchk_width::vvp_fun_tchk_width(int start_edge,
                                       vvp_time64_t limit,
                                       vvp_time64_t threshold,
-                                      unsigned condition_value)
-: vpi_tchk(nullptr), previous_(BIT4_X), condition_value_(condition_value),
+                                      unsigned condition_code)
+: vpi_tchk(nullptr), previous_(BIT4_X), condition_code_(condition_code),
   start_edge_(start_edge),
   close_edge_(start_edge == 1 ? -1 : 1),
   limit_(limit), threshold_(threshold), opening_time_(0), have_opening_(false)
@@ -74,7 +78,7 @@ void vvp_fun_tchk_width::recv_vec4(vvp_net_ptr_t port,
       assert(port.port() == 0 && value.size() == 1);
       int transition = edge(previous_, value.value(0));
       previous_ = value.value(0);
-      if (!timing_condition_satisfied(vpi_tchk->condition_, condition_value_))
+      if (!timing_condition_satisfied(vpi_tchk->condition_, condition_code_))
             return;
       if (transition == start_edge_) {
             opening_time_ = schedule_simtime();
@@ -127,8 +131,8 @@ void vvp_fun_tchk_width::violation(vvp_time64_t now, vvp_time64_t width)
 }
 
 vvp_fun_tchk_period::vvp_fun_tchk_period(int reference_edge, vvp_time64_t limit,
-                                        unsigned condition_value)
-: vpi_tchk(nullptr), previous_(BIT4_X), condition_value_(condition_value),
+                                        unsigned condition_code)
+: vpi_tchk(nullptr), previous_(BIT4_X), condition_code_(condition_code),
   reference_edge_(reference_edge),
   limit_(limit), reference_time_(0), have_reference_(false)
 {
@@ -142,7 +146,7 @@ void vvp_fun_tchk_period::recv_vec4(vvp_net_ptr_t port,
       int transition = edge(previous_, value.value(0));
       previous_ = value.value(0);
       if (transition != reference_edge_ ||
-          !timing_condition_satisfied(vpi_tchk->condition_, condition_value_))
+          !timing_condition_satisfied(vpi_tchk->condition_, condition_code_))
             return;
 
       vvp_time64_t now = schedule_simtime();
@@ -286,6 +290,216 @@ void vvp_fun_tchk_two_event::violation(vvp_time64_t now, vvp_time64_t interval)
                  vpip_time_to_scaled_real(now, scope),
                  vpip_time_to_scaled_real(interval, scope),
                  vpip_time_to_scaled_real(limit_, scope),
+                 file_names[vpi_tchk->file_idx_], vpi_tchk->lineno_,
+                 vpi_get_str(vpiFullName, scope));
+      notify_timing_violation(vpi_tchk, vpi_tchk->notifier_);
+}
+
+
+vvp_fun_tchk_recrem::vvp_fun_tchk_recrem(int reference_edge, int data_edge,
+                                               vvp_time64_t recovery_limit,
+                                               vvp_time64_t removal_limit,
+                                               unsigned reference_condition_value,
+                                               unsigned data_condition_value)
+: vpi_tchk(nullptr), previous_{BIT4_X, BIT4_X},
+  reference_edge_(reference_edge), data_edge_(data_edge),
+  condition_values_{reference_condition_value, data_condition_value},
+  recovery_limit_(recovery_limit), removal_limit_(removal_limit),
+  reference_time_(0), data_time_(0), have_reference_(false), have_data_(false)
+{
+      assert(reference_edge >= -1 && reference_edge <= 1);
+      assert(data_edge >= -1 && data_edge <= 1);
+      assert(reference_condition_value <= 1 && data_condition_value <= 1);
+}
+
+void vvp_fun_tchk_recrem::recv_vec4(vvp_net_ptr_t port,
+                                       const vvp_vector4_t& value,
+                                       vvp_context_t)
+{
+      assert(port.port() < 2 && value.size() == 1 && vpi_tchk);
+      unsigned index = port.port();
+      vvp_bit4_t next = value.value(0);
+      __vpiSignal* reference = dynamic_cast<__vpiSignal*>(vpi_tchk->reference_);
+      __vpiSignal* data = dynamic_cast<__vpiSignal*>(vpi_tchk->data_);
+      assert(reference && data);
+
+      // As in the standalone checks, aliases name one physical delivery.
+      // Combine both roles before notifying, not two duplicate fanout visits.
+      if (reference->node == data->node) {
+            if (index != 0) return;
+            bool ref_event = tchk_event_matches(reference_edge_, previous_[0], next);
+            bool data_event = tchk_event_matches(data_edge_, previous_[0], next);
+            previous_[0] = previous_[1] = next;
+            // Sample both roles before a comparison can change a notifier.
+            ref_event = ref_event && two_event_condition_satisfied(
+                  vpi_tchk->reference_condition_, condition_values_[0]);
+            data_event = data_event && two_event_condition_satisfied(
+                  vpi_tchk->data_condition_, condition_values_[1]);
+            process_events(ref_event, data_event);
+            return;
+      }
+
+      int selected_edge = index == 0 ? reference_edge_ : data_edge_;
+      bool matched = tchk_event_matches(selected_edge, previous_[index], next);
+      previous_[index] = next;
+      vpiHandle condition = index == 0 ? vpi_tchk->reference_condition_
+                                      : vpi_tchk->data_condition_;
+      matched = matched && two_event_condition_satisfied(condition,
+                                                         condition_values_[index]);
+      if (matched) process_events(index == 0, index == 1);
+}
+
+void vvp_fun_tchk_recrem::process_events(bool reference_event, bool data_event)
+{
+      vvp_time64_t now = schedule_simtime();
+      if (reference_event) {
+            reference_time_ = now;
+            have_reference_ = true;
+      }
+      if (data_event) {
+            data_time_ = now;
+            have_data_ = true;
+      }
+
+      // With two positive limits, simultaneous events violate in either
+      // order. With a zero limit, use the corresponding standalone window:
+      // recovery includes zero; removal excludes it. Both-zero never fails.
+      bool recovery_violation = false;
+      bool removal_violation = false;
+      vvp_time64_t recovery_interval = 0, removal_interval = 0;
+      if (data_event && have_reference_) {
+            recovery_interval = now - reference_time_;
+            recovery_violation = recovery_interval < recovery_limit_;
+      }
+      if (reference_event && have_data_) {
+            removal_interval = now - data_time_;
+            bool include_zero = recovery_limit_ != 0 && removal_limit_ != 0;
+            removal_violation = (include_zero || removal_interval != 0)
+                              && removal_interval < removal_limit_;
+      }
+      // A declaration produces one notification even when an aliased
+      // delivery supplies both roles and violates both positive windows.
+      if (recovery_violation || removal_violation)
+            violation(now, recovery_violation,
+                      recovery_violation ? recovery_interval : removal_interval);
+}
+
+void vvp_fun_tchk_recrem::violation(vvp_time64_t now, bool recovery,
+                                       vvp_time64_t interval)
+{
+      assert(vpi_tchk && vpi_tchk->file_idx_ < file_names.size());
+      __vpiScope* scope = vpi_tchk->scope_;
+      vpi_printf("Timing violation: $recrem %s at %g (module units), "
+                 "interval=%g limit=%g, %s:%u, scope=%s\n",
+                 recovery ? "recovery" : "removal",
+                 vpip_time_to_scaled_real(now, scope),
+                 vpip_time_to_scaled_real(interval, scope),
+                 vpip_time_to_scaled_real(recovery ? recovery_limit_ : removal_limit_, scope),
+                 file_names[vpi_tchk->file_idx_], vpi_tchk->lineno_,
+                 vpi_get_str(vpiFullName, scope));
+      notify_timing_violation(vpi_tchk, vpi_tchk->notifier_);
+}
+
+
+vvp_fun_tchk_setuphold::vvp_fun_tchk_setuphold(int reference_edge, int data_edge,
+                                               vvp_time64_t setup_limit,
+                                               vvp_time64_t hold_limit,
+                                               unsigned reference_condition_value,
+                                               unsigned data_condition_value)
+: vpi_tchk(nullptr), previous_{BIT4_X, BIT4_X},
+  reference_edge_(reference_edge), data_edge_(data_edge),
+  condition_values_{reference_condition_value, data_condition_value},
+  setup_limit_(setup_limit), hold_limit_(hold_limit),
+  reference_time_(0), data_time_(0), have_reference_(false), have_data_(false)
+{
+      assert(reference_edge >= -1 && reference_edge <= 1);
+      assert(data_edge >= -1 && data_edge <= 1);
+      assert(reference_condition_value <= 1 && data_condition_value <= 1);
+}
+
+void vvp_fun_tchk_setuphold::recv_vec4(vvp_net_ptr_t port,
+                                       const vvp_vector4_t& value,
+                                       vvp_context_t)
+{
+      assert(port.port() < 2 && value.size() == 1 && vpi_tchk);
+      unsigned index = port.port();
+      vvp_bit4_t next = value.value(0);
+      __vpiSignal* reference = dynamic_cast<__vpiSignal*>(vpi_tchk->reference_);
+      __vpiSignal* data = dynamic_cast<__vpiSignal*>(vpi_tchk->data_);
+      assert(reference && data);
+
+      // As in the standalone checks, aliases name one physical delivery.
+      // Combine both roles before notifying, not two duplicate fanout visits.
+      if (reference->node == data->node) {
+            if (index != 0) return;
+            bool ref_event = tchk_event_matches(reference_edge_, previous_[0], next);
+            bool data_event = tchk_event_matches(data_edge_, previous_[0], next);
+            previous_[0] = previous_[1] = next;
+            // Sample both roles before a comparison can change a notifier.
+            ref_event = ref_event && two_event_condition_satisfied(
+                  vpi_tchk->reference_condition_, condition_values_[0]);
+            data_event = data_event && two_event_condition_satisfied(
+                  vpi_tchk->data_condition_, condition_values_[1]);
+            process_events(ref_event, data_event);
+            return;
+      }
+
+      int selected_edge = index == 0 ? reference_edge_ : data_edge_;
+      bool matched = tchk_event_matches(selected_edge, previous_[index], next);
+      previous_[index] = next;
+      vpiHandle condition = index == 0 ? vpi_tchk->reference_condition_
+                                      : vpi_tchk->data_condition_;
+      matched = matched && two_event_condition_satisfied(condition,
+                                                         condition_values_[index]);
+      if (matched) process_events(index == 0, index == 1);
+}
+
+void vvp_fun_tchk_setuphold::process_events(bool reference_event, bool data_event)
+{
+      vvp_time64_t now = schedule_simtime();
+      if (reference_event) {
+            reference_time_ = now;
+            have_reference_ = true;
+      }
+      if (data_event) {
+            data_time_ = now;
+            have_data_ = true;
+      }
+
+      // With two positive limits, the combined check includes simultaneous
+      // events in either order. With a zero side, retain the corresponding
+      // standalone window; two zero limits therefore never violate.
+      bool setup_violation = false;
+      bool hold_violation = false;
+      vvp_time64_t setup_interval = 0, hold_interval = 0;
+      if (reference_event && have_data_) {
+            setup_interval = now - data_time_;
+            bool include_zero = setup_limit_ != 0 && hold_limit_ != 0;
+            setup_violation = (include_zero || setup_interval != 0)
+                            && setup_interval < setup_limit_;
+      }
+      if (data_event && have_reference_) {
+            hold_interval = now - reference_time_;
+            hold_violation = hold_interval < hold_limit_;
+      }
+      // A declaration produces one notification even if a single aliased
+      // delivery supplies both roles and lies in both positive windows.
+      if (setup_violation || hold_violation)
+            violation(now, setup_violation,
+                      setup_violation ? setup_interval : hold_interval);
+}
+
+void vvp_fun_tchk_setuphold::violation(vvp_time64_t now, bool setup,
+                                       vvp_time64_t interval)
+{
+      assert(vpi_tchk && vpi_tchk->file_idx_ < file_names.size());
+      __vpiScope* scope = vpi_tchk->scope_;
+      vpi_printf("Timing violation: $setuphold %s at %g (module units), "
+                 "interval=%g limit=%g, %s:%u, scope=%s\n",
+                 setup ? "setup" : "hold",
+                 vpip_time_to_scaled_real(now, scope),
+                 vpip_time_to_scaled_real(interval, scope),
+                 vpip_time_to_scaled_real(setup ? setup_limit_ : hold_limit_, scope),
                  file_names[vpi_tchk->file_idx_], vpi_tchk->lineno_,
                  vpi_get_str(vpiFullName, scope));
       notify_timing_violation(vpi_tchk, vpi_tchk->notifier_);
