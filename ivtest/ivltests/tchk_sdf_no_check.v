@@ -9,17 +9,17 @@
 module plain(CLK, D);
   input CLK, D;
 endmodule
-module checked(CLK, D, E);
-  input CLK, D, E;
+module checked(CLK, D, SE);
+  input CLK, D, SE;
   reg n;
   specify
-    $setup(posedge E, posedge CLK, 1.0, n);
+    $setup(posedge SE, posedge CLK, 1.0, n);
   endspecify
 endmodule
 module tb;
-  reg CLK = 0, D = 0, E = 0;
+  reg CLK = 0, D = 0, SE = 0;
   plain p(CLK, D);
-  checked c(CLK, D, E);
+  checked c(CLK, D, SE);
   initial begin
     $sdf_annotate("ivltests/tchk_sdf_no_check.sdf", tb);
     #1 $display("PASSED");
