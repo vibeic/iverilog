@@ -18,8 +18,8 @@ module checked(CLK, D, SE);
 endmodule
 module tb;
   reg CLK = 0, D = 0, SE = 0;
-  plain p(CLK, D);
-  checked c(CLK, D, SE);
+  plain u_plain(CLK, D);
+  checked u_checked(CLK, D, SE);
   initial begin
     $sdf_annotate("ivltests/tchk_sdf_no_check.sdf", tb);
     #1 $display("PASSED");
