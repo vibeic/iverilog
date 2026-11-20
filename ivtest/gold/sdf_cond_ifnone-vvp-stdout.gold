@@ -1,5 +1,5 @@
-SDF ERROR: ivltests/sdf_cond_ifnone_ops.sdf:49: Unable to match COND ModPath posedge CK -> Q in tb.u3 (no if() path has this condition)
-SDF WARNING: ivltests/sdf_cond_ifnone_ops.sdf:58: COND is the condition of no if() path A -> Z in tb.u4, but 2 if() path condition(s) cannot be compared -- skipped.
+SDF ERROR: ivltests/sdf_cond_ifnone_ops.sdf:16: Unable to match COND ModPath posedge CK -> Q in tb.u3 (no if() path has this condition)
+SDF WARNING: ivltests/sdf_cond_ifnone_ops.sdf:25: COND is the condition of no if() path A -> Z in tb.u4, but 2 if() path condition(s) cannot be compared -- skipped.
 A rise C=1: Z after 11.0
 A fall C=1: Z after 13.0
 B rise C=1: Z after 17.0
