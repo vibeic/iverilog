@@ -96,6 +96,18 @@ struct port_with_edge_s {
       char*string_val;
 };
 
+/* One terminal of a scalar timing-check record. A "(COND qualifier port)"
+ * terminal carries the scalar qualifier name and the value it must have.
+ * supported is false for a hierarchical port or a qualifier that is not a
+ * single scalar (or its negation/comparison with a constant). */
+struct tchk_port_s {
+      int vpi_edge;
+      char*string_val;
+      char*cond_name;
+      int cond_value;
+      int supported;
+};
+
 struct interconnect_port_s {
       char* name;
       bool has_index;
@@ -131,8 +143,8 @@ extern void sdf_width_limits(int edge, const char* reference,
 extern void sdf_period_limits(int edge, const char* reference,
                                struct sdf_delay_s limit, int lineno);
 extern void sdf_two_event_limits(int check_type,
-                                  struct port_with_edge_s first,
-                                  struct port_with_edge_s second,
+                                  struct tchk_port_s first,
+                                  struct tchk_port_s second,
                                   struct sdf_delay_s limit, int lineno);
 
 #endif /* IVL_sdf_priv_h */

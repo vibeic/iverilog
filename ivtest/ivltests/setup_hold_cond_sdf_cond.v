@@ -33,8 +33,10 @@ module tb;
 `else
     $sdf_annotate("ivltests/setup_hold_cond_reject.sdf",tb);
 `endif
-    $sh_watch("tb.c", "setup", "C", "posedge", "D", "any", 10.0, 10, "ns", 1'b0, 1, 205);
-    $sh_watch("tb.c", "hold", "C", "posedge", "D", "any", 10.0, 10, "nh", 1'b0, 1, 208);
+    // COND records bind to the matching "&&&" qualifiers of tb.c (30); tb.u has
+    // no qualified check, so its declared limits stay.
+    $sh_watch("tb.c", "setup", "C", "posedge", "D", "any", 30.0, 30, "ns", 1'b0, 2, 115, 205);
+    $sh_watch("tb.c", "hold", "C", "posedge", "D", "any", 30.0, 30, "nh", 1'b0, 2, 130, 208);
     $sh_watch("tb.u", "setup", "C", "posedge", "D", "any", 10.0, 10, "ns", 1'b0, 1, 205);
     $sh_watch("tb.u", "hold", "C", "posedge", "D", "any", 10.0, 10, "nh", 1'b0, 1, 208);
     $sh_start;

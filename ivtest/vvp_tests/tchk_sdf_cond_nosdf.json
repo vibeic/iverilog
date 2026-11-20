@@ -1,0 +1,10 @@
+{
+    "type": "normal",
+    "source": "tchk_sdf_cond_nosdf.v",
+    "iverilog-args": [
+        "-g2012",
+        "-gspecify",
+        "-s",
+        "tb"
+    ]
+}

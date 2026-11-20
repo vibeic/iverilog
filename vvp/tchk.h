@@ -41,6 +41,10 @@ class vvp_fun_tchk_width : public vvp_net_fun_t {
       __vpiTchkWidth* vpi_tchk;
 
     private:
+      // The limit came from vpi_put_delays(), not from the declaration.
+      bool limit_supplied_ = false;
+      // A disabled check keeps its event history but reports nothing.
+      bool enabled_ = true;
       vvp_bit4_t previous_;
       unsigned condition_value_;
       int start_edge_;
@@ -62,6 +66,10 @@ class vvp_fun_tchk_period : public vvp_net_fun_t {
       __vpiTchkPeriod* vpi_tchk;
 
     private:
+      // The limit came from vpi_put_delays(), not from the declaration.
+      bool limit_supplied_ = false;
+      // A disabled check keeps its event history but reports nothing.
+      bool enabled_ = true;
       vvp_bit4_t previous_;
       unsigned condition_value_;
       int reference_edge_;
@@ -84,6 +92,10 @@ class vvp_fun_tchk_two_event : public vvp_net_fun_t {
       __vpiTchkTwoEvent* vpi_tchk;
 
     private:
+      // The limit came from vpi_put_delays(), not from the declaration.
+      bool limit_supplied_ = false;
+      // A disabled check keeps its event history but reports nothing.
+      bool enabled_ = true;
       int kind_;
       const char* name() const;
       vvp_bit4_t previous_[2];

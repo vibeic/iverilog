@@ -34,9 +34,11 @@ module tb;
     $sdf_annotate("ivltests/recovery_removal_cond_reject.sdf",tb);
 `endif
 
-    $rr_watch("tb.c", "recovery", "R", "any", "C", "posedge", 10.0, 10, "ns", 1'b0, 1, 205);
+    // COND records bind to the matching "&&&" qualifiers of tb.c (30); tb.u has
+    // no qualified check, so its declared limits stay.
+    $rr_watch("tb.c", "recovery", "R", "any", "C", "posedge", 30.0, 30, "ns", 1'b0, 2, 115, 205);
 
-    $rr_watch("tb.c", "removal", "R", "any", "C", "posedge", 10.0, 10, "nh", 1'b0, 1, 208);
+    $rr_watch("tb.c", "removal", "R", "any", "C", "posedge", 30.0, 30, "nh", 1'b0, 2, 130, 208);
 
     $rr_watch("tb.u", "recovery", "R", "any", "C", "posedge", 10.0, 10, "ns", 1'b0, 1, 205);
 

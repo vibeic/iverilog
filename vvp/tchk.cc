@@ -112,6 +112,7 @@ static void notify_timing_violation(vpiHandle check, vpiHandle notifier_handle)
 
 void vvp_fun_tchk_width::violation(vvp_time64_t now, vvp_time64_t width)
 {
+      if (!enabled_) return;
       assert(vpi_tchk && vpi_tchk->file_idx_ < file_names.size());
       __vpiScope* scope = vpi_tchk->scope_;
       vpi_printf("Timing violation: $width at %g (module units), "
@@ -156,6 +157,7 @@ void vvp_fun_tchk_period::recv_vec4(vvp_net_ptr_t port,
 
 void vvp_fun_tchk_period::violation(vvp_time64_t now, vvp_time64_t period)
 {
+      if (!enabled_) return;
       assert(vpi_tchk && vpi_tchk->file_idx_ < file_names.size());
       __vpiScope* scope = vpi_tchk->scope_;
       vpi_printf("Timing violation: $period at %g (module units), "
@@ -278,6 +280,7 @@ void vvp_fun_tchk_two_event::process_events(bool reference_event, bool data_even
 
 void vvp_fun_tchk_two_event::violation(vvp_time64_t now, vvp_time64_t interval)
 {
+      if (!enabled_) return;
       assert(vpi_tchk && vpi_tchk->file_idx_ < file_names.size());
       __vpiScope* scope = vpi_tchk->scope_;
       vpi_printf("Timing violation: $%s at %g (module units), "

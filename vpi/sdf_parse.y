@@ -87,6 +87,25 @@ static char* local_condition_name(char*text)
       return unescape_identifier(text);
 }
 
+/* A timing-check qualifier names one local scalar. A bit select or a
+   hierarchical name is not a scalar qualifier of the cell's own check. */
+static char* tchk_condition_name(struct interconnect_port_s port)
+{
+      if (port.has_index) {
+            free(port.name);
+            return 0;
+      }
+      return local_condition_name(port.name);
+}
+
+static void tchk_port_free(struct tchk_port_s*port)
+{
+      free(port->string_val);
+      free(port->cond_name);
+      port->string_val = 0;
+      port->cond_name = 0;
+}
+
 /* Match the compiler's source identity without evaluating the condition.
    Leading space distinguishes expression keys from all identifier names.
    Length-delimited names and binary nodes preserve operand order and grouping.
@@ -202,6 +221,8 @@ static char* cond_text_unary(const char*op, char*arg)
       struct sdf_delval_list_s delval_list;
       struct interconnect_port_s interconnect_port;
       struct sdf_cond_expr_s condition;
+      struct tchk_port_s tchk_port;
+      struct { char*name; int value; } tchk_cond;
 };
 
 %token K_ABSOLUTE K_CELL K_CELLTYPE K_COND K_CONDELSE K_DATE K_DELAYFILE
@@ -232,7 +253,10 @@ static char* cond_text_unary(const char*op, char*arg)
 %type <delay> delval rvalue_opt rvalue rtriple signed_real_number_opt
 
 %type <int_val> edge_identifier cond_edge_start cond_edge_identifier
-%type <port_with_edge> port_edge port_spec scalar_port_tchk
+%type <port_with_edge> port_edge port_spec
+%type <tchk_port> scalar_port_tchk
+%type <tchk_cond> timing_check_condition
+%type <int_val> equality_operator
 
 %type <delval_list> delval_list
 
@@ -555,45 +579,45 @@ tchk_def_list
 tchk_def
   : '(' K_SETUP scalar_port_tchk scalar_port_tchk rvalue ')'
       { sdf_two_event_limits(vpiSetup, $3, $4, $5, @2.first_line);
-        free($3.string_val);
-        free($4.string_val);
+        tchk_port_free(&$3);
+        tchk_port_free(&$4);
       }
   | '(' K_HOLD scalar_port_tchk scalar_port_tchk rvalue ')'
       { sdf_two_event_limits(vpiHold, $3, $4, $5, @2.first_line);
-        free($3.string_val);
-        free($4.string_val);
+        tchk_port_free(&$3);
+        tchk_port_free(&$4);
       }
   | '(' K_SETUPHOLD port_tchk port_tchk rvalue rvalue ')'
       { vpi_printf("SDF WARNING: %s:%d: SETUPHOLD not supported.\n",
                    sdf_parse_path, @2.first_line); }
   | '(' K_RECOVERY scalar_port_tchk scalar_port_tchk rvalue ')'
       { sdf_two_event_limits(vpiRecovery, $3, $4, $5, @2.first_line);
-        free($3.string_val);
-        free($4.string_val);
+        tchk_port_free(&$3);
+        tchk_port_free(&$4);
       }
   | '(' K_RECREM port_tchk port_tchk rvalue rvalue ')'
       { vpi_printf("SDF WARNING: %s:%d: RECREM not supported.\n",
                    sdf_parse_path, @2.first_line); }
   | '(' K_REMOVAL scalar_port_tchk scalar_port_tchk rvalue ')'
       { sdf_two_event_limits(vpiRemoval, $3, $4, $5, @2.first_line);
-        free($3.string_val);
-        free($4.string_val);
+        tchk_port_free(&$3);
+        tchk_port_free(&$4);
       }
   | '(' K_WIDTH scalar_port_tchk rvalue ')'
-      { if ($3.string_val)
+      { if ($3.supported && !$3.cond_name)
               sdf_width_limits($3.vpi_edge, $3.string_val, $4, @2.first_line);
         else
               vpi_printf("SDF WARNING: %s:%d: conditional or hierarchical WIDTH event not supported.\n",
                          sdf_parse_path, @2.first_line);
-        free($3.string_val);
+        tchk_port_free(&$3);
       }
   | '(' K_PERIOD scalar_port_tchk rvalue ')'
-      { if ($3.string_val)
+      { if ($3.supported && !$3.cond_name)
               sdf_period_limits($3.vpi_edge, $3.string_val, $4, @2.first_line);
         else
               vpi_printf("SDF WARNING: %s:%d: conditional or hierarchical PERIOD event not supported.\n",
                          sdf_parse_path, @2.first_line);
-        free($3.string_val);
+        tchk_port_free(&$3);
       }
   ;
 
@@ -601,16 +625,26 @@ tchk_def
    generic port_instance production has already decoded them. */
 scalar_port_tchk
   : hierarchical_identifier
-      { $$.vpi_edge = vpiNoEdge; $$.string_val = local_condition_name($1); }
+      { $$.vpi_edge = vpiNoEdge; $$.string_val = local_condition_name($1);
+        $$.cond_name = 0; $$.cond_value = 1; $$.supported = $$.string_val != 0; }
   | cond_edge_start hierarchical_identifier ')'
-      { $$.vpi_edge = $1;
+      { $$.vpi_edge = $1; $$.cond_name = 0; $$.cond_value = 1;
         if ($1 == vpiNoEdge) { $$.string_val = 0; free($2); }
-        else $$.string_val = local_condition_name($2); }
+        else $$.string_val = local_condition_name($2);
+        $$.supported = $$.string_val != 0; }
+  /* (COND qualifier port_spec): bind to the check whose terminal has the
+     same scalar "&&&" qualifier with the same required value. */
   | cond_edge_start timing_check_condition port_spec ')'
-      { $$.vpi_edge = vpiNoEdge; $$.string_val = 0; free($3.string_val); }
+      { $$.vpi_edge = $3.vpi_edge; $$.string_val = $3.string_val;
+        $$.cond_name = $2.name; $$.cond_value = $2.value;
+        $$.supported = $1 == vpiNoEdge && $2.name && $3.string_val
+                       && !strchr($3.string_val, '.'); }
   | cond_edge_start QSTRING timing_check_condition port_spec ')'
-      { $$.vpi_edge = vpiNoEdge; $$.string_val = 0;
-        free($2); free($4.string_val); }
+      { $$.vpi_edge = $4.vpi_edge; $$.string_val = $4.string_val;
+        $$.cond_name = $3.name; $$.cond_value = $3.value;
+        $$.supported = $1 == vpiNoEdge && $3.name && $4.string_val
+                       && !strchr($4.string_val, '.');
+        free($2); }
   ;
 
 port_tchk
@@ -646,13 +680,14 @@ cond_edge_identifier
 
 timing_check_condition
   : port_interconnect
-      { free($1.name); }
+      { $$.name = tchk_condition_name($1); $$.value = 1; }
   | '~' port_interconnect
-      { free($2.name); }
+      { $$.name = tchk_condition_name($2); $$.value = 0; }
   | '!' port_interconnect
-      { free($2.name); }
+      { $$.name = tchk_condition_name($2); $$.value = 0; }
   | port_interconnect equality_operator scalar_constant
-      { free($1.name); }
+      { $$.name = tchk_condition_name($1);
+        $$.value = $2 ? (int) $3 : !$3; }
   ;
 
   /* This is not complete! The value is the expression text in the
@@ -713,11 +748,12 @@ cond_primary
         $$.text = cond_text_unary("~", $2.text); free($2.key); }
   ;
 
+/* 1 for an equality, 0 for an inequality. */
 equality_operator
-  : K_EQ
-  | K_NE
-  | K_CEQ
-  | K_CNE
+  : K_EQ  { $$ = 1; }
+  | K_NE  { $$ = 0; }
+  | K_CEQ { $$ = 1; }
+  | K_CNE { $$ = 0; }
   ;
 
 scalar_constant

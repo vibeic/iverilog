@@ -38,6 +38,8 @@ int __vpiTchkWidth::vpi_get(int code)
 {
       switch (code) {
           case vpiTchkType: return vpiWidth;
+          case _vpiTchkLimitSupplied: return fun_->limit_supplied_;
+          case _vpiTchkEnabled: return fun_->enabled_;
           case vpiLineNo: return lineno_;
           default: return vpiUndefined;
       }
@@ -53,7 +55,7 @@ vpiHandle __vpiTchkWidth::vpi_handle(int code)
             if (!reference_term_ && reference_)
                   reference_term_ = new __vpiTchkRefTerm(
                         fun_->start_edge_ == 1 ? vpiPosedge : vpiNegedge,
-                        reference_);
+                        reference_, condition_, fun_->condition_value_);
             return reference_term_;
           case vpiTchkDataTerm: return nullptr;
           default: return nullptr;
@@ -86,6 +88,8 @@ void __vpiTchkWidth::vpi_put_delays(p_vpi_delay delays)
             value = ((vvp_time64_t) delays->da[0].high << 32) | delays->da[0].low;
       } else return;
       fun_->limit_ = value;
+      fun_->limit_supplied_ = true;
+      fun_->enabled_ = true;
 }
 
 __vpiTchkPeriod::__vpiTchkPeriod(__vpiScope* scope, unsigned file_idx,
@@ -105,6 +109,8 @@ int __vpiTchkPeriod::vpi_get(int code)
 {
       switch (code) {
           case vpiTchkType: return vpiPeriod;
+          case _vpiTchkLimitSupplied: return fun_->limit_supplied_;
+          case _vpiTchkEnabled: return fun_->enabled_;
           case vpiLineNo: return lineno_;
           default: return vpiUndefined;
       }
@@ -120,7 +126,7 @@ vpiHandle __vpiTchkPeriod::vpi_handle(int code)
             if (!reference_term_ && reference_)
                   reference_term_ = new __vpiTchkRefTerm(
                         fun_->reference_edge_ == 1 ? vpiPosedge : vpiNegedge,
-                        reference_);
+                        reference_, condition_, fun_->condition_value_);
             return reference_term_;
           case vpiTchkDataTerm: return nullptr;
           default: return nullptr;
@@ -153,6 +159,8 @@ void __vpiTchkPeriod::vpi_put_delays(p_vpi_delay delays)
             value = ((vvp_time64_t) delays->da[0].high << 32) | delays->da[0].low;
       } else return;
       fun_->limit_ = value;
+      fun_->limit_supplied_ = true;
+      fun_->enabled_ = true;
 }
 
 __vpiTchkTwoEvent::__vpiTchkTwoEvent(__vpiScope* scope, unsigned file_idx,
@@ -175,6 +183,8 @@ int __vpiTchkTwoEvent::vpi_get(int code)
 {
       switch (code) {
           case vpiTchkType: return fun_->kind_;
+          case _vpiTchkLimitSupplied: return fun_->limit_supplied_;
+          case _vpiTchkEnabled: return fun_->enabled_;
           case vpiLineNo: return lineno_;
           default: return vpiUndefined;
       }
@@ -196,12 +206,14 @@ vpiHandle __vpiTchkTwoEvent::vpi_handle(int code)
           case vpiTchkRefTerm:
             if (!reference_term_ && reference_)
                   reference_term_ = new __vpiTchkRefTerm(
-                        tchk_vpi_edge(fun_->reference_edge_), reference_);
+                        tchk_vpi_edge(fun_->reference_edge_), reference_,
+                        reference_condition_, fun_->condition_values_[0]);
             return reference_term_;
           case vpiTchkDataTerm:
             if (!data_term_ && data_)
                   data_term_ = new __vpiTchkRefTerm(
-                        tchk_vpi_edge(fun_->data_edge_), data_);
+                        tchk_vpi_edge(fun_->data_edge_), data_,
+                        data_condition_, fun_->condition_values_[1]);
             return data_term_;
           default: return nullptr;
       }
@@ -236,14 +248,52 @@ void __vpiTchkTwoEvent::vpi_put_delays(p_vpi_delay delays)
             value = ((vvp_time64_t) delays->da[0].high << 32) | delays->da[0].low;
       } else return;
       fun_->limit_ = value;
+      fun_->limit_supplied_ = true;
+      fun_->enabled_ = true;
 }
 
 int __vpiTchkRefTerm::vpi_get(int code)
 {
-      return code == vpiEdge ? edge_ : vpiUndefined;
+      switch (code) {
+          case vpiEdge: return edge_;
+          case _vpiTchkConditionValue:
+            return condition_ ? (int) condition_value_ : vpiUndefined;
+          default: return vpiUndefined;
+      }
 }
 
 vpiHandle __vpiTchkRefTerm::vpi_handle(int code)
 {
-      return code == vpiExpr ? expr_ : nullptr;
+      switch (code) {
+          case vpiExpr: return expr_;
+          case _vpiTchkCondition: return condition_;
+          default: return nullptr;
+      }
+}
+
+/* vpiIntVal 0 disables violation reports (and notifier toggles) of a timing
+ * check; any other value enables it again. A supplied limit re-enables it. */
+static bool tchk_enable_value(p_vpi_value val, bool& enabled)
+{
+      if (!val || val->format != vpiIntVal) return false;
+      enabled = val->value.integer != 0;
+      return true;
+}
+
+vpiHandle __vpiTchkWidth::vpi_put_value(p_vpi_value val, int)
+{
+      tchk_enable_value(val, fun_->enabled_);
+      return nullptr;
+}
+
+vpiHandle __vpiTchkPeriod::vpi_put_value(p_vpi_value val, int)
+{
+      tchk_enable_value(val, fun_->enabled_);
+      return nullptr;
+}
+
+vpiHandle __vpiTchkTwoEvent::vpi_put_value(p_vpi_value val, int)
+{
+      tchk_enable_value(val, fun_->enabled_);
+      return nullptr;
 }
