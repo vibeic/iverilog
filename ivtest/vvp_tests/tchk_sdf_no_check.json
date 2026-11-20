@@ -1,0 +1,11 @@
+{
+    "type": "normal",
+    "source": "tchk_sdf_no_check.v",
+    "iverilog-args": [
+        "-g2012",
+        "-gspecify",
+        "-s",
+        "tb"
+    ],
+    "gold": "tchk_sdf_no_check"
+}

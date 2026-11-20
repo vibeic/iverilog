@@ -1788,8 +1788,9 @@ static void sdf_two_event_limits_one(int check_type, struct tchk_port_s first,
       limit.value = sdf_tchk_nonnegative_limit(name, limit.value, lineno);
       vpiHandle checks = vpi_iterate(vpiTchk, sdf_cur_cell);
       vpiHandle check;
-      unsigned matches = 0;
+      unsigned matches = 0, same_kind = 0;
       while (checks && (check = vpi_scan(checks))) {
+            if (vpi_get(vpiTchkType, check) == check_type) same_kind += 1;
             if (vpi_get(vpiTchkType, check) != check_type ||
                 !sdf_tchk_terminal_matches(check, vpiTchkDataTerm, data) ||
                 !sdf_tchk_terminal_matches(check, vpiTchkRefTerm, reference))
@@ -1822,7 +1823,16 @@ static void sdf_two_event_limits_one(int check_type, struct tchk_port_s first,
                        "record %s -> %s in %s; not annotated.\n",
                        sdf_fname, lineno, name, first.string_val,
                        second.string_val, vpi_get_str(vpiFullName, sdf_cur_cell));
-      else if (!matches)
+      else if (!matches && !same_kind) {
+            /* The cell executes no check of this kind (for example its
+               model declares $setuphold, which vvp does not run), so no
+               check runs on a placeholder: nothing to annotate. */
+            if (sdf_flag_warning)
+                  vpi_printf("SDF WARNING: %s:%d: %s %s -> %s: %s executes no "
+                             "%s check; not annotated.\n", sdf_fname, lineno,
+                             name, first.string_val, second.string_val,
+                             vpi_get_str(vpiFullName, sdf_cur_cell), name);
+      } else if (!matches)
             vpi_printf("SDF ERROR: %s:%d: Unable to match %s %s -> %s in %s\n",
                        sdf_fname, lineno, name, first.string_val,
                        second.string_val, vpi_get_str(vpiFullName, sdf_cur_cell));
