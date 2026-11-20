@@ -40,6 +40,7 @@ int __vpiTchkWidth::vpi_get(int code)
           case vpiTchkType: return vpiWidth;
           case _vpiTchkLimitSupplied: return fun_->limit_supplied_;
           case _vpiTchkEnabled: return fun_->enabled_;
+          case _vpiTchkNotifierEnabled: return fun_->notifier_enabled_;
           case vpiLineNo: return lineno_;
           default: return vpiUndefined;
       }
@@ -111,6 +112,7 @@ int __vpiTchkPeriod::vpi_get(int code)
           case vpiTchkType: return vpiPeriod;
           case _vpiTchkLimitSupplied: return fun_->limit_supplied_;
           case _vpiTchkEnabled: return fun_->enabled_;
+          case _vpiTchkNotifierEnabled: return fun_->notifier_enabled_;
           case vpiLineNo: return lineno_;
           default: return vpiUndefined;
       }
@@ -185,6 +187,7 @@ int __vpiTchkTwoEvent::vpi_get(int code)
           case vpiTchkType: return fun_->kind_;
           case _vpiTchkLimitSupplied: return fun_->limit_supplied_;
           case _vpiTchkEnabled: return fun_->enabled_;
+          case _vpiTchkNotifierEnabled: return fun_->notifier_enabled_;
           case vpiLineNo: return lineno_;
           default: return vpiUndefined;
       }
@@ -272,28 +275,38 @@ vpiHandle __vpiTchkRefTerm::vpi_handle(int code)
 }
 
 /* vpiIntVal 0 disables violation reports (and notifier toggles) of a timing
- * check; any other value enables it again. A supplied limit re-enables it. */
-static bool tchk_enable_value(p_vpi_value val, bool& enabled)
+ * check; any other value enables it again. A supplied limit re-enables it.
+ * vpiScalarVal vpi0 keeps reports but leaves the notifier unchanged; vpi1
+ * restores the notifier. */
+static bool tchk_enable_value(p_vpi_value val, bool& enabled, bool& notifier)
 {
-      if (!val || val->format != vpiIntVal) return false;
-      enabled = val->value.integer != 0;
-      return true;
+      if (!val) return false;
+      if (val->format == vpiIntVal) {
+            enabled = val->value.integer != 0;
+            return true;
+      }
+      if (val->format == vpiScalarVal &&
+          (val->value.scalar == vpi0 || val->value.scalar == vpi1)) {
+            notifier = val->value.scalar == vpi1;
+            return true;
+      }
+      return false;
 }
 
 vpiHandle __vpiTchkWidth::vpi_put_value(p_vpi_value val, int)
 {
-      tchk_enable_value(val, fun_->enabled_);
+      tchk_enable_value(val, fun_->enabled_, fun_->notifier_enabled_);
       return nullptr;
 }
 
 vpiHandle __vpiTchkPeriod::vpi_put_value(p_vpi_value val, int)
 {
-      tchk_enable_value(val, fun_->enabled_);
+      tchk_enable_value(val, fun_->enabled_, fun_->notifier_enabled_);
       return nullptr;
 }
 
 vpiHandle __vpiTchkTwoEvent::vpi_put_value(p_vpi_value val, int)
 {
-      tchk_enable_value(val, fun_->enabled_);
+      tchk_enable_value(val, fun_->enabled_, fun_->notifier_enabled_);
       return nullptr;
 }

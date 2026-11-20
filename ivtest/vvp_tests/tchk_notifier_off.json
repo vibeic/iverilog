@@ -1,0 +1,11 @@
+{
+    "type": "normal",
+    "vvp-args-extended": ["-tchk-notifier-off=ivltests/tchk_notifier_off.list"],
+    "source": "tchk_notifier_off.v",
+    "iverilog-args": [
+        "-g2012",
+        "-gspecify",
+        "-s",
+        "tb"
+    ]
+}

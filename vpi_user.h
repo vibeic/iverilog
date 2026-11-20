@@ -453,6 +453,10 @@ typedef struct t_vpi_delay  {
 /* Timing check (vpiTchk): vpi_get() is true while the check may report
    violations; vpi_put_value() with vpiIntVal 0/1 disables/enables it. */
 #define _vpiTchkEnabled        0x100000a
+/* Timing check (vpiTchk): vpi_get() is true while a violation toggles the
+   declared notifier; vpi_put_value() with vpiScalarVal vpi0/vpi1 turns that
+   off/on. The check still runs, prints and calls back. */
+#define _vpiTchkNotifierEnabled 0x100000b
 
 /* DELAY MODES */
 #define vpiNoDelay            1

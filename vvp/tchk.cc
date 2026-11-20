@@ -89,9 +89,10 @@ void vvp_fun_tchk_width::recv_vec4(vvp_net_ptr_t port,
 
 /* Timing checks deliver the declared notifier and actual timing callback.
  * Retain #999's notifier convention without making a notifier mandatory. */
-static void notify_timing_violation(vpiHandle check, vpiHandle notifier_handle)
+static void notify_timing_violation(vpiHandle check, vpiHandle notifier_handle,
+                                    bool notifier_enabled = true)
 {
-      if (notifier_handle) {
+      if (notifier_handle && notifier_enabled) {
             __vpiSignal* notifier = dynamic_cast<__vpiSignal*>(notifier_handle);
             assert(notifier);
             vvp_signal_value* signal =
@@ -116,15 +117,16 @@ void vvp_fun_tchk_width::violation(vvp_time64_t now, vvp_time64_t width)
       assert(vpi_tchk && vpi_tchk->file_idx_ < file_names.size());
       __vpiScope* scope = vpi_tchk->scope_;
       vpi_printf("Timing violation: $width at %g (module units), "
-                 "width=%g limit=%g threshold=%g, %s:%u, scope=%s\n",
+                 "width=%g limit=%g threshold=%g, %s:%u, scope=%s%s\n",
                  vpip_time_to_scaled_real(now, scope),
                  vpip_time_to_scaled_real(width, scope),
                  vpip_time_to_scaled_real(limit_, scope),
                  vpip_time_to_scaled_real(threshold_, scope),
                  file_names[vpi_tchk->file_idx_], vpi_tchk->lineno_,
-                 vpi_get_str(vpiFullName, scope));
+                 vpi_get_str(vpiFullName, scope),
+                 notifier_enabled_ ? "" : " (notifier off)");
 
-      notify_timing_violation(vpi_tchk, vpi_tchk->notifier_);
+      notify_timing_violation(vpi_tchk, vpi_tchk->notifier_, notifier_enabled_);
 }
 
 vvp_fun_tchk_period::vvp_fun_tchk_period(int reference_edge, vvp_time64_t limit,
@@ -161,13 +163,14 @@ void vvp_fun_tchk_period::violation(vvp_time64_t now, vvp_time64_t period)
       assert(vpi_tchk && vpi_tchk->file_idx_ < file_names.size());
       __vpiScope* scope = vpi_tchk->scope_;
       vpi_printf("Timing violation: $period at %g (module units), "
-                 "period=%g limit=%g, %s:%u, scope=%s\n",
+                 "period=%g limit=%g, %s:%u, scope=%s%s\n",
                  vpip_time_to_scaled_real(now, scope),
                  vpip_time_to_scaled_real(period, scope),
                  vpip_time_to_scaled_real(limit_, scope),
                  file_names[vpi_tchk->file_idx_], vpi_tchk->lineno_,
-                 vpi_get_str(vpiFullName, scope));
-      notify_timing_violation(vpi_tchk, vpi_tchk->notifier_);
+                 vpi_get_str(vpiFullName, scope),
+                 notifier_enabled_ ? "" : " (notifier off)");
+      notify_timing_violation(vpi_tchk, vpi_tchk->notifier_, notifier_enabled_);
 }
 
 
@@ -284,12 +287,13 @@ void vvp_fun_tchk_two_event::violation(vvp_time64_t now, vvp_time64_t interval)
       assert(vpi_tchk && vpi_tchk->file_idx_ < file_names.size());
       __vpiScope* scope = vpi_tchk->scope_;
       vpi_printf("Timing violation: $%s at %g (module units), "
-                 "interval=%g limit=%g, %s:%u, scope=%s\n",
+                 "interval=%g limit=%g, %s:%u, scope=%s%s\n",
                  name(),
                  vpip_time_to_scaled_real(now, scope),
                  vpip_time_to_scaled_real(interval, scope),
                  vpip_time_to_scaled_real(limit_, scope),
                  file_names[vpi_tchk->file_idx_], vpi_tchk->lineno_,
-                 vpi_get_str(vpiFullName, scope));
-      notify_timing_violation(vpi_tchk, vpi_tchk->notifier_);
+                 vpi_get_str(vpiFullName, scope),
+                 notifier_enabled_ ? "" : " (notifier off)");
+      notify_timing_violation(vpi_tchk, vpi_tchk->notifier_, notifier_enabled_);
 }

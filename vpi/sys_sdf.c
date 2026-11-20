@@ -1961,10 +1961,88 @@ static PLI_INT32 sys_sdf_annotate_calltf(ICARUS_VPI_CONST PLI_BYTE8*name)
       return 0;
 }
 
+/*
+ * vvp -tchk-notifier-off=<file>: <file> lists hierarchical instance names, one
+ * per line ('#' starts a comment). At the start of simulation every timing
+ * check declared directly in each listed instance keeps running and reporting,
+ * but its violations leave the declared notifier unchanged. A gate-level flow
+ * uses this for the first flop of a synchronizer that samples an asynchronous
+ * input, where a notifier X models metastability that the synchronizer is
+ * there to resolve. Each listed name must be an instance with timing checks;
+ * the outcome is always printed.
+ */
+static char*tchk_notifier_off_file = 0;
+
+static PLI_INT32 tchk_notifier_off_cb(p_cb_data cb)
+{
+      (void)cb;
+      FILE*fd = fopen(tchk_notifier_off_file, "r");
+      if (fd == 0) {
+	    vpi_printf("TCHK ERROR: cannot open notifier-off list %s\n",
+	               tchk_notifier_off_file);
+	    return 0;
+      }
+      char line[4096];
+      unsigned listed = 0, applied = 0, checks = 0;
+      while (fgets(line, sizeof line, fd)) {
+	    char*hash = strchr(line, '#');
+	    if (hash) *hash = 0;
+	    char*name = line;
+	    while (*name && isspace((unsigned char)*name)) name += 1;
+	    char*end = name + strlen(name);
+	    while (end > name && isspace((unsigned char)end[-1])) end -= 1;
+	    *end = 0;
+	    if (!*name) continue;
+	    listed += 1;
+	    vpiHandle scope = vpi_handle_by_name(name, 0);
+	    unsigned here = 0;
+	    if (scope && vpi_get(vpiType, scope) == vpiModule) {
+		  vpiHandle iter = vpi_iterate(vpiTchk, scope);
+		  vpiHandle check;
+		  while (iter && (check = vpi_scan(iter))) {
+			s_vpi_value off;
+			off.format = vpiScalarVal;
+			off.value.scalar = vpi0;
+			vpi_put_value(check, &off, 0, vpiNoDelay);
+			here += 1;
+		  }
+	    }
+	    if (here) {
+		  applied += 1;
+		  checks += here;
+	    } else {
+		  vpi_printf("TCHK ERROR: %s: %s is not an instance with timing checks\n",
+		             tchk_notifier_off_file, name);
+	    }
+      }
+      fclose(fd);
+      vpi_printf("TCHK INFO: notifier off for %u timing check(s) in %u of %u "
+                 "listed instance(s) from %s\n", checks, applied, listed,
+                 tchk_notifier_off_file);
+      return 0;
+}
+
 void sys_sdf_register(void)
 {
       s_vpi_systf_data tf_data;
       vpiHandle res;
+
+      {
+	    struct t_vpi_vlog_info vlog_info;
+	    static const char key[] = "-tchk-notifier-off=";
+	    vpi_get_vlog_info(&vlog_info);
+	    for (int idx = 0 ; idx < vlog_info.argc ; idx += 1) {
+		  if (strncmp(vlog_info.argv[idx], key, sizeof key - 1) == 0)
+			tchk_notifier_off_file = vlog_info.argv[idx] + sizeof key - 1;
+	    }
+	    if (tchk_notifier_off_file) {
+		  s_cb_data cb;
+		  memset(&cb, 0, sizeof cb);
+		  cb.reason = cbStartOfSimulation;
+		  cb.cb_rtn = tchk_notifier_off_cb;
+		  vpi_register_cb(&cb);
+	    }
+      }
 
       tf_data.type      = vpiSysTask;
       tf_data.tfname    = "$sdf_annotate";

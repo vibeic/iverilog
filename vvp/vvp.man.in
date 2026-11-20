@@ -161,6 +161,14 @@ warning, because library cell models usually declare placeholder limits.
 This option keeps the limits declared in the source for such checks.
 
 .TP 8
+.B -tchk-notifier-off=\fIfile\fP
+\fIfile\fP lists hierarchical instance names, one per line. The timing checks
+declared in each listed instance still run and print violations (marked
+"notifier off"), but a violation does not toggle the declared notifier. The
+number of affected checks is always printed, and a listed name that is not an
+instance with timing checks is reported as an error.
+
+.TP 8
 .B -compatible
 This extended argument enables improved compatibility with other
 simulators. At present this only affects the display format for
