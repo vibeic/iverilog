@@ -1962,14 +1962,19 @@ static PLI_INT32 sys_sdf_annotate_calltf(ICARUS_VPI_CONST PLI_BYTE8*name)
 }
 
 /*
- * vvp -tchk-notifier-off=<file>: <file> lists hierarchical instance names, one
- * per line ('#' starts a comment). At the start of simulation every timing
- * check declared directly in each listed instance keeps running and reporting,
- * but its violations leave the declared notifier unchanged. A gate-level flow
- * uses this for the first flop of a synchronizer that samples an asynchronous
- * input, where a notifier X models metastability that the synchronizer is
- * there to resolve. Each listed name must be an instance with timing checks;
- * the outcome is always printed.
+ * vvp -tchk-notifier-off=<file>: each line of <file> names a hierarchical
+ * instance and, optionally, a data terminal ('#' starts a comment):
+ *
+ *     tb.dut._2138_ D
+ *
+ * At the start of simulation the $setup and $hold checks declared in that
+ * instance (only those whose data terminal is the named one, when a terminal
+ * is given) keep running and reporting, but their violations leave the
+ * declared notifier unchanged. $recovery, $removal, $width and $period checks
+ * and every check of an unlisted instance are untouched. A gate-level flow
+ * uses this for the data pin of the first flop of a synchronizer that samples
+ * an asynchronous input. Each line must select at least one check; the outcome
+ * is always printed.
  */
 static char*tchk_notifier_off_file = 0;
 
@@ -1994,12 +1999,26 @@ static PLI_INT32 tchk_notifier_off_cb(p_cb_data cb)
 	    *end = 0;
 	    if (!*name) continue;
 	    listed += 1;
+	    char*pin = name;
+	    while (*pin && !isspace((unsigned char)*pin)) pin += 1;
+	    if (*pin) {
+		  *pin++ = 0;
+		  while (*pin && isspace((unsigned char)*pin)) pin += 1;
+	    }
 	    vpiHandle scope = vpi_handle_by_name(name, 0);
 	    unsigned here = 0;
 	    if (scope && vpi_get(vpiType, scope) == vpiModule) {
 		  vpiHandle iter = vpi_iterate(vpiTchk, scope);
 		  vpiHandle check;
 		  while (iter && (check = vpi_scan(iter))) {
+			int type = vpi_get(vpiTchkType, check);
+			if (type != vpiSetup && type != vpiHold) continue;
+			if (*pin) {
+			      vpiHandle term = vpi_handle(vpiTchkDataTerm, check);
+			      vpiHandle expr = term ? vpi_handle(vpiExpr, term) : 0;
+			      if (!expr || strcmp(pin, vpi_get_str(vpiName, expr)) != 0)
+				    continue;
+			}
 			s_vpi_value off;
 			off.format = vpiScalarVal;
 			off.value.scalar = vpi0;
@@ -2011,12 +2030,12 @@ static PLI_INT32 tchk_notifier_off_cb(p_cb_data cb)
 		  applied += 1;
 		  checks += here;
 	    } else {
-		  vpi_printf("TCHK ERROR: %s: %s is not an instance with timing checks\n",
-		             tchk_notifier_off_file, name);
+		  vpi_printf("TCHK ERROR: %s: %s%s%s selects no $setup/$hold check\n",
+		             tchk_notifier_off_file, name, *pin ? " " : "", pin);
 	    }
       }
       fclose(fd);
-      vpi_printf("TCHK INFO: notifier off for %u timing check(s) in %u of %u "
+      vpi_printf("TCHK INFO: notifier off for %u $setup/$hold check(s) in %u of %u "
                  "listed instance(s) from %s\n", checks, applied, listed,
                  tchk_notifier_off_file);
       return 0;

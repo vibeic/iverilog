@@ -1,32 +1,42 @@
 // Copyright (c) 2026 Stephen Williams (steve@icarus.com)
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// vvp -tchk-notifier-off=<list>: the listed instance's check still reports
-// its violation but leaves the notifier unchanged; an unlisted instance with
-// the same violation toggles its notifier as usual.
+// vvp -tchk-notifier-off=<list>: in the listed instance only the $setup/$hold
+// checks on the named data terminal (D) report without toggling the notifier.
+// The same instance's $setup on SE, its $recovery and an unlisted instance's
+// identical violation still toggle their notifiers.
 `timescale 1ns/1ps
-module ff(CLK, D);
-  input CLK, D;
-  reg notifier;
-  integer fired;
-  initial begin notifier = 0; fired = 0; end
-  always @(notifier) if ($realtime > 0) fired = fired + 1;
+module ff(CLK, D, SE, RN);
+  input CLK, D, SE, RN;
+  reg nd, nse, nrn;
+  integer fired_d, fired_se, fired_rn;
+  initial begin nd = 0; nse = 0; nrn = 0; fired_d = 0; fired_se = 0; fired_rn = 0; end
+  always @(nd) if ($realtime > 0) fired_d = fired_d + 1;
+  always @(nse) if ($realtime > 0) fired_se = fired_se + 1;
+  always @(nrn) if ($realtime > 0) fired_rn = fired_rn + 1;
   specify
-    $setup(posedge D, posedge CLK, 1.0, notifier);
+    $setup(posedge D, posedge CLK, 1.0, nd);
+    $setup(posedge SE, posedge CLK, 1.0, nse);
+    $recovery(posedge RN, posedge CLK, 1.0, nrn);
   endspecify
 endmodule
 
 module tb;
-  reg CLK, D;
-  ff listed(CLK, D);
-  ff unlisted(CLK, D);
+  reg CLK, D, SE, RN;
+  ff listed(CLK, D, SE, RN);
+  ff unlisted(CLK, D, SE, RN);
   initial begin
-    CLK = 0; D = 0;
-    #9.5 D = 1;          // 0.5 before the edge: violates the 1.0 setup in both
+    CLK = 0; D = 0; SE = 0; RN = 0;
+    #9.5 begin D = 1; SE = 1; RN = 1; end  // 0.5 before the edge: all three 1.0 checks violate
     #0.5 CLK = 1;
-    #5 $display("fired listed=%0d unlisted=%0d", listed.fired, unlisted.fired);
-    if (listed.fired == 0 && unlisted.fired == 1) $display("PASSED");
-    else $display("FAILED");
+    #5 $display("listed d=%0d se=%0d rn=%0d unlisted d=%0d se=%0d rn=%0d",
+                listed.fired_d, listed.fired_se, listed.fired_rn,
+                unlisted.fired_d, unlisted.fired_se, unlisted.fired_rn);
+    if (listed.fired_d == 0 && listed.fired_se == 1 && listed.fired_rn == 1 &&
+        unlisted.fired_d == 1 && unlisted.fired_se == 1 && unlisted.fired_rn == 1)
+      $display("PASSED");
+    else
+      $display("FAILED");
     $finish;
   end
 endmodule

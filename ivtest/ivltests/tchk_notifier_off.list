@@ -1,2 +1,2 @@
-# first synchronizer stage
-tb.listed
+# first synchronizer stage, data pin D
+tb.listed D
