@@ -1,6 +1,5 @@
 {
     "type": "normal",
-    "vvp-args-extended": ["-sdf-keep-declared-limits"],
     "source": "period_hdl_sdf_escaped.v",
     "iverilog-args": [
         "-g2012",

@@ -1,5 +1,6 @@
 {
     "type": "normal",
+    "vvp-args-extended": ["-sdf-disable-unsupplied-checks"],
     "source": "tchk_sdf_cond_limits.v",
     "iverilog-args": [
         "-g2012",

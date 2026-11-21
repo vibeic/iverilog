@@ -154,11 +154,16 @@ to print information about the annotation.
 This is shorthand for \-sdf\-info \-sdf\-warn.
 
 .TP 8
+.B -sdf-disable-unsupplied-checks
+After an SDF file is annotated, disable standalone timing checks below the
+annotated scope whose limit no SDF record supplied, and count them in a
+warning. Use this for library cell models that declare placeholder limits.
+A later annotation that supplies a limit enables the check again. By default,
+unsupplied checks keep their declared limits.
+
+.TP 8
 .B -sdf-keep-declared-limits
-After an SDF file is annotated, a timing check below the annotated scope
-whose limit no SDF record supplied is normally disabled and counted in a
-warning, because library cell models usually declare placeholder limits.
-This option keeps the limits declared in the source for such checks.
+Restore the default if specified after \-sdf\-disable\-unsupplied\-checks.
 
 .TP 8
 .B -tchk-notifier-off=\fIfile\fP

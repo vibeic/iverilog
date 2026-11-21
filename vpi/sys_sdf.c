@@ -32,10 +32,9 @@
  */
 
 int sdf_flag_warning = 0;
-/* -sdf-keep-declared-limits: a timing check that no SDF record supplied keeps
-   the limit declared in the HDL (the IEEE 1497 default) instead of being
-   disabled after the annotation. */
-static int sdf_flag_keep_declared_limits = 0;
+/* Keep IEEE 1497 declared-limit behavior unless the library simulation
+   explicitly requests that unsupplied standalone checks be disabled. */
+static int sdf_flag_disable_unsupplied_checks = 0;
 int sdf_flag_inform = 0;
 int sdf_min_typ_max;
 
@@ -1442,8 +1441,11 @@ static void check_command_line_args(void)
 		  sdf_flag_warning = 1;
 		  sdf_flag_inform = 1;
 
+	    } else if (strcmp(vlog_info.argv[idx],"-sdf-disable-unsupplied-checks") == 0) {
+		  sdf_flag_disable_unsupplied_checks = 1;
+
 	    } else if (strcmp(vlog_info.argv[idx],"-sdf-keep-declared-limits") == 0) {
-		  sdf_flag_keep_declared_limits = 1;
+		  sdf_flag_disable_unsupplied_checks = 0;
 	    }
       }
 
@@ -1655,8 +1657,8 @@ static double sdf_tchk_nonnegative_limit(const char*check_name, double value,
  * cell model, which for library cells is a placeholder (often 1.0), not the
  * characterized value. Disable it so it cannot fire a false violation, and
  * report how many of each kind were disabled. A later $sdf_annotate that
- * supplies the limit enables the check again. The vvp option
- * -sdf-keep-declared-limits keeps the declared limits instead. */
+ * supplies the limit enables the check again. This is an opt-in library
+ * model policy, not the default behavior of SDF backannotation. */
 struct sdf_unsupplied_s {
       unsigned count[6];
 };
@@ -1698,7 +1700,7 @@ static void sdf_disable_unsupplied_checks(vpiHandle scope,
 
 static void sdf_report_unsupplied_checks(vpiHandle scope)
 {
-      if (sdf_flag_keep_declared_limits) return;
+      if (!sdf_flag_disable_unsupplied_checks) return;
       static const char*names[6] = {"$setup", "$hold", "$recovery",
                                     "$removal", "$width", "$period"};
       struct sdf_unsupplied_s seen;
@@ -1813,13 +1815,7 @@ static void sdf_unmatched_two_event(const char* name,
       struct sdf_tchk_port_s first, struct sdf_tchk_port_s second,
       unsigned candidates, int standalone, int lineno)
 {
-      if (standalone && (first.condition.kind != SDF_TCHK_COND_NONE ||
-                         second.condition.kind != SDF_TCHK_COND_NONE)) {
-            vpi_printf("SDF WARNING: %s:%d: no %s check qualified as the COND "
-                       "record %s -> %s in %s; not annotated.\n",
-                       sdf_fname, lineno, name, first.port.string_val,
-                       second.port.string_val, vpi_get_str(vpiFullName, sdf_cur_cell));
-      } else if (standalone && !candidates) {
+      if (standalone && !candidates) {
             if (sdf_flag_warning)
                   vpi_printf("SDF WARNING: %s:%d: %s %s -> %s: %s executes no "
                              "%s check; not annotated.\n", sdf_fname, lineno,
