@@ -32,6 +32,10 @@
  */
 
 int sdf_flag_warning = 0;
+/* -sdf-keep-declared-limits: a timing check that no SDF record supplied keeps
+   the limit declared in the HDL (the IEEE 1497 default) instead of being
+   disabled after the annotation. */
+static int sdf_flag_keep_declared_limits = 0;
 int sdf_flag_inform = 0;
 int sdf_min_typ_max;
 
@@ -1437,6 +1441,9 @@ static void check_command_line_args(void)
 	    } else if (strcmp(vlog_info.argv[idx],"-sdf-verbose") == 0) {
 		  sdf_flag_warning = 1;
 		  sdf_flag_inform = 1;
+
+	    } else if (strcmp(vlog_info.argv[idx],"-sdf-keep-declared-limits") == 0) {
+		  sdf_flag_keep_declared_limits = 1;
 	    }
       }
 
@@ -1625,6 +1632,88 @@ static int sdf_tchk_terminal_matches(vpiHandle check, int role,
             sdf_tchk_condition_matches(term, event.condition);
 }
 
+/* Characterized setup, hold, recovery and removal values are often negative
+ * (OpenSTA writes them from liberty). For the standalone $setup, $hold,
+ * $recovery and $removal checks a negative limit describes an empty
+ * violation window: the check can never fail. Only $setuphold and $recrem
+ * give negative limits a meaning, so annotate zero, which has the same
+ * (never failing) effect, rather than refusing the record and leaving the
+ * declared placeholder limit in force. */
+static double sdf_tchk_nonnegative_limit(const char*check_name, double value,
+                                         int lineno)
+{
+      if (value >= 0) return value;
+      if (sdf_flag_warning)
+            vpi_printf("SDF WARNING: %s:%d: negative %s limit %g annotated "
+                       "as 0 (a single-limit check cannot fail on it).\n",
+                       sdf_fname, lineno, check_name, value);
+      return 0.0;
+}
+
+/* After an annotation, a timing check below the annotated scope whose limit
+ * no SDF record supplied would otherwise run with the limit written in the
+ * cell model, which for library cells is a placeholder (often 1.0), not the
+ * characterized value. Disable it so it cannot fire a false violation, and
+ * report how many of each kind were disabled. A later $sdf_annotate that
+ * supplies the limit enables the check again. The vvp option
+ * -sdf-keep-declared-limits keeps the declared limits instead. */
+struct sdf_unsupplied_s {
+      unsigned count[6];
+};
+
+static int sdf_tchk_kind_index(int type)
+{
+      switch (type) {
+          case vpiSetup: return 0;
+          case vpiHold: return 1;
+          case vpiRecovery: return 2;
+          case vpiRemoval: return 3;
+          case vpiWidth: return 4;
+          case vpiPeriod: return 5;
+          default: return -1;
+      }
+}
+
+static void sdf_disable_unsupplied_checks(vpiHandle scope,
+                                          struct sdf_unsupplied_s*seen)
+{
+      vpiHandle checks = vpi_iterate(vpiTchk, scope);
+      vpiHandle check;
+      while (checks && (check = vpi_scan(checks))) {
+            int kind = sdf_tchk_kind_index(vpi_get(vpiTchkType, check));
+            if (kind < 0 || vpi_get(_vpiTchkLimitSupplied, check) == 1)
+                  continue;
+            if (vpi_get(_vpiTchkEnabled, check) != 1) continue;
+            s_vpi_value off;
+            off.format = vpiIntVal;
+            off.value.integer = 0;
+            vpi_put_value(check, &off, 0, vpiNoDelay);
+            seen->count[kind] += 1;
+      }
+      vpiHandle children = vpi_iterate(vpiModule, scope);
+      vpiHandle child;
+      while (children && (child = vpi_scan(children)))
+            sdf_disable_unsupplied_checks(child, seen);
+}
+
+static void sdf_report_unsupplied_checks(vpiHandle scope)
+{
+      if (sdf_flag_keep_declared_limits) return;
+      static const char*names[6] = {"$setup", "$hold", "$recovery",
+                                    "$removal", "$width", "$period"};
+      struct sdf_unsupplied_s seen;
+      memset(&seen, 0, sizeof seen);
+      sdf_disable_unsupplied_checks(scope, &seen);
+      for (unsigned idx = 0; idx < 6; idx += 1) {
+            if (!seen.count[idx]) continue;
+            vpi_printf("SDF WARNING: %s: %u %s timing check(s) under %s have "
+                       "no SDF limit; disabled instead of using the "
+                       "declared placeholder limit.\n",
+                       sdf_fname, seen.count[idx], names[idx],
+                       vpi_get_str(vpiFullName, scope));
+      }
+}
+
 /* Single-limit matching follows the timing-check object/terminal scheme
  * introduced by Leo Moser's timingcheck-width work. Values use the SDF header
  * timescale; object type prevents WIDTH/PERIOD cross-binding. */
@@ -1719,6 +1808,30 @@ static void sdf_tchk_limit_time(double value, vpiHandle scope, p_vpi_time time)
       time->low = ticks & 0xffffffff;
 }
 
+/* No runnable check of the addressed kind is not a terminal mismatch. */
+static void sdf_unmatched_two_event(const char* name,
+      struct sdf_tchk_port_s first, struct sdf_tchk_port_s second,
+      unsigned candidates, int standalone, int lineno)
+{
+      if (standalone && (first.condition.kind != SDF_TCHK_COND_NONE ||
+                         second.condition.kind != SDF_TCHK_COND_NONE)) {
+            vpi_printf("SDF WARNING: %s:%d: no %s check qualified as the COND "
+                       "record %s -> %s in %s; not annotated.\n",
+                       sdf_fname, lineno, name, first.port.string_val,
+                       second.port.string_val, vpi_get_str(vpiFullName, sdf_cur_cell));
+      } else if (standalone && !candidates) {
+            if (sdf_flag_warning)
+                  vpi_printf("SDF WARNING: %s:%d: %s %s -> %s: %s executes no "
+                             "%s check; not annotated.\n", sdf_fname, lineno,
+                             name, first.port.string_val, second.port.string_val,
+                             vpi_get_str(vpiFullName, sdf_cur_cell), name);
+      } else {
+            vpi_printf("SDF ERROR: %s:%d: Unable to match %s %s -> %s in %s\n",
+                       sdf_fname, lineno, name, first.port.string_val,
+                       second.port.string_val, vpi_get_str(vpiFullName, sdf_cur_cell));
+      }
+}
+
 /* SDF lists asynchronous reference before clock/data for RECOVERY, REMOVAL
  * and RECREM.
  * Standard cross-mapping updates standalone checks and the corresponding
@@ -1741,15 +1854,17 @@ static void sdf_recovery_removal_values_one(int check_type, struct sdf_tchk_port
       }
       if (!sdf_cur_cell || !sdf_cur_cell_type_matches ||
           (!recovery.defined && !removal.defined)) return;
-      if ((recovery.defined && (!isfinite(recovery.value) || recovery.value < 0)) ||
-          (removal.defined && (!isfinite(removal.value) || removal.value < 0))) {
+      if ((recovery.defined && (!isfinite(recovery.value) ||
+           (check_type == vpiRecrem && recovery.value < 0))) ||
+          (removal.defined && (!isfinite(removal.value) ||
+           (check_type == vpiRecrem && removal.value < 0)))) {
             vpi_printf("SDF ERROR: %s:%d: invalid %s limit\n",
                        sdf_fname, lineno, name);
             return;
       }
       vpiHandle checks = vpi_iterate(vpiTchk, sdf_cur_cell);
       vpiHandle check;
-      unsigned matches = 0;
+      unsigned matches = 0, candidates = 0;
       while (checks && (check = vpi_scan(checks))) {
             int target = vpi_get(vpiTchkType, check);
             if (target != vpiRecrem && target != vpiRecovery && target != vpiRemoval)
@@ -1758,14 +1873,22 @@ static void sdf_recovery_removal_values_one(int check_type, struct sdf_tchk_port
                 target != vpiRecrem) continue;
             if ((target == vpiRecovery && !recovery.defined) ||
                 (target == vpiRemoval && !removal.defined)) continue;
+            candidates += 1;
             if (!sdf_tchk_terminal_matches(check, vpiTchkDataTerm, data) ||
                 !sdf_tchk_terminal_matches(check, vpiTchkRefTerm, reference))
                   continue;
             matches += 1;
             vpiHandle scope = vpi_handle(vpiScope, check);
             double scale = sdf_delay_scale(scope);
-            double scaled_recovery = recovery.value * scale;
-            double scaled_removal = removal.value * scale;
+            double recovery_value = recovery.value, removal_value = removal.value;
+            if (target != vpiRecrem && check_type != vpiRecrem) {
+                  if (recovery.defined)
+                        recovery_value = sdf_tchk_nonnegative_limit(name, recovery_value, lineno);
+                  if (removal.defined)
+                        removal_value = sdf_tchk_nonnegative_limit(name, removal_value, lineno);
+            }
+            double scaled_recovery = recovery_value * scale;
+            double scaled_removal = removal_value * scale;
             // Validate the record before any write, including both supplied
             // values when the record also addresses a standalone peer.
             if ((recovery.defined && !sdf_tchk_limit_valid(scaled_recovery, scope)) ||
@@ -1805,9 +1928,8 @@ static void sdf_recovery_removal_values_one(int check_type, struct sdf_tchk_port
             }
       }
       if (!matches)
-            vpi_printf("SDF ERROR: %s:%d: Unable to match %s %s -> %s in %s\n",
-                       sdf_fname, lineno, name, reference.port.string_val,
-                       data.port.string_val, vpi_get_str(vpiFullName, sdf_cur_cell));
+            sdf_unmatched_two_event(name, reference, data, candidates,
+                                    check_type != vpiRecrem, lineno);
 }
 
 static void sdf_recovery_removal_values(int check_type, struct sdf_tchk_port_s reference,
@@ -1861,15 +1983,17 @@ static void sdf_setup_hold_values_one(int check_type, struct sdf_tchk_port_s dat
       }
       if (!sdf_cur_cell || !sdf_cur_cell_type_matches ||
           (!setup.defined && !hold.defined)) return;
-      if ((setup.defined && (!isfinite(setup.value) || setup.value < 0)) ||
-          (hold.defined && (!isfinite(hold.value) || hold.value < 0))) {
+      if ((setup.defined && (!isfinite(setup.value) ||
+           (check_type == vpiSetupHold && setup.value < 0))) ||
+          (hold.defined && (!isfinite(hold.value) ||
+           (check_type == vpiSetupHold && hold.value < 0)))) {
             vpi_printf("SDF ERROR: %s:%d: invalid %s limit\n",
                        sdf_fname, lineno, name);
             return;
       }
       vpiHandle checks = vpi_iterate(vpiTchk, sdf_cur_cell);
       vpiHandle check;
-      unsigned matches = 0;
+      unsigned matches = 0, candidates = 0;
       while (checks && (check = vpi_scan(checks))) {
             int target = vpi_get(vpiTchkType, check);
             if (target != vpiSetupHold && target != vpiSetup && target != vpiHold)
@@ -1878,14 +2002,22 @@ static void sdf_setup_hold_values_one(int check_type, struct sdf_tchk_port_s dat
                 target != vpiSetupHold) continue;
             if ((target == vpiSetup && !setup.defined) ||
                 (target == vpiHold && !hold.defined)) continue;
+            candidates += 1;
             if (!sdf_tchk_terminal_matches(check, vpiTchkDataTerm, data) ||
                 !sdf_tchk_terminal_matches(check, vpiTchkRefTerm, reference))
                   continue;
             matches += 1;
             vpiHandle scope = vpi_handle(vpiScope, check);
             double scale = sdf_delay_scale(scope);
-            double scaled_setup = setup.value * scale;
-            double scaled_hold = hold.value * scale;
+            double setup_value = setup.value, hold_value = hold.value;
+            if (target != vpiSetupHold && check_type != vpiSetupHold) {
+                  if (setup.defined)
+                        setup_value = sdf_tchk_nonnegative_limit(name, setup_value, lineno);
+                  if (hold.defined)
+                        hold_value = sdf_tchk_nonnegative_limit(name, hold_value, lineno);
+            }
+            double scaled_setup = setup_value * scale;
+            double scaled_hold = hold_value * scale;
             // Validate the record before any write, including both supplied
             // values when the record also addresses a standalone peer.
             if ((setup.defined && !sdf_tchk_limit_valid(scaled_setup, scope)) ||
@@ -1925,9 +2057,8 @@ static void sdf_setup_hold_values_one(int check_type, struct sdf_tchk_port_s dat
             }
       }
       if (!matches)
-            vpi_printf("SDF ERROR: %s:%d: Unable to match %s %s -> %s in %s\n",
-                       sdf_fname, lineno, name, data.port.string_val,
-                       reference.port.string_val, vpi_get_str(vpiFullName, sdf_cur_cell));
+            sdf_unmatched_two_event(name, data, reference, candidates,
+                                    check_type != vpiSetupHold, lineno);
 }
 
 static void sdf_setup_hold_values(int check_type, struct sdf_tchk_port_s data,
@@ -2077,6 +2208,7 @@ static PLI_INT32 sys_sdf_annotate_calltf(ICARUS_VPI_CONST PLI_BYTE8*name)
       sdf_delay_increment = 0;
       sdf_callh = callh;
       sdf_process_file(sdf_fd, fname);
+      sdf_report_unsupplied_checks(sdf_scope);
       sdf_cond_cache_clear();
       sdf_scope_index_clear();
 	/* The cell list is only used while a file is processed. Free
@@ -2093,10 +2225,107 @@ static PLI_INT32 sys_sdf_annotate_calltf(ICARUS_VPI_CONST PLI_BYTE8*name)
       return 0;
 }
 
+/*
+ * vvp -tchk-notifier-off=<file>: each line of <file> names a hierarchical
+ * instance and, optionally, a data terminal ('#' starts a comment):
+ *
+ *     tb.dut._2138_ D
+ *
+ * At the start of simulation the $setup and $hold checks declared in that
+ * instance (only those whose data terminal is the named one, when a terminal
+ * is given) keep running and reporting, but their violations leave the
+ * declared notifier unchanged. $recovery, $removal, $width and $period checks
+ * and every check of an unlisted instance are untouched. A gate-level flow
+ * uses this for the data pin of the first flop of a synchronizer that samples
+ * an asynchronous input. Each line must select at least one check; the outcome
+ * is always printed.
+ */
+static char*tchk_notifier_off_file = 0;
+
+static PLI_INT32 tchk_notifier_off_cb(p_cb_data cb)
+{
+      (void)cb;
+      FILE*fd = fopen(tchk_notifier_off_file, "r");
+      if (fd == 0) {
+	    vpi_printf("TCHK ERROR: cannot open notifier-off list %s\n",
+	               tchk_notifier_off_file);
+	    return 0;
+      }
+      char line[4096];
+      unsigned listed = 0, applied = 0, checks = 0;
+      while (fgets(line, sizeof line, fd)) {
+	    char*hash = strchr(line, '#');
+	    if (hash) *hash = 0;
+	    char*name = line;
+	    while (*name && isspace((unsigned char)*name)) name += 1;
+	    char*end = name + strlen(name);
+	    while (end > name && isspace((unsigned char)end[-1])) end -= 1;
+	    *end = 0;
+	    if (!*name) continue;
+	    listed += 1;
+	    char*pin = name;
+	    while (*pin && !isspace((unsigned char)*pin)) pin += 1;
+	    if (*pin) {
+		  *pin++ = 0;
+		  while (*pin && isspace((unsigned char)*pin)) pin += 1;
+	    }
+	    vpiHandle scope = vpi_handle_by_name(name, 0);
+	    unsigned here = 0;
+	    if (scope && vpi_get(vpiType, scope) == vpiModule) {
+		  vpiHandle iter = vpi_iterate(vpiTchk, scope);
+		  vpiHandle check;
+		  while (iter && (check = vpi_scan(iter))) {
+			int type = vpi_get(vpiTchkType, check);
+			if (type != vpiSetup && type != vpiHold) continue;
+			if (*pin) {
+			      vpiHandle term = vpi_handle(vpiTchkDataTerm, check);
+			      vpiHandle expr = term ? vpi_handle(vpiExpr, term) : 0;
+			      if (!expr || strcmp(pin, vpi_get_str(vpiName, expr)) != 0)
+				    continue;
+			}
+			s_vpi_value off;
+			off.format = vpiScalarVal;
+			off.value.scalar = vpi0;
+			vpi_put_value(check, &off, 0, vpiNoDelay);
+			here += 1;
+		  }
+	    }
+	    if (here) {
+		  applied += 1;
+		  checks += here;
+	    } else {
+		  vpi_printf("TCHK ERROR: %s: %s%s%s selects no $setup/$hold check\n",
+		             tchk_notifier_off_file, name, *pin ? " " : "", pin);
+	    }
+      }
+      fclose(fd);
+      vpi_printf("TCHK INFO: notifier off for %u $setup/$hold check(s) in %u of %u "
+                 "listed instance(s) from %s\n", checks, applied, listed,
+                 tchk_notifier_off_file);
+      return 0;
+}
+
 void sys_sdf_register(void)
 {
       s_vpi_systf_data tf_data;
       vpiHandle res;
+
+      {
+	    struct t_vpi_vlog_info vlog_info;
+	    static const char key[] = "-tchk-notifier-off=";
+	    vpi_get_vlog_info(&vlog_info);
+	    for (int idx = 0 ; idx < vlog_info.argc ; idx += 1) {
+		  if (strncmp(vlog_info.argv[idx], key, sizeof key - 1) == 0)
+			tchk_notifier_off_file = vlog_info.argv[idx] + sizeof key - 1;
+	    }
+	    if (tchk_notifier_off_file) {
+		  s_cb_data cb;
+		  memset(&cb, 0, sizeof cb);
+		  cb.reason = cbStartOfSimulation;
+		  cb.cb_rtn = tchk_notifier_off_cb;
+		  vpi_register_cb(&cb);
+	    }
+      }
 
       tf_data.type      = vpiSysTask;
       tf_data.tfname    = "$sdf_annotate";

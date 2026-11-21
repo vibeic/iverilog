@@ -448,6 +448,21 @@ typedef struct t_vpi_delay  {
    logic. Expression keys start with a space and preserve operand grouping.
    " U" marks a direct comparison outside the source-identity contract. */
 #define _vpiModPathConditionKey 0x1000006
+/* Timing-check terminal (vpiTchkTerm): vpi_handle() returns the scalar
+   qualifier of a "&&&" condition, or NULL if the terminal is unqualified;
+   vpi_get() returns the value (0 or 1) the qualifier must have. */
+#define _vpiTchkCondition      0x1000007
+#define _vpiTchkConditionValue 0x1000008
+/* Timing check (vpiTchk): vpi_get() is true once vpi_put_delays() (for
+   example $sdf_annotate) has supplied the limit. */
+#define _vpiTchkLimitSupplied  0x1000009
+/* Timing check (vpiTchk): vpi_get() is true while the check may report
+   violations; vpi_put_value() with vpiIntVal 0/1 disables/enables it. */
+#define _vpiTchkEnabled        0x100000a
+/* Timing check (vpiTchk): vpi_get() is true while a violation toggles the
+   declared notifier; vpi_put_value() with vpiScalarVal vpi0/vpi1 turns that
+   off/on. The check still runs, prints and calls back. */
+#define _vpiTchkNotifierEnabled 0x100000b
 
 /* DELAY MODES */
 #define vpiNoDelay            1

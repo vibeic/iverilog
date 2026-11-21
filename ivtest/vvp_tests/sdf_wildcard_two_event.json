@@ -1,5 +1,6 @@
 {
     "type": "normal",
+    "vvp-args-extended": ["-sdf-keep-declared-limits"],
     "source": "sdf_wildcard_two_event.v",
     "iverilog-args": [
         "-g2012",

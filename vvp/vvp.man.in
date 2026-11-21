@@ -154,6 +154,23 @@ to print information about the annotation.
 This is shorthand for \-sdf\-info \-sdf\-warn.
 
 .TP 8
+.B -sdf-keep-declared-limits
+After an SDF file is annotated, a timing check below the annotated scope
+whose limit no SDF record supplied is normally disabled and counted in a
+warning, because library cell models usually declare placeholder limits.
+This option keeps the limits declared in the source for such checks.
+
+.TP 8
+.B -tchk-notifier-off=\fIfile\fP
+Each line of \fIfile\fP names a hierarchical instance and, optionally, a data
+terminal. The $setup and $hold checks of each listed instance (only those on
+the named data terminal, when one is given) still run and print violations,
+marked "notifier off", but a violation does not toggle the declared
+notifier. Other checks ($recovery, $removal, $width, $period) are not
+affected. The number of affected checks is always printed, and a line that
+selects no $setup/$hold check is reported as an error.
+
+.TP 8
 .B -compatible
 This extended argument enables improved compatibility with other
 simulators. At present this only affects the display format for

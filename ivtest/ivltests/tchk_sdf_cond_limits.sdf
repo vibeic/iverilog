@@ -1,0 +1,20 @@
+(DELAYFILE (SDFVERSION "3.0") (DIVIDER .) (TIMESCALE 1ns)
+ (CELL (CELLTYPE "ff") (INSTANCE ok) (TIMINGCHECK
+  (RECOVERY (posedge RN) (posedge CLK) (-0.196::-0.196))
+  (SETUP (COND EN === 1'b1 (posedge D)) (COND EN === 1'b1 (posedge CLK)) (0.2::0.2))
+  (HOLD (COND EN === 1'b1 (posedge D)) (COND EN === 1'b1 (posedge CLK)) (0.1::0.1))))
+ (CELL (CELLTYPE "ff") (INSTANCE viol) (TIMINGCHECK
+  (RECOVERY (posedge RN) (posedge CLK) (-0.196::-0.196))
+  (SETUP (COND EN === 1'b1 (posedge D)) (COND EN === 1'b1 (posedge CLK)) (0.2::0.2))
+  (HOLD (COND EN === 1'b1 (posedge D)) (COND EN === 1'b1 (posedge CLK)) (0.1::0.1))))
+ (CELL (CELLTYPE "ff") (INSTANCE partial) (TIMINGCHECK
+  (SETUP (COND EN === 1'b1 (posedge D)) (COND EN === 1'b1 (posedge CLK)) (0.2::0.2))))
+ (CELL (CELLTYPE "ff") (INSTANCE bare) (TIMINGCHECK
+  (RECOVERY (posedge RN) (posedge CLK) (0::0))
+  (SETUP (posedge D) (posedge CLK) (0.2::0.2))
+  (HOLD (posedge D) (posedge CLK) (0.1::0.1))))
+ (CELL (CELLTYPE "ff") (INSTANCE wrongcond) (TIMINGCHECK
+  (RECOVERY (posedge RN) (posedge CLK) (0::0))
+  (SETUP (COND EN === 1'b0 (posedge D)) (COND EN === 1'b0 (posedge CLK)) (0.2::0.2))
+  (HOLD (COND EN == 1'b0 (posedge D)) (COND EN == 1'b0 (posedge CLK)) (0.1::0.1))))
+)

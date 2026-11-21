@@ -1,0 +1,3 @@
+SDF ERROR: ivltests/tchk_sdf_no_check.sdf:6: Unable to match SETUP D -> CLK in tb.u_checked
+PASSED
+ivltests/tchk_sdf_no_check.v:26: $finish called at 1000 (1ps)

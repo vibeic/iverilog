@@ -1,0 +1,8 @@
+(DELAYFILE (SDFVERSION "3.0") (DIVIDER .) (TIMESCALE 1ns)
+ (CELL (CELLTYPE "plain") (INSTANCE u_plain) (TIMINGCHECK
+  (SETUP (posedge D) (posedge CLK) (0.2:0.2:0.2))
+  (HOLD (posedge D) (posedge CLK) (0.1:0.1:0.1))))
+ (CELL (CELLTYPE "checked") (INSTANCE u_checked) (TIMINGCHECK
+  (SETUP (posedge D) (posedge CLK) (0.2:0.2:0.2))
+  (SETUP (posedge SE) (posedge CLK) (0.2:0.2:0.2))))
+)

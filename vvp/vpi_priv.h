@@ -674,6 +674,8 @@ class __vpiTchkRefTerm : public __vpiHandle {
       vpiHandle expr_;
       vpiHandle condition_;
       bool owns_condition_;
+      vpiHandle condition_signal_;
+      unsigned condition_value_;
 };
 
 class __vpiTchkWidth : public __vpiHandle {
@@ -686,6 +688,7 @@ class __vpiTchkWidth : public __vpiHandle {
       vpiHandle vpi_handle(int code) override;
       void vpi_get_delays(p_vpi_delay delays) override;
       void vpi_put_delays(p_vpi_delay delays) override;
+      vpiHandle vpi_put_value(p_vpi_value val, int flags) override;
       vpiHandle reference_;
       vpiHandle notifier_;
       // Borrowed from the declaring scope, like reference_ and notifier_.
@@ -711,6 +714,7 @@ class __vpiTchkPeriod : public __vpiHandle {
       vpiHandle vpi_handle(int code) override;
       void vpi_get_delays(p_vpi_delay delays) override;
       void vpi_put_delays(p_vpi_delay delays) override;
+      vpiHandle vpi_put_value(p_vpi_value val, int flags) override;
       vpiHandle reference_;
       vpiHandle notifier_;
       // Borrowed from the declaring scope, like reference_ and notifier_.
@@ -736,6 +740,7 @@ class __vpiTchkTwoEvent : public __vpiHandle {
       vpiHandle vpi_handle(int code) override;
       void vpi_get_delays(p_vpi_delay delays) override;
       void vpi_put_delays(p_vpi_delay delays) override;
+      vpiHandle vpi_put_value(p_vpi_value val, int flags) override;
       vpiHandle reference_;
       vpiHandle data_;
       vpiHandle notifier_;
