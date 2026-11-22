@@ -1634,24 +1634,6 @@ static int sdf_tchk_terminal_matches(vpiHandle check, int role,
             sdf_tchk_condition_matches(term, event.condition);
 }
 
-/* Characterized setup, hold, recovery and removal values are often negative
- * (OpenSTA writes them from liberty). For the standalone $setup, $hold,
- * $recovery and $removal checks a negative limit describes an empty
- * violation window: the check can never fail. Only $setuphold and $recrem
- * give negative limits a meaning, so annotate zero, which has the same
- * (never failing) effect, rather than refusing the record and leaving the
- * declared placeholder limit in force. */
-static double sdf_tchk_nonnegative_limit(const char*check_name, double value,
-                                         int lineno)
-{
-      if (value >= 0) return value;
-      if (sdf_flag_warning)
-            vpi_printf("SDF WARNING: %s:%d: negative %s limit %g annotated "
-                       "as 0 (a single-limit check cannot fail on it).\n",
-                       sdf_fname, lineno, check_name, value);
-      return 0.0;
-}
-
 /* After an annotation, a timing check below the annotated scope whose limit
  * no SDF record supplied would otherwise run with the limit written in the
  * cell model, which for library cells is a placeholder (often 1.0), not the
@@ -1828,6 +1810,39 @@ static void sdf_unmatched_two_event(const char* name,
       }
 }
 
+/* A single entry can match both standalone and combined checks. Report
+ * each negative component once per target kind in this instance. */
+struct sdf_negative_reports {
+      bool standalone[2];
+      bool combined[2];
+};
+
+static void sdf_report_negative_limits(int target, vpiHandle scope, int lineno,
+                                       double first, double second,
+                                       struct sdf_negative_reports *reported)
+{
+      if (first >= 0.0 && second >= 0.0) return;
+      bool sh = target == vpiSetupHold || target == vpiSetup || target == vpiHold;
+      bool combined = target == vpiSetupHold || target == vpiRecrem;
+      unsigned standalone_slot = target == vpiHold || target == vpiRemoval;
+      const char *component[] = {sh ? "SETUP" : "RECOVERY", sh ? "HOLD" : "REMOVAL"};
+      const double limit[] = {first, second};
+      for (unsigned slot = 0; slot < 2; ++slot) {
+            if (limit[slot] >= 0.0) continue;
+            if (combined && !reported->combined[slot]) {
+                  vpi_printf("SDF WARNING: %s:%d: sorry: negative %s limit on combined %s in %s is not currently supported; using zero.\n",
+                             sdf_fname, lineno, component[slot], sh ? "SETUPHOLD" : "RECREM",
+                             vpi_get_str(vpiFullName, scope));
+                  reported->combined[slot] = true;
+            } else if (!combined && slot == standalone_slot && !reported->standalone[slot]) {
+                  vpi_printf("SDF ERROR: %s:%d: negative %s limit on standalone %s in %s; using zero.\n",
+                             sdf_fname, lineno, component[slot], component[slot],
+                             vpi_get_str(vpiFullName, scope));
+                  reported->standalone[slot] = true;
+            }
+      }
+}
+
 /* SDF lists asynchronous reference before clock/data for RECOVERY, REMOVAL
  * and RECREM.
  * Standard cross-mapping updates standalone checks and the corresponding
@@ -1850,10 +1865,8 @@ static void sdf_recovery_removal_values_one(int check_type, struct sdf_tchk_port
       }
       if (!sdf_cur_cell || !sdf_cur_cell_type_matches ||
           (!recovery.defined && !removal.defined)) return;
-      if ((recovery.defined && (!isfinite(recovery.value) ||
-           (check_type == vpiRecrem && recovery.value < 0))) ||
-          (removal.defined && (!isfinite(removal.value) ||
-           (check_type == vpiRecrem && removal.value < 0)))) {
+      if ((recovery.defined && !isfinite(recovery.value)) ||
+          (removal.defined && !isfinite(removal.value))) {
             vpi_printf("SDF ERROR: %s:%d: invalid %s limit\n",
                        sdf_fname, lineno, name);
             return;
@@ -1861,6 +1874,7 @@ static void sdf_recovery_removal_values_one(int check_type, struct sdf_tchk_port
       vpiHandle checks = vpi_iterate(vpiTchk, sdf_cur_cell);
       vpiHandle check;
       unsigned matches = 0, candidates = 0;
+      struct sdf_negative_reports reported = {0};
       while (checks && (check = vpi_scan(checks))) {
             int target = vpi_get(vpiTchkType, check);
             if (target != vpiRecrem && target != vpiRecovery && target != vpiRemoval)
@@ -1876,15 +1890,8 @@ static void sdf_recovery_removal_values_one(int check_type, struct sdf_tchk_port
             matches += 1;
             vpiHandle scope = vpi_handle(vpiScope, check);
             double scale = sdf_delay_scale(scope);
-            double recovery_value = recovery.value, removal_value = removal.value;
-            if (target != vpiRecrem && check_type != vpiRecrem) {
-                  if (recovery.defined)
-                        recovery_value = sdf_tchk_nonnegative_limit(name, recovery_value, lineno);
-                  if (removal.defined)
-                        removal_value = sdf_tchk_nonnegative_limit(name, removal_value, lineno);
-            }
-            double scaled_recovery = recovery_value * scale;
-            double scaled_removal = removal_value * scale;
+            double scaled_recovery = fmax(0.0, recovery.value) * scale;
+            double scaled_removal = fmax(0.0, removal.value) * scale;
             // Validate the record before any write, including both supplied
             // values when the record also addresses a standalone peer.
             if ((recovery.defined && !sdf_tchk_limit_valid(scaled_recovery, scope)) ||
@@ -1893,6 +1900,8 @@ static void sdf_recovery_removal_values_one(int check_type, struct sdf_tchk_port
                              sdf_fname, lineno, name);
                   continue;
             }
+            sdf_report_negative_limits(target, scope, lineno, recovery.value,
+                                       removal.value, &reported);
             s_vpi_time values[2];
             s_vpi_delay delays;
             memset(values, 0, sizeof values);
@@ -1979,10 +1988,8 @@ static void sdf_setup_hold_values_one(int check_type, struct sdf_tchk_port_s dat
       }
       if (!sdf_cur_cell || !sdf_cur_cell_type_matches ||
           (!setup.defined && !hold.defined)) return;
-      if ((setup.defined && (!isfinite(setup.value) ||
-           (check_type == vpiSetupHold && setup.value < 0))) ||
-          (hold.defined && (!isfinite(hold.value) ||
-           (check_type == vpiSetupHold && hold.value < 0)))) {
+      if ((setup.defined && !isfinite(setup.value)) ||
+          (hold.defined && !isfinite(hold.value))) {
             vpi_printf("SDF ERROR: %s:%d: invalid %s limit\n",
                        sdf_fname, lineno, name);
             return;
@@ -1990,6 +1997,7 @@ static void sdf_setup_hold_values_one(int check_type, struct sdf_tchk_port_s dat
       vpiHandle checks = vpi_iterate(vpiTchk, sdf_cur_cell);
       vpiHandle check;
       unsigned matches = 0, candidates = 0;
+      struct sdf_negative_reports reported = {0};
       while (checks && (check = vpi_scan(checks))) {
             int target = vpi_get(vpiTchkType, check);
             if (target != vpiSetupHold && target != vpiSetup && target != vpiHold)
@@ -2005,15 +2013,8 @@ static void sdf_setup_hold_values_one(int check_type, struct sdf_tchk_port_s dat
             matches += 1;
             vpiHandle scope = vpi_handle(vpiScope, check);
             double scale = sdf_delay_scale(scope);
-            double setup_value = setup.value, hold_value = hold.value;
-            if (target != vpiSetupHold && check_type != vpiSetupHold) {
-                  if (setup.defined)
-                        setup_value = sdf_tchk_nonnegative_limit(name, setup_value, lineno);
-                  if (hold.defined)
-                        hold_value = sdf_tchk_nonnegative_limit(name, hold_value, lineno);
-            }
-            double scaled_setup = setup_value * scale;
-            double scaled_hold = hold_value * scale;
+            double scaled_setup = fmax(0.0, setup.value) * scale;
+            double scaled_hold = fmax(0.0, hold.value) * scale;
             // Validate the record before any write, including both supplied
             // values when the record also addresses a standalone peer.
             if ((setup.defined && !sdf_tchk_limit_valid(scaled_setup, scope)) ||
@@ -2022,6 +2023,8 @@ static void sdf_setup_hold_values_one(int check_type, struct sdf_tchk_port_s dat
                              sdf_fname, lineno, name);
                   continue;
             }
+            sdf_report_negative_limits(target, scope, lineno, setup.value,
+                                       hold.value, &reported);
             s_vpi_time values[2];
             s_vpi_delay delays;
             memset(values, 0, sizeof values);
