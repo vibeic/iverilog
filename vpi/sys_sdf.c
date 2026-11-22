@@ -542,7 +542,7 @@ static void sdf_interconnect_delays_one(const struct interconnect_port_s*port1,
             any_defined = false;
             expand_interconnect_increment(delval_list, &expanded);
             for (int idx = 0; idx < expanded.count; idx += 1)
-                  any_defined |= expanded.val[idx].defined;
+                  any_defined = any_defined || expanded.val[idx].defined;
             delval_list = &expanded;
       }
       /* Validate both endpoints even for an all-null increment. */
