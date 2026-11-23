@@ -26,6 +26,8 @@
 # include  "netmisc.h"
 # include  "netstruct.h"
 # include  "netvector.h"
+# include  "netparray.h"
+# include  "netenum.h"
 # include  "compiler.h"
 
 # include  <cstdlib>
@@ -955,12 +957,20 @@ bool PEIdent::elaborate_lnet_packed_member_(Design*des, NetScope*scope,
 	// further part selects reflected by the member name. So for
 	// example, (.x.y) member x has an offset and width within the
 	// containing vector, and member y an offset and width within
-	// that.
+	// that. Any component may carry indices (as in .b[1].c[3:0]); each
+	// is resolved against that member's own declared dimensions.
       pform_name_t use_path = member_path;
 
       while (! use_path.empty()) {
 	    const name_component_t member_comp = use_path.front();
 	    const perm_string&member_name = member_comp.name;
+
+	    if (struct_type == 0) {
+		  cerr << get_fileline() << ": error: " << member_name
+		       << " is not a member of a packed structure in " << path() << "." << endl;
+		  des->errors += 1;
+		  return false;
+	    }
 
 	    unsigned long tmp_off;
 
@@ -976,40 +986,54 @@ bool PEIdent::elaborate_lnet_packed_member_(Design*des, NetScope*scope,
 
 	    member_off += tmp_off;
 	    member_width = member->net_type->packed_width();
+	    ivl_type_t member_type = member->net_type;
+	    struct_type = dynamic_cast<const netstruct_t*> (member_type);
 
-	    if (const netstruct_t*tmp_struct = dynamic_cast<const netstruct_t*> (member->net_type)) {
-		  struct_type = tmp_struct;
-	    } else {
-		  struct_type = 0;
-		  assert (use_path.empty());
-	    }
-      }
+	    if (member_comp.index.empty())
+		  continue;
 
-	// Look for part selects on the final member. For example if
-	// the path is a.b.x.y[3:0], the end of the member_path will
-	// have an index that needs to be handled.
-	// For now, assume there is unly a single part/bit select, and
-	// assume it's constant.
-      if (member_path.back().index.size() > 0) {
-	    list<index_component_t>tmp_index = member_path.back().index;
-	    if (debug_elaborate) {
-		  cerr << get_fileline() << ": " << __func__ << ": "
-		       << "Process trailing bit/part select. "
-		       << "index.size()=" << tmp_index.size()
-		       << endl;
+	    netranges_t dims;
+	    unsigned long elem_wid = 1;
+	    const netranges_t*parray_dims = nullptr;
+	    if (const netparray_t*array = dynamic_cast<const netparray_t*>(member_type)) {
+		  dims = array->static_dimensions();
+		  elem_wid = array->element_type()->packed_width();
+		  parray_dims = &array->static_dimensions();
+	    } else if (const netvector_t*vec = dynamic_cast<const netvector_t*>(member_type)) {
+		  dims = vec->packed_dims();
+	    } else if (const netenum_t*enm = dynamic_cast<const netenum_t*>(member_type)) {
+		  dims = enm->slice_dimensions();
 	    }
-	    ivl_assert(*this, tmp_index.size() == 1);
-	    const index_component_t&tail_sel = tmp_index.back();
-	    ivl_assert(*this, tail_sel.sel == index_component_t::SEL_PART ||
-			      tail_sel.sel == index_component_t::SEL_BIT ||
-			      tail_sel.sel == index_component_t::SEL_IDX_UP ||
-			      tail_sel.sel == index_component_t::SEL_IDX_DO);
-	    long tmp_off;
-	    unsigned long tmp_wid;
-	    bool rc = calculate_part(this, des, scope, tail_sel, tmp_off, tmp_wid);
-	    ivl_assert(*this, rc);
-	    member_off += tmp_off;
-	    member_width = tmp_wid;
+	    if (member_comp.index.size() > dims.size()) {
+		  cerr << get_fileline() << ": error: "
+		       << "Too many index expressions for member "
+		       << member_name << "." << endl;
+		  des->errors += 1;
+		  return false;
+	    }
+	    unsigned long sel_off, sel_wid, pad_msb, pad_lsb;
+	    if (!packed_member_slice(this, des, scope, dims, elem_wid, member_comp.index,
+				     sel_off, sel_wid, pad_msb, pad_lsb))
+		  return false;
+	    if (sel_wid == 0 || pad_msb || pad_lsb) {
+		  cerr << get_fileline() << ": sorry: Continuous assignment to a "
+		       << "select of member " << member_name
+		       << " that is out of range is not supported." << endl;
+		  des->errors += 1;
+		  return false;
+	    }
+	    member_off += sel_off;
+	    member_width = sel_wid;
+
+	      // Only a single element of a packed array of structs,
+	      // selected through every dimension, has further members.
+	    bool single_element = parray_dims
+			       && member_comp.index.size() == parray_dims->size()
+			       && member_comp.index.back().sel == index_component_t::SEL_BIT;
+	    struct_type = single_element
+			? dynamic_cast<const netstruct_t*> (
+			      dynamic_cast<const netparray_t*>(member_type)->element_type())
+			: nullptr;
       }
 
       if (debug_elaborate) {

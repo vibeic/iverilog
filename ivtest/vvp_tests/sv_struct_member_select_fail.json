@@ -1,0 +1,8 @@
+{
+    "type": "CE",
+    "source": "sv_struct_member_select_fail.v",
+    "gold": "sv_struct_member_select_fail",
+    "iverilog-args": [
+        "-g2012"
+    ]
+}
