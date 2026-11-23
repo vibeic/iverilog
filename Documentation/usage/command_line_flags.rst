@@ -151,7 +151,9 @@ These flags affect the general behavior of the compiler.
     In scalar ``$setuphold`` and ``$recrem`` declarations, optional delayed
     reference and data terminals receive zero-delay copies. Supplying the
     optional timestamp condition or timecheck condition produces a warning
-    and skips that check. The delayed terminals still drive the cell.
+    and skips that check. The delayed terminals still drive the cell. For a
+    skipped check with bit-selected terminals, only the specified source bit
+    is copied to the specified destination bit.
     Other supported checks remain active and can be annotated.
     Signed combined timing checks are
     approximate: a negative HDL limit, or a negative SDF component applied

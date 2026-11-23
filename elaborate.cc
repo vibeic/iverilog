@@ -8631,14 +8631,11 @@ public:
       }
 };
 
-static bool timing_check_copy(Design*des, NetScope*scope, NetNet*source,
-                              const pform_name_t*name, const LineInfo&loc,
-                              const char*kind)
+static bool timing_check_copy_to_net(Design*des, NetScope*scope,
+                                     NetNet*source, NetNet*dest,
+                                     const pform_name_t&name, const LineInfo&loc,
+                                     const char*kind)
 {
-      if (!name) return true;
-      NetNet*dest = timing_check_signal(des, scope, *name, loc, kind,
-                                       false, "delayed terminal");
-      if (!dest) return false;
       if (dest->type() == NetNet::REG || dest == source) {
             cerr << loc.get_fileline() << ": error: " << kind
                  << " delayed terminal must be a distinct scalar net." << endl;
@@ -8651,7 +8648,7 @@ static bool timing_check_copy(Design*des, NetScope*scope, NetNet*source,
             if (!copy || pin != &copy->pin(0)) continue;
             if (copy->pin(1).is_linked(source->pin(0))) return true;
             cerr << loc.get_fileline() << ": error: " << kind << " delayed terminal "
-                 << *name << " used for different source signals." << endl;
+                 << name << " used for different source signals." << endl;
             des->errors += 1;
             return false;
       }
@@ -8659,6 +8656,77 @@ static bool timing_check_copy(Design*des, NetScope*scope, NetNet*source,
       copy->set_line(loc);
       des->add_node(copy);
       return true;
+}
+
+static bool timing_check_copy(Design*des, NetScope*scope, NetNet*source,
+                              const pform_name_t*name, const LineInfo&loc,
+                              const char*kind)
+{
+      if (!name) return true;
+      NetNet*dest = timing_check_signal(des, scope, *name, loc, kind,
+                                       false, "delayed terminal");
+      return dest && timing_check_copy_to_net(des, scope, source, dest,
+                                             *name, loc, kind);
+}
+
+// Resolve a local scalar or one bit of a packed vector. The offset is
+// canonical (relative to the declared right bound), not the Verilog index.
+static NetNet*timing_check_terminal(Design*des, NetScope*scope,
+                                   const pform_name_t&name, long&offset)
+{
+      offset = -1; // Unselected one-bit signal.
+      if (name.size() != 1) return nullptr;
+      const auto&part = name.front();
+      NetNet*sig = scope->find_signal(part.name);
+      if (!sig || sig->unpacked_dimensions() != 0
+          || (sig->data_type() != IVL_VT_LOGIC && sig->data_type() != IVL_VT_BOOL))
+            return nullptr;
+      if (part.index.empty()) return sig->vector_width() == 1 ? sig : nullptr;
+      if (sig->packed_dimensions() != 1 || part.index.size() != 1
+          || part.index.front().sel != index_component_t::SEL_BIT)
+            return nullptr;
+
+      std::unique_ptr<NetExpr> expr(elab_and_eval(des, scope, part.index.front().msb, -1));
+      const auto*index = dynamic_cast<const NetEConst*>(expr.get());
+      long bit;
+      if (!index || index->value().is_string() || !index->value().try_long(bit)
+          || !sig->sb_is_valid({}, bit))
+            return nullptr;
+      offset = sig->sb_to_idx({}, bit);
+      return sig;
+}
+
+// Reuse the scalar nexus for repeated declarations of the same selected
+// terminal. Separate read and write selects keep the delayed copy one-way.
+class NetTimingCheckBit : public NetPartSelect {
+public:
+      NetTimingCheckBit(NetNet*sig, unsigned offset, dir_t dir, const LineInfo&loc)
+      : NetPartSelect(sig, offset, 1, dir),
+        bit(new NetNet(sig->scope(), sig->scope()->local_symbol(), NetNet::WIRE,
+                       new netvector_t(IVL_VT_LOGIC, 0, 0)))
+      {
+            set_line(loc);
+            bit->set_line(loc);
+            bit->local_flag(true);
+            connect(pin(0), bit->pin(0));
+      }
+      NetNet*const bit;
+};
+
+static NetNet*timing_check_bit(Design*des, NetNet*sig, long offset,
+                               NetPartSelect::dir_t dir, const LineInfo&loc)
+{
+      if (offset < 0) return sig;
+      for (const Link*pin = sig->pin(0).nexus()->first_nlink(); pin;
+           pin = pin->next_nlink()) {
+            const auto*select = dynamic_cast<const NetTimingCheckBit*>(pin->get_obj());
+            if (select && pin == &select->pin(1) && select->dir() == dir
+                && select->base() == static_cast<unsigned>(offset))
+                  return select->bit;
+      }
+      auto*select = new NetTimingCheckBit(sig, offset, dir, loc);
+      des->add_node(select);
+      return select->bit;
 }
 
 // Optional timestamp/timecheck conditions gate two separate operations. A
@@ -8680,21 +8748,20 @@ static void skip_conditioned_timing_check(Design*des, NetScope*scope,
                                const pform_name_t*dest, const char*role) {
             if (!dest) return;
             if (selected(event.name) || selected(*dest)) {
-                  // A bit-selected terminal (e.g. the sky130 gpiov2 pad model's
-                  // DM[2] -> dm_del[2]) keeps the historical whole-signal copy
-                  // used when specify timing is disabled: the delayed vector
-                  // follows the source vector of the same width.
-                  NetNet*sig = des->find_signal(scope, event.name);
-                  NetNet*sig_delayed = des->find_signal(scope, *dest);
-                  if (sig && sig_delayed && sig != sig_delayed
-                      && sig->vector_width() == sig_delayed->vector_width()) {
-                        if (!sig->pin(0).is_linked(sig_delayed->pin(0)))
-                              connect(sig->pin(0), sig_delayed->pin(0));
+                  long source_bit, dest_bit;
+                  NetNet*source = timing_check_terminal(des, scope, event.name, source_bit);
+                  NetNet*delayed = timing_check_terminal(des, scope, *dest, dest_bit);
+                  if (source && delayed && delayed->type() != NetNet::REG
+                      && (source != delayed || source_bit != dest_bit)) {
+                        source = timing_check_bit(des, source, source_bit, NetPartSelect::VP, loc);
+                        delayed = timing_check_bit(des, delayed, dest_bit, NetPartSelect::PV, loc);
+                        timing_check_copy_to_net(des, scope, source, delayed, *dest, loc, kind);
                   } else {
                         cerr << loc.get_fileline() << ": warning: " << kind
                              << " delayed " << role << " terminal " << *dest
-                             << " is not driven: its source " << event.name
-                             << " is not a vector of the same width." << endl;
+                             << " is not driven: " << event.name << " and " << *dest
+                             << " must identify distinct single bits with a net destination."
+                             << endl;
                   }
                   return;
             }

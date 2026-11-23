@@ -1,0 +1,6 @@
+{
+    "type": "normal",
+    "source": "timing_check_optional_conditions_crossed.v",
+    "gold": "timing_check_optional_conditions_crossed",
+    "iverilog-args": ["-g2005", "-gspecify", "-Ttyp", "-s", "tb"]
+}

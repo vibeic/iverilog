@@ -1,2 +1,3 @@
 ivltests/timing_check_optional_conditions_select.v:12: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
 ivltests/timing_check_optional_conditions_select.v:14: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_optional_conditions_select.v:16: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
