@@ -2004,7 +2004,8 @@ static int sdf_signed_split_setuphold(struct sdf_tchk_port_s data,
           !sdf_same_split_terminal(split_setup, split_hold, vpiTchkRefTerm) ||
           !sdf_same_split_terminal(split_setup, split_hold, vpiTchkDataTerm) ||
           vpi_handle(vpiTchkNotifier, split_setup) != vpi_handle(vpiTchkNotifier, split_hold) ||
-          vpi_get(_vpiTchkSignedHold, split_setup) || vpi_get(_vpiTchkSignedHold, split_hold))
+          vpi_get(_vpiTchkLimitSupplied, split_setup) ||
+          vpi_get(_vpiTchkLimitSupplied, split_hold))
             return -1;
       s_vpi_time now = {.type = vpiSimTime};
       vpi_get_time(NULL, &now);
