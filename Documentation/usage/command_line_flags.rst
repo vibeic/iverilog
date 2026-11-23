@@ -148,9 +148,20 @@ These flags affect the general behavior of the compiler.
     ``&&&`` qualifier: a bare signal, ``signal === 1'b0``, or
     ``signal === 1'b1``.
 
-    In scalar ``$setuphold`` and ``$recrem`` declarations, optional delayed
-    reference and data terminals receive zero-delay copies. The HDL check
-    remains active and can be annotated. Signed combined timing checks are
+    In ``$setuphold`` and ``$recrem`` declarations, optional delayed
+    reference and data terminals receive zero-delay copies of the reference
+    and data terminals, with or without this flag. Either side may be a local
+    signal, a constant bit-select, part-select or indexed part-select of one,
+    a packed struct member, or a word of a local net array; each selected
+    destination bit is driven from the corresponding selected source bit, and
+    the two selections must have the same width. A destination must be a net,
+    and each of its bits may copy only one source bit (without this flag a
+    conflicting later declaration is a warning and the first copy stands).
+    Other forms are compile errors. Supplying the optional timestamp condition or timecheck
+    condition produces a warning and skips that check. The delayed terminals
+    still drive the cell. Other supported checks remain active and can be
+    annotated.
+    Signed combined timing checks are
     approximate: a negative HDL limit, or a negative SDF component applied
     to a combined check, is diagnosed and treated as zero. Standalone checks
     require nonnegative HDL limits. A negative SDF limit on a matching

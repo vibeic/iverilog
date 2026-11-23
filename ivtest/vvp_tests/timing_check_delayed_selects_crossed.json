@@ -1,0 +1,11 @@
+{
+    "type": "normal",
+    "source": "timing_check_delayed_selects_crossed.v",
+    "iverilog-args": [
+        "-g2005",
+        "-gspecify",
+        "-Ttyp",
+        "-s",
+        "tb"
+    ]
+}

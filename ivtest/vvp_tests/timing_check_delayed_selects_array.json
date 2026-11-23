@@ -1,0 +1,15 @@
+{
+    "type": "normal",
+    "source": "timing_check_delayed_selects_array.v",
+    "iverilog-args": [
+        "-g2005",
+        "-gspecify",
+        "-Ttyp",
+        "-s",
+        "tb"
+    ],
+    "vlog95": {
+        "type": "NI",
+        "__comment": "The vlog95 target does not support net arrays."
+    }
+}
