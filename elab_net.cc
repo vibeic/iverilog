@@ -634,6 +634,7 @@ NetNet* PEIdent::elaborate_lnet_common_(Design*des, NetScope*scope,
 
       // Default part select is the entire word.
       unsigned midx = sig->vector_width()-1, lidx = 0;
+      unsigned pad_msb = 0, pad_lsb = 0;
       // The default word select is the first.
       long widx = 0;
       // Set this to true if we calculate the word index. This is
@@ -752,7 +753,8 @@ NetNet* PEIdent::elaborate_lnet_common_(Design*des, NetScope*scope,
 		  }
 
 		  if (!elaborate_lnet_packed_member_(des, scope, sig, base_path,
-						     member_path, midx, lidx))
+						     member_path, midx, lidx,
+						     pad_msb, pad_lsb))
 			return nullptr;
 
 	    } else if (path_tail.index.size() > sig->unpacked_dimensions()) {
@@ -788,7 +790,8 @@ NetNet* PEIdent::elaborate_lnet_common_(Design*des, NetScope*scope,
 	    }
       }
 
-      unsigned subnet_wid = midx-lidx+1;
+      unsigned part_wid = min<unsigned>(midx, sig->vector_width()-1) - lidx + 1;
+      unsigned subnet_wid = midx-lidx+1 + pad_msb + pad_lsb;
 
 	/* Check if the l-value bits are double-driven. */
 
@@ -840,7 +843,7 @@ NetNet* PEIdent::elaborate_lnet_common_(Design*des, NetScope*scope,
 	   whole signal at offset zero. A select with the same width
 	   can still be offset and extend beyond the signal. */
 
-      if (subnet_wid != sig->vector_width() || lidx != 0) {
+      if (part_wid != sig->vector_width() || lidx != 0 || subnet_wid != part_wid) {
 	      /* If we are processing a tran or inout, then the
 		 partselect is bi-directional. Otherwise, it is a
 		 Part-to-Vector select. */
@@ -864,7 +867,6 @@ NetNet* PEIdent::elaborate_lnet_common_(Design*des, NetScope*scope,
 	      // Keep the full l-value width for sizing the r-value, but
 	      // connect only the bits that fit in the destination. The
 	      // part-to-vector devices require an in-range input width.
-	    unsigned part_wid = min<unsigned>(subnet_wid, sig->vector_width()-lidx);
 	    NetNet*part_sig = subsig;
 	    if (part_wid < subnet_wid) {
 		  const netvector_t*part_vec = new netvector_t(sig->data_type(),
@@ -875,13 +877,13 @@ NetNet* PEIdent::elaborate_lnet_common_(Design*des, NetScope*scope,
 		  part_sig->set_line(*this);
 		  if (bidirectional_flag) {
 			NetTran*trim = new NetTran(scope, scope->local_symbol(),
-			                            subnet_wid, part_wid, 0);
+			                            subnet_wid, part_wid, pad_lsb);
 			trim->set_line(*this);
 			des->add_node(trim);
 			connect(trim->pin(0), subsig->pin(0));
 			connect(trim->pin(1), part_sig->pin(0));
 		  } else {
-			NetPartSelect*trim = new NetPartSelect(subsig, 0, part_wid,
+			NetPartSelect*trim = new NetPartSelect(subsig, pad_lsb, part_wid,
 			                                     NetPartSelect::VP);
 			trim->set_line(*this);
 			des->add_node(trim);
@@ -917,7 +919,8 @@ bool PEIdent::elaborate_lnet_packed_member_(Design*des, NetScope*scope,
 					    const NetNet*sig,
 					    const pform_name_t&base_path,
 					    const pform_name_t&member_path,
-					    unsigned&midx, unsigned&lidx) const
+					    unsigned&midx, unsigned&lidx,
+					    unsigned&pad_msb, unsigned&pad_lsb) const
 {
       const netstruct_t*struct_type = sig->struct_type();
       ivl_assert(*this, struct_type);
@@ -1003,6 +1006,8 @@ bool PEIdent::elaborate_lnet_packed_member_(Design*des, NetScope*scope,
 		  dims = vec->packed_dims();
 	    } else if (const netenum_t*enm = dynamic_cast<const netenum_t*>(member_type)) {
 		  dims = enm->slice_dimensions();
+	    } else if (struct_type) {
+		  dims = struct_type->slice_dimensions();
 	    }
 	    if (member_comp.index.size() > dims.size()) {
 		  cerr << get_fileline() << ": error: "
@@ -1011,11 +1016,11 @@ bool PEIdent::elaborate_lnet_packed_member_(Design*des, NetScope*scope,
 		  des->errors += 1;
 		  return false;
 	    }
-	    unsigned long sel_off, sel_wid, pad_msb, pad_lsb;
+	    unsigned long sel_off, sel_wid, sel_pad_msb, sel_pad_lsb;
 	    if (!packed_member_slice(this, des, scope, dims, elem_wid, member_comp.index,
-				     sel_off, sel_wid, pad_msb, pad_lsb))
+				     sel_off, sel_wid, sel_pad_msb, sel_pad_lsb))
 		  return false;
-	    if (sel_wid == 0 || pad_msb || pad_lsb) {
+	    if (sel_wid == 0) {
 		  cerr << get_fileline() << ": sorry: Continuous assignment to a "
 		       << "select of member " << member_name
 		       << " that is out of range is not supported." << endl;
@@ -1024,6 +1029,9 @@ bool PEIdent::elaborate_lnet_packed_member_(Design*des, NetScope*scope,
 	    }
 	    member_off += sel_off;
 	    member_width = sel_wid;
+	    // Only a terminal slice can overlap a declared boundary.
+	    pad_msb = sel_pad_msb;
+	    pad_lsb = sel_pad_lsb;
 
 	      // Only a single element of a packed array of structs,
 	      // selected through every dimension, has further members.

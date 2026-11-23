@@ -306,7 +306,10 @@ NetAssign_*PEIdent::elaborate_lval_var_(Design *des, NetScope *scope,
 	// If we find that the matched variable is a packed struct,
 	// then we can handled it with the net_packed_member_ method.
       if (reg->struct_type() && !member_path.empty()) {
-	    elaborate_lval_net_packed_member_(des, scope, lv, member_path, is_force);
+	    if (!elaborate_lval_net_packed_member_(des, scope, lv, member_path, is_force, is_cassign)) {
+		  delete lv;
+		  return nullptr;
+	    }
 	    return lv;
       }
 
@@ -1322,9 +1325,9 @@ NetAssign_* PEIdent::elaborate_lval_net_class_member_(Design*des, NetScope*scope
  * work out the part select that the member_path represents.
  */
 bool PEIdent::elaborate_lval_net_packed_member_(Design*des, NetScope*scope,
-						NetAssign_*lv,
+						NetAssign_*&lv,
 						pform_name_t member_path,
-						bool is_force) const
+						bool is_force, bool is_cassign) const
 {
       if (debug_elaborate) {
 	    cerr << get_fileline() << ": PEIdent::elaborate_lval_net_packed_member_: "
@@ -1381,10 +1384,8 @@ bool PEIdent::elaborate_lval_net_packed_member_(Design*des, NetScope*scope,
       unsigned long use_width = struct_type->packed_width();
       ivl_type_t member_type;
       bool is_part_select = false;
-	// A select that lies entirely outside its member is ignored, as on
-	// a standalone vector. One that only partly overlaps cannot be
-	// written without dropping specific r-value bits, so it is
-	// rejected rather than spilled into neighbouring members.
+	// Padding keeps the full select width for RHS sizing and alignment.
+      unsigned long pad_msb = 0, pad_lsb = 0;
       bool out_of_range = false;
       auto select_member = [&](const netranges_t&dims, unsigned long elem_wid,
 			       const list<index_component_t>&index,
@@ -1396,18 +1397,13 @@ bool PEIdent::elaborate_lval_net_packed_member_(Design*des, NetScope*scope,
 		  des->errors += 1;
 		  return false;
 	    }
-	    unsigned long sel_off, sel_wid, pad_msb, pad_lsb;
+	    unsigned long sel_off, sel_wid;
 	    if (!packed_member_slice(this, des, scope, dims, elem_wid, index,
 				     sel_off, sel_wid, pad_msb, pad_lsb))
 		  return false;
 	    if (sel_wid == 0) {
 		  out_of_range = true;
 		  use_width = pad_msb;
-	    } else if (pad_msb || pad_lsb) {
-		  cerr << get_fileline() << ": sorry: L-value select of member "
-		       << name << " is partially out of range." << endl;
-		  des->errors += 1;
-		  return false;
 	    } else {
 		  off += sel_off;
 		  use_width = sel_wid;
@@ -1547,6 +1543,18 @@ bool PEIdent::elaborate_lval_net_packed_member_(Design*des, NetScope*scope,
 		    // If the member is itself a struct, then get
 		    // ready to go on to the next iteration.
 		  struct_type = tmp_struct;
+		  if (!member_comp.index.empty()) {
+			if (member_path.size() > 1) {
+			      cerr << get_fileline() << ": error: A slice of member "
+			           << member_name << " does not have members." << endl;
+			      des->errors += 1;
+			      return false;
+			}
+			if (!select_member(tmp_struct->slice_dimensions(), 1,
+			                   member_comp.index, member_name))
+			      return false;
+			struct_type = nullptr;
+		  }
 
 	    } else if (const netenum_t*tmp_enum = dynamic_cast<const netenum_t*> (member->net_type)) {
 		    // If the element is an enum, then we don't have
@@ -1586,6 +1594,14 @@ bool PEIdent::elaborate_lval_net_packed_member_(Design*des, NetScope*scope,
 	    }
 	    lv->set_part(new NetEConst(verinum(verinum::Vx)), use_width);
 	    return true;
+      }
+
+      if ((pad_msb || pad_lsb) && (is_force || is_cassign)) {
+	    cerr << get_fileline() << ": sorry: Procedural continuous assignment "
+	         << "or force/release of a partially out-of-range packed member "
+	         << "select is not supported." << endl;
+	    des->errors += 1;
+	    return false;
       }
 
       if (debug_elaborate) {
@@ -1638,6 +1654,27 @@ bool PEIdent::elaborate_lval_net_packed_member_(Design*des, NetScope*scope,
 	    NetExpr *base = new NetEConst(verinum(off));
 	    if (is_part_select) {
 		  lv->set_part(base, member_type, use_width);
+
+		    // Represent discarded bits as l-value concatenation pieces
+		    // wholly beyond the enclosing word. They consume the same
+		    // RHS bits as the original select, without aliasing a field.
+		  auto padding = [&](unsigned long width) {
+			NetAssign_*pad = new NetAssign_(lv->sig());
+			if (lv->word())
+			      // Padding cannot write any word. Do not evaluate
+			      // the actual word index more than once.
+			      pad->set_word(new NetEConst(verinum(0UL)));
+			pad->set_part(new NetEConst(verinum(reg->vector_width())),
+			              member_type, width);
+			return pad;
+		  };
+		  if (pad_msb)
+			lv->more = padding(pad_msb);
+		  if (pad_lsb) {
+			NetAssign_*low = padding(pad_lsb);
+			low->more = lv;
+			lv = low;
+		  }
 	    } else {
 		  lv->set_part(base, member_type);
 	    }

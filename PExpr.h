@@ -555,8 +555,9 @@ class PEIdent : public PExpr {
 						   NetAssign_*,
 						   pform_name_t) const;
       bool elaborate_lval_net_packed_member_(Design*, NetScope*,
-					     NetAssign_*,
-					     pform_name_t member_path, bool is_force) const;
+					     NetAssign_*&,
+					     pform_name_t member_path,
+					     bool is_force, bool is_cassign) const;
       bool elaborate_lval_darray_bit_(Design*, NetScope*,
 				      NetAssign_*, bool is_force) const;
 
@@ -663,7 +664,8 @@ class PEIdent : public PExpr {
 					 const NetNet*sig,
 					 const pform_name_t&base_path,
 					 const pform_name_t&member_path,
-					 unsigned&midx, unsigned&lidx) const;
+					 unsigned&midx, unsigned&lidx,
+					 unsigned&pad_msb, unsigned&pad_lsb) const;
 
       bool eval_part_select_(Design*des, NetScope*scope, const NetNet*sig,
 			     long&midx, long&lidx) const;

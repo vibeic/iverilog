@@ -7,11 +7,11 @@ module test;
   p_t p;
   wire p_t n;
   logic [1:0] r;
-  assign n.w[-1 +: 2] = 2'b11;   // partly outside w
+  assign n.w[1:0] = 2'b11;       // written against w's direction
   assign n.w[4] = 1'b1;          // outside w
   initial begin
     r = p.w[2:1];                 // written against w's direction
-    p.w[-1:0] = 2'b11;            // partly outside w
-    p.w[3:4] = 2'b11;             // partly outside w
+    p.w[1:0] = 2'b11;            // written against w's direction
+    p.w[0 +: 2] = 2'b11;         // unsupported procedural indexed write
   end
 endmodule

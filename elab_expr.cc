@@ -3706,6 +3706,18 @@ static NetExpr* check_for_struct_members(const LineInfo*li,
 		    // If the member is itself a struct, then get
 		    // ready to go on to the next iteration.
 		  struct_type = tmp_struct;
+		  if (!member_comp.index.empty()) {
+			if (member_path.size() > 1) {
+			      cerr << li->get_fileline() << ": error: A slice of member "
+			           << member_name << " does not have members." << endl;
+			      des->errors += 1;
+			      return nullptr;
+			}
+			if (!select_member(tmp_struct->slice_dimensions(), 1,
+			                   member_comp.index, member_name))
+			      return nullptr;
+			struct_type = nullptr;
+		  }
 
 	    } else if (const netenum_t*tmp_enum = dynamic_cast<const netenum_t*> (member_type)) {
 
