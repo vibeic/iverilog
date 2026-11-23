@@ -1,0 +1,15 @@
+{
+    "type": "normal",
+    "source": "setuphold_sdf_signed_distinct_notifiers.v",
+    "iverilog-args": [
+        "-g2012",
+        "-gspecify",
+        "-Ttyp",
+        "-s",
+        "tb"
+    ],
+    "vvp-args-extended": [
+        "-sdf-disable-unsupplied-checks",
+        "+prior_setup"
+    ]
+}

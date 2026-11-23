@@ -21,6 +21,8 @@
  */
 
 # include "vvp_net.h"
+# include <deque>
+# include <memory>
 
 class __vpiScope;
 class __vpiTchkWidth;
@@ -116,6 +118,9 @@ class vvp_fun_tchk_two_event : public vvp_net_fun_t {
       vvp_time64_t limit_;
       vvp_time64_t timestamp_;
       bool have_timestamp_;
+      bool signed_hold_ = false;
+      vvp_time64_t hold_cutoff_ = 0;
+      std::unique_ptr<std::deque<vvp_time64_t>> data_history_;
       void process_events(bool reference_event, bool data_event);
       void violation(vvp_time64_t now, vvp_time64_t interval);
       friend class __vpiTchkTwoEvent;

@@ -1,0 +1,9 @@
+(DELAYFILE
+  (SDFVERSION "3.0")
+  (DESIGN "tb")
+  (TIMESCALE 1ps)
+  (CELL (CELLTYPE "signed_split") (INSTANCE *)
+    (TIMINGCHECK
+      (SETUPHOLD (COND en === 1'b1 (posedge d))
+                 (COND en === 1'b1 (posedge clk))
+                 (300:300:300) (-120:-120:-120)))))
