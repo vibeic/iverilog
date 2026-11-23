@@ -272,7 +272,8 @@ void vvp_fun_tchk_two_event::process_events(bool reference_event, bool data_even
       bool timecheck_event = timestamp_data ? reference_event : data_event;
       vvp_time64_t now = schedule_simtime();
       if (data_history_) {
-            // The qualified data event must be in (ref - setup, ref - cutoff].
+            // IEEE 1800 31.9.1 excludes both endpoints of a signed window.
+            // The qualified data event must be in (ref - setup, ref - cutoff).
             // Keep earlier events within the setup interval even if a newer
             // event falls after the cutoff.
             auto& history = *data_history_;
@@ -283,8 +284,8 @@ void vvp_fun_tchk_two_event::process_events(bool reference_event, bool data_even
             if (reference_event && now >= hold_cutoff_) {
                   for (auto event = history.rbegin(); event != history.rend(); ++event) {
                         auto interval = now - *event;
-                        if (interval >= hold_cutoff_) {
-                              if (interval != 0 && interval < limit_)
+                        if (interval > hold_cutoff_) {
+                              if (interval < limit_)
                                     violation(now, interval);
                               break;
                         }
