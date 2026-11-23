@@ -233,6 +233,17 @@ extern bool calculate_part(const LineInfo*li, Design*des, NetScope*scope,
 			   long&off, unsigned long&wid);
 
 /*
+ * Resolve constant indices on a packed member with the given packed
+ * dimensions (most significant first) and innermost element width. See
+ * the definition in elab_expr.cc for the meaning of the results.
+ */
+extern bool packed_member_slice(const LineInfo*li, Design*des, NetScope*scope,
+				const netranges_t&dims, unsigned long elem_wid,
+				const std::list<index_component_t>&index,
+				unsigned long&off, unsigned long&wid,
+				unsigned long&pad_msb, unsigned long&pad_lsb);
+
+/*
  * These functions generate an equation to normalize an expression using
  * the provided vector/array information.
  */

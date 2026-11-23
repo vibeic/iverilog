@@ -1,0 +1,6 @@
+ivltests/sv_struct_member_select_fail.v:10: sorry: Continuous assignment to a select of member w that is out of range is not supported.
+ivltests/sv_struct_member_select_fail.v:11: sorry: Continuous assignment to a select of member w that is out of range is not supported.
+ivltests/sv_struct_member_select_fail.v:13: error: part select [2:1] is out of order.
+ivltests/sv_struct_member_select_fail.v:14: sorry: L-value select of member w is partially out of range.
+ivltests/sv_struct_member_select_fail.v:15: sorry: L-value select of member w is partially out of range.
+5 error(s) during elaboration.
