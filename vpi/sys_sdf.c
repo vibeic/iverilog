@@ -1830,8 +1830,9 @@ static void sdf_report_negative_limits(int target, vpiHandle scope, int lineno,
       for (unsigned slot = 0; slot < 2; ++slot) {
             if (limit[slot] >= 0.0) continue;
             if (combined && !reported->combined[slot]) {
-                  vpi_printf("SDF WARNING: %s:%d: sorry: negative %s limit on combined %s in %s is not currently supported; using zero.\n",
-                             sdf_fname, lineno, component[slot], sh ? "SETUPHOLD" : "RECREM",
+                  vpi_printf("SDF %s: %s:%d: sorry: negative %s limit on combined %s in %s is not currently supported; using zero.\n",
+                             sh ? "ERROR" : "WARNING", sdf_fname, lineno, component[slot],
+                             sh ? "SETUPHOLD" : "RECREM",
                              vpi_get_str(vpiFullName, scope));
                   reported->combined[slot] = true;
             } else if (!combined && slot == standalone_slot && !reported->standalone[slot]) {
