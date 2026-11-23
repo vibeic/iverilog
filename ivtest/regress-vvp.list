@@ -1567,6 +1567,7 @@ test_va_math			vvp_tests/test_va_math.json
 timeformat_neg_width		vvp_tests/timeformat_neg_width.json
 timing_check_delayed_signals	vvp_tests/timing_check_delayed_signals.json
 timing_check_optional_conditions	vvp_tests/timing_check_optional_conditions.json
+timing_check_optional_conditions_select	vvp_tests/timing_check_optional_conditions_select.json
 timing_check_shared_copies	vvp_tests/timing_check_shared_copies.json
 timing_check_syntax		vvp_tests/timing_check_syntax.json
 uarray_ca_fail			vvp_tests/uarray_ca_fail.json

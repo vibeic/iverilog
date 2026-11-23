@@ -8673,9 +8673,31 @@ static void skip_conditioned_timing_check(Design*des, NetScope*scope,
       cerr << loc.get_fileline() << ": warning: " << kind << " timestamp/timecheck"
            << " conditions are not currently supported; skipping this timing check." << endl;
 
+      auto selected = [](const pform_name_t&name) {
+            return name.size() == 1 && !name.front().index.empty();
+      };
       auto copy_terminal = [&](const PTimingCheck::event_t&event,
                                const pform_name_t*dest, const char*role) {
             if (!dest) return;
+            if (selected(event.name) || selected(*dest)) {
+                  // A bit-selected terminal (e.g. the sky130 gpiov2 pad model's
+                  // DM[2] -> dm_del[2]) keeps the historical whole-signal copy
+                  // used when specify timing is disabled: the delayed vector
+                  // follows the source vector of the same width.
+                  NetNet*sig = des->find_signal(scope, event.name);
+                  NetNet*sig_delayed = des->find_signal(scope, *dest);
+                  if (sig && sig_delayed && sig != sig_delayed
+                      && sig->vector_width() == sig_delayed->vector_width()) {
+                        if (!sig->pin(0).is_linked(sig_delayed->pin(0)))
+                              connect(sig->pin(0), sig_delayed->pin(0));
+                  } else {
+                        cerr << loc.get_fileline() << ": warning: " << kind
+                             << " delayed " << role << " terminal " << *dest
+                             << " is not driven: its source " << event.name
+                             << " is not a vector of the same width." << endl;
+                  }
+                  return;
+            }
             NetNet*source = timing_check_signal(des, scope, event.name, loc,
                                                 kind, false, role);
             if (source) timing_check_copy(des, scope, source, dest, loc, kind);
