@@ -37,6 +37,7 @@ bool vpip_tchk_delay_to_ticks(double value, const __vpiScope* scope,
                                vvp_time64_t& ticks);
 
 void vpip_tchk_report();
+void vpip_tchk_note_limit_update(bool& supplied);
 
 class vvp_fun_tchk_width : public vvp_net_fun_t {
     public:
@@ -143,6 +144,7 @@ class vvp_fun_tchk_recrem : public vvp_net_fun_t {
 
     private:
       bool compared_ = false;
+      bool limit_supplied_ = false;
       vvp_bit4_t previous_[2];
       int reference_edge_, data_edge_;
       unsigned condition_values_[2];
@@ -170,6 +172,7 @@ class vvp_fun_tchk_setuphold : public vvp_net_fun_t {
 
     private:
       bool compared_ = false;
+      bool limit_supplied_ = false;
       vvp_bit4_t previous_[2];
       int reference_edge_, data_edge_;
       unsigned condition_values_[2];
