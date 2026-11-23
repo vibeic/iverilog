@@ -7,7 +7,14 @@ module test;
     logic [7:0] x;
   } p_t;
 
+  typedef struct packed {
+    logic [3:0] hi;
+    logic [0:3] w;
+    logic [3:0] lo;
+  } ascending_t;
+
   p_t p;
+  ascending_t a;
   reg failed;
 
   initial begin
@@ -36,6 +43,23 @@ module test;
     p.w[0 +: 8] += 8'h21;
     if (p.w !== 16'hb5c1) begin
       $display("FAILED: expected b5c1, got %h", p.w);
+      failed = 1'b1;
+    end
+
+    // Check the whole struct so a write outside w cannot go unnoticed.
+    a = '0;
+    a.w[0 +: 2] = 2'b11;
+    if (a !== 12'b0000_1100_0000) begin
+      $display("FAILED: ascending +: expected 0000_1100_0000, got %b_%b_%b",
+               a.hi, a.w, a.lo);
+      failed = 1'b1;
+    end
+
+    a = '0;
+    a.w[3 -: 2] = 2'b11;
+    if (a !== 12'b0000_0011_0000) begin
+      $display("FAILED: ascending -: expected 0000_0011_0000, got %b_%b_%b",
+               a.hi, a.w, a.lo);
       failed = 1'b1;
     end
 

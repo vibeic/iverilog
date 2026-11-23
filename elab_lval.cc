@@ -1507,9 +1507,19 @@ bool PEIdent::elaborate_lval_net_packed_member_(Design*des, NetScope*scope,
 			      return false;
 			}
 
+			  // calculate_part chooses the numerically low index for an
+			  // indexed select. In an ascending dimension, the right-hand
+			  // (least significant) index is the numerically high one.
+			const netrange_t&tail_dim = mem_packed_dims[prefix_indices.size()];
+			if ((use_sel == index_component_t::SEL_IDX_UP ||
+			     use_sel == index_component_t::SEL_IDX_DO) &&
+			    tail_dim.get_msb() < tail_dim.get_lsb()) {
+			      tail_off += static_cast<long>(tail_wid) - 1;
+			}
+
 			if (debug_elaborate) {
 			      cerr << get_fileline() << ": PEIdent::elaborate_lval_net_packed_member_: "
-				   << "calculate_part for tail returns tail_off=" << tail_off
+				   << "Select tail_off=" << tail_off
 				   << ", tail_wid=" << tail_wid
 				   << endl;
 			}
