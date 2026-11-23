@@ -2007,7 +2007,6 @@ static int sdf_signed_split_setuphold(struct sdf_tchk_port_s data,
       if (!split_setup || !split_hold || matches != 2 ||
           !sdf_same_split_terminal(split_setup, split_hold, vpiTchkRefTerm) ||
           !sdf_same_split_terminal(split_setup, split_hold, vpiTchkDataTerm) ||
-          vpi_handle(vpiTchkNotifier, split_setup) != vpi_handle(vpiTchkNotifier, split_hold) ||
           vpi_get(_vpiTchkLimitSupplied, split_setup) ||
           vpi_get(_vpiTchkLimitSupplied, split_hold))
             return -1;
@@ -2022,6 +2021,11 @@ static int sdf_signed_split_setuphold(struct sdf_tchk_port_s data,
       if (scaled_setup < cutoff || !sdf_tchk_limit_valid(scaled_setup, scope) ||
           !sdf_tchk_limit_valid(cutoff, scope))
             return -1;
+
+      // Different notifiers prevent signed pairing, but do not prevent the
+      // legacy cross-mapper from annotating setup and clamping hold to zero.
+      if (vpi_handle(vpiTchkNotifier, split_setup) != vpi_handle(vpiTchkNotifier, split_hold))
+            return setup > 0.0 ? 0 : -1;
 
       s_vpi_time values[2] = {{0}};
       s_vpi_delay delays = {.da = values, .no_of_delays = 2, .time_type = _vpiTchkSignedHold};
