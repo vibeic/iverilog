@@ -969,6 +969,23 @@ static void force_real_to_lval(ivl_statement_t net)
       fprintf(vvp_out, "    %s v%p_%lu;\n", command_name, lsig, use_word);
 }
 
+/* Constant holes in a vector l-value still consume RHS bits. They do
+ * not participate in the write or in the topology of a signal link. */
+static int force_lval_is_discarded(ivl_lval_t lval)
+{
+      ivl_expr_t word = ivl_lval_idx(lval);
+      ivl_expr_t part = ivl_lval_part_off(lval);
+      if (word && number_is_immediate(word, IMM_WID, 0) && number_is_unknown(word))
+            return 1;
+      if (!part || !number_is_immediate(part, 8*sizeof(long)-1, 1))
+            return 0;
+      if (number_is_unknown(part))
+            return 1;
+      int64_t base = (int64_t)get_number_immediate(part);
+      return base >= (int64_t)ivl_signal_width(ivl_lval_sig(lval)) ||
+             base <= -(int64_t)ivl_lval_width(lval);
+}
+
 static void force_vector_to_lval(ivl_statement_t net)
 {
       unsigned lidx;
@@ -1000,16 +1017,13 @@ static void force_vector_to_lval(ivl_statement_t net)
 		  fprintf(vvp_out, "    %%split/vec4 %u;\n", ivl_lval_width(lval));
 	    }
 
+            if (force_lval_is_discarded(lval)) {
+                  fprintf(vvp_out, "    %%pop/vec4 1; force to out of bounds select suppressed.\n");
+                  continue;
+            }
+
 	    if (word_idx != 0) {
 		  assert(number_is_immediate(word_idx, IMM_WID, 0));
-		    /* An out-of-range or undefined index will have been
-		       converted to a canonical offset of 1'bx. Discard only
-		       this element's value so the remaining l-values are
-		       still processed. */
-		  if (number_is_unknown(word_idx)) {
-			fprintf(vvp_out, "    %%pop/vec4 1; force to out of bounds index suppressed.\n");
-			continue;
-		  }
 		  use_word = get_number_immediate(word_idx);
 
 		    /* We do not currently support using a word from a variable
@@ -1098,8 +1112,24 @@ static void force_link_rval(ivl_statement_t net, ivl_expr_t rval)
       }
 
       rsig = ivl_expr_signal(rval);
-      assert(ivl_stmt_lvals(net) == 1);
-      lval = ivl_stmt_lval(net, 0);
+      unsigned rhs_offset = 0;
+      lval = 0;
+      for (unsigned idx = 0 ; idx < ivl_stmt_lvals(net) ; idx += 1) {
+            ivl_lval_t piece = ivl_stmt_lval(net, idx);
+            if (force_lval_is_discarded(piece)) {
+                  if (!lval) rhs_offset += ivl_lval_width(piece);
+                  continue;
+            }
+            if (lval) {
+                  fprintf(stderr, "%s:%u: vvp.tgt sorry: cannot %s signal to a "
+                                  "concatenated l-value.\n",
+                                  ivl_stmt_file(net), ivl_stmt_lineno(net), command_name);
+                  vvp_errors += 1;
+                  return;
+            }
+            lval = piece;
+      }
+      if (!lval) return;
       lsig = ivl_lval_sig(lval);
 
 	/* We do not currently support driving a signal to a bit or
@@ -1111,13 +1141,15 @@ static void force_link_rval(ivl_statement_t net, ivl_expr_t rval)
 	    assert(number_is_immediate(part_off_ex, IMM_WID, 0));
 	    if (number_is_unknown(part_off_ex)) return;
       }
-      if (ivl_signal_width(lsig) > ivl_signal_width(rsig) ||
+      if (ivl_lval_width(lval) < ivl_signal_width(lsig) ||
+          rhs_offset >= ivl_signal_width(rsig) ||
+          ivl_signal_width(lsig) > ivl_signal_width(rsig) - rhs_offset ||
           (part_off_ex && get_number_immediate(part_off_ex) != 0)) {
 	      /* Normalize the bit/part select. This also needs to be
 	       * reworked to support packed arrays. */
 	    long real_msb = ivl_signal_packed_msb(lsig, 0);
 	    long real_lsb = ivl_signal_packed_lsb(lsig, 0);
-	    long use_wid = ivl_signal_width(rsig);
+	    long use_wid = ivl_lval_width(lval);
 	    long use_lsb, use_msb;
 	    if (ivl_signal_packed_dimensions(lsig) > 1) {
 		  fprintf(stderr, "%s:%u: vvp.tgt sorry: cannot %s part of a "
@@ -1126,12 +1158,12 @@ static void force_link_rval(ivl_statement_t net, ivl_expr_t rval)
 		                  command_name);
 	    }
 	    if (real_msb >= real_lsb) {
-		  use_lsb = get_number_immediate(part_off_ex);
+		  use_lsb = part_off_ex ? get_number_immediate(part_off_ex) : 0;
 		  use_lsb += real_lsb;
 		  use_msb = use_lsb + use_wid - 1;
 	    } else {
 		  use_lsb = real_lsb;
-		  use_lsb -= get_number_immediate(part_off_ex);
+		  use_lsb -= part_off_ex ? get_number_immediate(part_off_ex) : 0;
 		  use_msb = use_lsb;
 		  use_msb -= use_wid - 1;
 	    }
@@ -1145,6 +1177,7 @@ static void force_link_rval(ivl_statement_t net, ivl_expr_t rval)
 		          ivl_signal_basename(lsig), use_lsb);
 	    }
 	    vvp_errors += 1;
+	    return;
       }
 
 	/* At least for now, only handle force to fixed words of an array. */
@@ -1203,9 +1236,17 @@ static void force_link_rval(ivl_statement_t net, ivl_expr_t rval)
 	    use_rword = 0;
       }
 
-      fprintf(vvp_out, "    %s/link", command_name);
-      fprintf(vvp_out, " v%p_%lu", lsig, use_lword);
-      fprintf(vvp_out, ", v%p_%lu;\n", rsig, use_rword);
+      if (rhs_offset) {
+            // A structural select keeps routing updates after the initial
+            // evaluation, just as a direct link does for the low bits.
+            fprintf(vvp_out, "L_%p/link .part v%p_%lu, %u, %u;\n",
+                    net, rsig, use_rword, rhs_offset, ivl_signal_width(lsig));
+            fprintf(vvp_out, "    %s/link v%p_%lu, L_%p/link;\n",
+                    command_name, lsig, use_lword, net);
+      } else {
+            fprintf(vvp_out, "    %s/link v%p_%lu, v%p_%lu;\n",
+                    command_name, lsig, use_lword, rsig, use_rword);
+      }
 }
 
 static int show_stmt_cassign(ivl_statement_t net)

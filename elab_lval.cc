@@ -306,7 +306,10 @@ NetAssign_*PEIdent::elaborate_lval_var_(Design *des, NetScope *scope,
 	// If we find that the matched variable is a packed struct,
 	// then we can handled it with the net_packed_member_ method.
       if (reg->struct_type() && !member_path.empty()) {
-	    elaborate_lval_net_packed_member_(des, scope, lv, member_path, is_force);
+	    if (!elaborate_lval_net_packed_member_(des, scope, lv, member_path, is_force)) {
+		  delete lv;
+		  return nullptr;
+	    }
 	    return lv;
       }
 
@@ -1322,7 +1325,7 @@ NetAssign_* PEIdent::elaborate_lval_net_class_member_(Design*des, NetScope*scope
  * work out the part select that the member_path represents.
  */
 bool PEIdent::elaborate_lval_net_packed_member_(Design*des, NetScope*scope,
-						NetAssign_*lv,
+						NetAssign_*&lv,
 						pform_name_t member_path,
 						bool is_force) const
 {
@@ -1336,366 +1339,24 @@ bool PEIdent::elaborate_lval_net_packed_member_(Design*des, NetScope*scope,
       const NetNet*reg = lv->sig();
       ivl_assert(*this, reg);
 
-      const netstruct_t*struct_type = reg->struct_type();
-      ivl_assert(*this, struct_type);
-      if (debug_elaborate) {
-	    cerr << get_fileline() << ": PEIdent::elaborate_lval_net_packed_member_: "
-		 << "Type=" << *struct_type
-		 << endl;
-      }
+      const auto&base_index = std::next(path_.name.rbegin(), member_path.size())->index;
+      packed_member_select_t member;
+      if (!resolve_packed_member(this, des, scope, reg, member_path, true, member)
+          || !locate_packed_struct_member(this, des, scope, reg, base_index, member))
+            return false;
 
-      if (! struct_type->packed()) {
-	    cerr << get_fileline() << ": sorry: Only packed structures "
-		 << "are supported in l-value." << endl;
-	    des->errors += 1;
-	    return false;
-      }
-
-	// Looking for the base name. We need that to know about
-	// indices we may need to apply. This is to handle the case
-	// that the base is an array of structs, and not just a
-	// struct.
-      pform_name_t::const_reverse_iterator name_idx = path_.name.rbegin();
-      for (size_t idx = 1 ; idx < member_path.size() ; idx += 1)
-	    ++ name_idx;
-      if (name_idx->name != peek_head_name(member_path)) {
-	    cerr << get_fileline() << ": internal error: "
-		 << "name_idx=" << name_idx->name
-		 << ", expecting member_name=" << peek_head_name(member_path)
-		 << endl;
-	    des->errors += 1;
-	    return false;
-      }
-      ivl_assert(*this, name_idx->name == peek_head_name(member_path));
-      ++ name_idx;
-      const name_component_t&name_base = *name_idx;
-
-	// These make up the "part" select that is the equivilent of
-	// following the member path through the nested structs. To
-	// start with, the off[set] is zero, and use_width is the
-	// width of the entire variable. The first member_comp is at
-	// some offset within the variable, and will have a reduced
-	// width. As we step through the member_path the off
-	// increases, and use_width shrinks.
-      unsigned long off = 0;
-      unsigned long use_width = struct_type->packed_width();
-      ivl_type_t member_type;
-      bool is_part_select = false;
-
-      pform_name_t completed_path;
-      do {
-	    const name_component_t member_comp = member_path.front();
-	    const perm_string&member_name = member_comp.name;
-
-	    if (debug_elaborate) {
-		  cerr << get_fileline() << ": PEIdent::elaborate_lval_net_packed_member_: "
-		       << "Processing member_comp=" << member_comp
-		       << " (completed_path=" << completed_path << ")"
-		       << endl;
-	    }
-
-	      // This is a packed member, so the name is of the form
-	      // "a.b[...].c[...]" which means that the path_ must have at
-	      // least 2 components. We are processing "c[...]" at that
-	      // point (otherwise known as member_name) and we have a
-	      // reference to it in member_comp.
-
-	      // The member_path is the members we want to follow for the
-	      // variable. For example, main[N].a.b may have main[N] as the
-	      // base_name, and member_path=a.b. The member_name is the
-	      // start of the member_path, and is "a". The member_name
-	      // should be a member of the struct_type type.
-
-	      // Calculate the offset within the packed structure of the
-	      // member, and any indices. We will add in the offset of the
-	      // struct into the packed array later. Note that this works
-	      // for packed unions as well (although the offset will be 0
-	      // for union members).
-	    unsigned long tmp_off;
-	    const netstruct_t::member_t* member = struct_type->packed_member(member_name, tmp_off);
-
-	    if (member == 0) {
-		  cerr << get_fileline() << ": error: Member " << member_name
-		       << " is not a member of struct type of "
-		       << reg->name()
-		       << "." << completed_path << endl;
-		  des->errors += 1;
-		  return false;
-	    }
-	    if (debug_elaborate) {
-		  cerr << get_fileline() << ": PEIdent::elaborate_lval_net_packed_member_: "
-		       << "Member type: " << *(member->net_type)
-		       << endl;
-	    }
-
-	    off += tmp_off;
-	    ivl_assert(*this, use_width >= (unsigned long)member->net_type->packed_width());
-	    use_width = member->net_type->packed_width();
-
-	      // At this point, off and use_width are the part select
-	      // expressed by the member_comp, which is a member of the
-	      // struct. We can further refine the part select with any
-	      // indices that might be present.
-
-	      // Get the index component type. At this point, we only
-	      // support bit select or none.
-	    index_component_t::ctype_t use_sel = index_component_t::SEL_NONE;
-	    if (!member_comp.index.empty())
-		  use_sel = member_comp.index.back().sel;
-
-	    if (use_sel != index_component_t::SEL_NONE
-		&& use_sel != index_component_t::SEL_BIT
-		&& use_sel != index_component_t::SEL_PART) {
-		  cerr << get_fileline() << ": sorry: Assignments to part selects of "
-			"a struct member are not yet supported." << endl;
-		  des->errors += 1;
-		  return false;
-	    }
-
-	    member_type = member->net_type;
-
-	    if (const netvector_t*mem_vec = dynamic_cast<const netvector_t*>(member->net_type)) {
-		    // If the member type is a netvector_t, then it is a
-		    // vector of atom or scaler objects. For example, if the
-		    // l-value expression is "foo.member[1][2]",
-		    // then the member should be something like:
-		    //    ... logic [h:l][m:n] member;
-		    // There should be index expressions index the vector
-		    // down, but there doesn't need to be all of them. We
-		    // can, for example, be selecting a part of the vector.
-
-		    // We only need to process this if there are any
-		    // index expressions. If not, then the packed
-		    // vector can be handled atomically.
-
-		    // In any case, this should be the tail of the
-		    // member_path, because the array element of this
-		    // kind of array cannot be a struct.
-		  if (!member_comp.index.empty()) {
-			  // These are the dimensions defined by the type
-			const netranges_t&mem_packed_dims = mem_vec->packed_dims();
-
-			if (member_comp.index.size() > mem_packed_dims.size()) {
-			      cerr << get_fileline() << ": error: "
-				   << "Too many index expressions for member." << endl;
-			      des->errors += 1;
-			      return false;
-			}
-
-			  // Evaluate all but the last index expression, into prefix_indices.
-			list<long>prefix_indices;
-			bool rc = evaluate_index_prefix(des, scope, prefix_indices, member_comp.index);
-			ivl_assert(*this, rc);
-
-			if (debug_elaborate) {
-			      cerr << get_fileline() << ": PEIdent::elaborate_lval_net_packed_member_: "
-				   << "prefix_indices.size()==" << prefix_indices.size()
-				   << ", mem_packed_dims.size()==" << mem_packed_dims.size()
-				   << " (netvector_t context)"
-				   << endl;
-			}
-
-			long tail_off = 0;
-			unsigned long tail_wid = 0;
-			rc = calculate_part(this, des, scope, member_comp.index.back(), tail_off, tail_wid);
-			ivl_assert(*this, rc);
-
-			if (debug_elaborate) {
-			      cerr << get_fileline() << ": PEIdent::elaborate_lval_net_packed_member_: "
-				   << "calculate_part for tail returns tail_off=" << tail_off
-				   << ", tail_wid=" << tail_wid
-				   << endl;
-			}
-
-			  // Now use the prefix_to_slice function to calculate the
-			  // offset and width of the addressed slice of the member.
-			long loff;
-			unsigned long lwid;
-			if (!prefix_to_slice(mem_packed_dims, prefix_indices, tail_off, loff, lwid)) {
-			      if (warn_ob_select) {
-				    cerr << get_fileline() << ": warning: "
-					 << "L-value select of member " << member_name
-					 << " is out of range and is ignored." << endl;
-			      }
-			      lv->set_part(new NetEConst(verinum(verinum::Vx)), lwid * tail_wid);
-			      return true;
-			}
-
-			if (debug_elaborate) {
-			      cerr << get_fileline() << ": PEIdent::elaborate_lval_net_packed_member_: "
-				   << "Calculate loff=" << loff << " lwid=" << lwid
-				   << " tail_off=" << tail_off << " tail_wid=" << tail_wid
-				   << " off=" << off << " use_width=" << use_width
-				   << endl;
-			}
-
-			off += loff;
-			use_width = lwid * tail_wid;
-			is_part_select = true;
-		  }
-
-		    // The netvector_t only has atom elements, to
-		    // there is no next struct type.
-		  struct_type = 0;
-
-	    } else if (const netparray_t*array = dynamic_cast<const netparray_t*> (member->net_type)) {
-		    // If the member is a parray, then the elements
-		    // are themselves packed object, including
-		    // possibly a struct. Handle this by taking the
-		    // part select of the current part of the
-		    // variable, then stepping to the element type to
-		    // possibly iterate through more of the member_path.
-
-		  ivl_assert(*this, array->packed());
-
-		  if (member_comp.index.empty()) {
-			struct_type = 0;
-			continue;
-		  }
-
-		    // These are the dimensions defined by the type
-		  const netranges_t&mem_packed_dims = array->static_dimensions();
-
-		  if (member_comp.index.size() > mem_packed_dims.size()) {
-			cerr << get_fileline() << ": error: "
-			     << "Too many index expressions for member "
-			     << member_name << "." << endl;
-			des->errors += 1;
-			return false;
-		  }
-
-		    // Evaluate all but the last index expression, into prefix_indices.
-		  list<long>prefix_indices;
-		  bool rc = evaluate_index_prefix(des, scope, prefix_indices, member_comp.index);
-		  ivl_assert(*this, rc);
-
-		  if (debug_elaborate) {
-			cerr << get_fileline() << ": PEIdent::elaborate_lval_net_packed_member_: "
-			     << "prefix_indices.size()==" << prefix_indices.size()
-			     << ", mem_packed_dims.size()==" << mem_packed_dims.size()
-			     << " (netparray_t context)"
-			     << endl;
-		  }
-
-		    // Evaluate the last index expression into a constant long.
-		  NetExpr*texpr = elab_and_eval(des, scope, member_comp.index.back().msb, -1, true);
-		  long tmp;
-		  if (texpr == 0 || !eval_as_long(tmp, texpr)) {
-			cerr << get_fileline() << ": error: "
-			     << "Array index expressions for member " << member_name
-			     << " must be constant here." << endl;
-			des->errors += 1;
-			return false;
-		  }
-
-		  delete texpr;
-
-		    // Now use the prefix_to_slice function to calculate the
-		    // offset and width of the addressed slice of the member.
-		  long loff;
-		  unsigned long lwid;
-		  bool in_range = prefix_to_slice(mem_packed_dims, prefix_indices, tmp, loff, lwid);
-
-		  ivl_type_t element_type = array->element_type();
-		  long element_width = element_type->packed_width();
-		  if (!in_range) {
-			if (warn_ob_select) {
-			      cerr << get_fileline() << ": warning: "
-				   << "L-value select of member " << member_name
-				   << " is out of range and is ignored." << endl;
-			}
-			lv->set_part(new NetEConst(verinum(verinum::Vx)), lwid * element_width);
-			return true;
-		  }
-		  if (debug_elaborate) {
-			cerr << get_fileline() << ": PEIdent::elaborate_lval_net_packed_member_: "
-			     << "parray subselection loff=" << loff
-			     << ", lwid=" << lwid
-			     << ", element_width=" << element_width
-			     << endl;
-		  }
-
-		    // The width and offset calculated from the
-		    // indices is actually in elements, and not
-		    // bits.
-		  off += loff * element_width;
-		  use_width = lwid * element_width;
-
-		    // To move on to the next component in the member
-		    // path, get the element type. For example, for
-		    // the path a.b[1].c, we are processing b[1] here,
-		    // and the element type should be a netstruct_t
-		    // that will wind up containing the member c.
-		  struct_type = dynamic_cast<const netstruct_t*> (element_type);
-
-	    } else if (const netstruct_t*tmp_struct = dynamic_cast<const netstruct_t*> (member->net_type)) {
-		    // If the member is itself a struct, then get
-		    // ready to go on to the next iteration.
-		  struct_type = tmp_struct;
-
-	    } else if (const netenum_t*tmp_enum = dynamic_cast<const netenum_t*> (member->net_type)) {
-		    // If the element is an enum, then we don't have
-		    // anything special to do.
-		  if (debug_elaborate) {
-			cerr << get_fileline() << ": PEIdent::elaborate_lval_net_packed_member_: "
-			     << "Tail element is an enum: " << *tmp_enum
-			     << endl;
-		  }
-		  struct_type = 0;
-
-	    } else {
-		    // Unknown type?
-		  cerr << get_fileline() << ": internal error: "
-		       << "Unexpected member type? " << *(member->net_type)
-		       << endl;
-		  des->errors += 1;
-		  return false;
-	    }
-
-	      // Complete this component of the path, mark it
-	      // completed, and set up for the next component.
-	    completed_path .push_back(member_comp);
-	    member_path.pop_front();
-
-      } while (!member_path.empty() && struct_type != 0);
-
-      if (debug_elaborate) {
-	    cerr << get_fileline() << ": PEIdent::elaborate_lval_net_packed_member_: "
-		 << "After processing member_path, "
-		 << "off=" << off
-		 << ", use_width=" << use_width
-		 << ", completed_path=" << completed_path
-		 << ", member_path=" << member_path
-		 << endl;
-      }
-
-	// The dimensions in the expression must match the
-	// dimensions that are declared for the variable. For example,
-	// if foo is a packed array of struct, then this expression
-	// must be "b[n][m]" with the right number of dimensions to
-	// match the declaration of "b".
-	// Note that one of the packed dimensions is the packed struct
-	// itself.
-      ivl_assert(*this, name_base.index.size()+1 == (reg->unpacked_dimensions() + reg->packed_dimensions()));
-
-	// Generate an expression that takes the input array of
-	// expressions and generates a canonical offset into the
-	// packed array.
-      NetExpr*packed_base = 0;
-      if (reg->packed_dimensions() > 1) {
-	    list<index_component_t>tmp_index = name_base.index;
-	    index_component_t member_select;
-	    member_select.sel = index_component_t::SEL_BIT;
-	    member_select.msb = new PENumber(new verinum(off));
-	    tmp_index.push_back(member_select);
-	    packed_base = collapse_array_indices(des, scope, reg, tmp_index);
-      }
-
-      long tmp;
-      if (packed_base && eval_as_long(tmp, packed_base)) {
-	    off = tmp;
-	    delete packed_base;
-	    packed_base = 0;
+      const auto use_width = member.width;
+      const auto pad_msb = member.pad_msb;
+      const auto pad_lsb = member.pad_lsb;
+      const auto member_type = member.type;
+      const bool is_part_select = member.indexed;
+      if (!use_width) {
+            if (warn_ob_select) {
+                  cerr << get_fileline() << ": warning: L-value select of member "
+                       << member_path << " is out of range and is ignored." << endl;
+            }
+            lv->set_part(new NetEConst(verinum(verinum::Vx)), member.total_width());
+            return true;
       }
 
       if ((reg->type()==NetNet::UNRESOLVED_WIRE) && !is_force) {
@@ -1705,22 +1366,31 @@ bool PEIdent::elaborate_lval_net_packed_member_(Design*des, NetScope*scope,
 	    return false;
       }
 
-      if (packed_base == 0) {
-	    NetExpr *base = new NetEConst(verinum(off));
-	    if (is_part_select) {
-		  lv->set_part(base, member_type, use_width);
-	    } else {
-		  lv->set_part(base, member_type);
-	    }
-	    return true;
+      NetExpr*base = new NetEConst(verinum(member.offset));
+      if (!is_part_select) {
+            lv->set_part(base, member_type);
+            return true;
       }
+      lv->set_part(base, member_type, use_width);
 
-	// Oops, packed_base is not fully evaluated, so I don't know
-	// yet what to do with it.
-      cerr << get_fileline() << ": internal error: "
-	   << "I don't know how to handle this index expression? " << *packed_base << endl;
-      ivl_assert(*this, 0);
-      return false;
+      // Retain the full RHS width. Discarded pieces have a canonical
+      // offset outside the word, so no target can mistake them for an
+      // adjacent member. Reuse the word only for the actual write.
+      auto padding = [&](unsigned long width) {
+            NetAssign_*pad = new NetAssign_(lv->sig());
+            if (lv->word())
+                  pad->set_word(new NetEConst(verinum(0UL)));
+            pad->set_part(new NetEConst(verinum(reg->vector_width())), member_type, width);
+            return pad;
+      };
+      if (pad_msb)
+            lv->more = padding(pad_msb);
+      if (pad_lsb) {
+            NetAssign_*low = padding(pad_lsb);
+            low->more = lv;
+            lv = low;
+      }
+      return true;
 }
 
 NetAssign_* PENumber::elaborate_lval(Design*des, NetScope*, bool, bool, bool) const

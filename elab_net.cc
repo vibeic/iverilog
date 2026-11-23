@@ -632,6 +632,7 @@ NetNet* PEIdent::elaborate_lnet_common_(Design*des, NetScope*scope,
 
       // Default part select is the entire word.
       unsigned midx = sig->vector_width()-1, lidx = 0;
+      unsigned pad_msb = 0, pad_lsb = 0;
       // The default word select is the first.
       long widx = 0;
       // Set this to true if we calculate the word index. This is
@@ -749,9 +750,25 @@ NetNet* PEIdent::elaborate_lnet_common_(Design*des, NetScope*scope,
 			     << member_path << endl;
 		  }
 
-		  if (!elaborate_lnet_packed_member_(des, scope, sig, base_path,
-						     member_path, midx, lidx))
-			return nullptr;
+                  packed_member_select_t member;
+                  if (!resolve_packed_member(this, des, scope, sig, member_path, false, member)
+                      || !locate_packed_struct_member(this, des, scope, sig, path_tail.index, member))
+                        return nullptr;
+
+                  if (!member.width) {
+                        if (warn_ob_select)
+                              cerr << get_fileline() << ": warning: Continuous assignment to member "
+                                   << member_path << " is out of range and is ignored." << endl;
+                        const auto*type = new netvector_t(sig->data_type(), member.total_width()-1, 0);
+                        auto*discard = new NetNet(scope, scope->local_symbol(), NetNet::WIRE, type);
+                        discard->local_flag(true);
+                        discard->set_line(*this);
+                        return discard;
+                  }
+                  lidx = member.offset;
+                  midx = lidx + member.width - 1;
+                  pad_msb = member.pad_msb;
+                  pad_lsb = member.pad_lsb;
 
 	    } else if (path_tail.index.size() > sig->unpacked_dimensions()) {
 
@@ -786,7 +803,8 @@ NetNet* PEIdent::elaborate_lnet_common_(Design*des, NetScope*scope,
 	    }
       }
 
-      unsigned subnet_wid = midx-lidx+1;
+      unsigned part_wid = min<unsigned>(midx, sig->vector_width()-1) - lidx + 1;
+      unsigned subnet_wid = midx-lidx+1 + pad_msb + pad_lsb;
 
 	/* Check if the l-value bits are double-driven. */
 
@@ -838,7 +856,7 @@ NetNet* PEIdent::elaborate_lnet_common_(Design*des, NetScope*scope,
 	   whole signal at offset zero. A select with the same width
 	   can still be offset and extend beyond the signal. */
 
-      if (subnet_wid != sig->vector_width() || lidx != 0) {
+      if (part_wid != sig->vector_width() || lidx != 0 || subnet_wid != part_wid) {
 	      /* If we are processing a tran or inout, then the
 		 partselect is bi-directional. Otherwise, it is a
 		 Part-to-Vector select. */
@@ -862,7 +880,6 @@ NetNet* PEIdent::elaborate_lnet_common_(Design*des, NetScope*scope,
 	      // Keep the full l-value width for sizing the r-value, but
 	      // connect only the bits that fit in the destination. The
 	      // part-to-vector devices require an in-range input width.
-	    unsigned part_wid = min<unsigned>(subnet_wid, sig->vector_width()-lidx);
 	    NetNet*part_sig = subsig;
 	    if (part_wid < subnet_wid) {
 		  const netvector_t*part_vec = new netvector_t(sig->data_type(),
@@ -873,13 +890,13 @@ NetNet* PEIdent::elaborate_lnet_common_(Design*des, NetScope*scope,
 		  part_sig->set_line(*this);
 		  if (bidirectional_flag) {
 			NetTran*trim = new NetTran(scope, scope->local_symbol(),
-			                            subnet_wid, part_wid, 0);
+			                            subnet_wid, part_wid, pad_lsb);
 			trim->set_line(*this);
 			des->add_node(trim);
 			connect(trim->pin(0), subsig->pin(0));
 			connect(trim->pin(1), part_sig->pin(0));
 		  } else {
-			NetPartSelect*trim = new NetPartSelect(subsig, 0, part_wid,
+			NetPartSelect*trim = new NetPartSelect(subsig, pad_lsb, part_wid,
 			                                     NetPartSelect::VP);
 			trim->set_line(*this);
 			des->add_node(trim);
@@ -909,141 +926,6 @@ NetNet* PEIdent::elaborate_lnet_common_(Design*des, NetScope*scope,
       }
 
       return sig;
-}
-
-bool PEIdent::elaborate_lnet_packed_member_(Design*des, NetScope*scope,
-					    const NetNet*sig,
-					    const pform_name_t&base_path,
-					    const pform_name_t&member_path,
-					    unsigned&midx, unsigned&lidx) const
-{
-      const netstruct_t*struct_type = sig->struct_type();
-      ivl_assert(*this, struct_type);
-
-      unsigned long member_off = 0;
-      unsigned long member_width = sig->vector_width();
-
-	// Might be an array of structs, like a.b[N].x.y. (A packed
-	// array.) Handle that here by taking a part select that
-	// reflects the array index.
-      if (sig->packed_dimensions() > 1) {
-	    list<index_component_t>tmp_index = base_path.back().index;
-	    index_component_t member_select;
-	    member_select.sel = index_component_t::SEL_BIT;
-	    member_select.msb = new PENumber(new verinum(member_off));
-	    tmp_index.push_back(member_select);
-	    NetExpr*packed_base = collapse_array_indices(des, scope, sig, tmp_index);
-	    if (debug_elaborate) {
-		  cerr << get_fileline() << ": " << __func__ << ": "
-		       << "packed_base=" << *packed_base
-		       << endl;
-	    }
-
-	    long tmp;
-	    if (packed_base && eval_as_long(tmp, packed_base)) {
-		  member_off = tmp;
-		  member_width = struct_type->packed_width();
-		  delete packed_base;
-		  packed_base = 0;
-	    }
-
-	      // Only support constant dimensions here.
-	    ivl_assert(*this, packed_base == 0);
-      }
-
-	// Now run through the member names, possibly nested, to take
-	// further part selects reflected by the member name. So for
-	// example, (.x.y) member x has an offset and width within the
-	// containing vector, and member y an offset and width within
-	// that.
-      pform_name_t use_path = member_path;
-
-      while (! use_path.empty()) {
-	    const name_component_t member_comp = use_path.front();
-	    const perm_string&member_name = member_comp.name;
-
-	    unsigned long tmp_off;
-
-	    const struct netstruct_t::member_t*member = struct_type->packed_member(member_name, tmp_off);
-
-	    if(!member) {
-		  cerr << get_fileline() << ": error: missing element " << path() << endl;
-		  des->errors += 1;
-		  return false;
-	    }
-
-	    use_path.pop_front();
-
-	    member_off += tmp_off;
-	    member_width = member->net_type->packed_width();
-
-	    if (const netstruct_t*tmp_struct = dynamic_cast<const netstruct_t*> (member->net_type)) {
-		  struct_type = tmp_struct;
-	    } else {
-		  struct_type = 0;
-		  assert (use_path.empty());
-	    }
-      }
-
-	// Look for part selects on the final member. For example if
-	// the path is a.b.x.y[3:0], the end of the member_path will
-	// have an index that needs to be handled.
-	// For now, assume there is unly a single part/bit select, and
-	// assume it's constant.
-      if (member_path.back().index.size() > 0) {
-	    list<index_component_t>tmp_index = member_path.back().index;
-	    if (debug_elaborate) {
-		  cerr << get_fileline() << ": " << __func__ << ": "
-		       << "Process trailing bit/part select. "
-		       << "index.size()=" << tmp_index.size()
-		       << endl;
-	    }
-	    ivl_assert(*this, tmp_index.size() == 1);
-	    const index_component_t&tail_sel = tmp_index.back();
-	    ivl_assert(*this, tail_sel.sel == index_component_t::SEL_PART ||
-			      tail_sel.sel == index_component_t::SEL_BIT ||
-			      tail_sel.sel == index_component_t::SEL_IDX_UP ||
-			      tail_sel.sel == index_component_t::SEL_IDX_DO);
-	    long tmp_off;
-	    unsigned long tmp_wid;
-	    bool rc = calculate_part(this, des, scope, tail_sel, tmp_off, tmp_wid);
-	    ivl_assert(*this, rc);
-	    member_off += tmp_off;
-	    member_width = tmp_wid;
-      }
-
-      if (debug_elaborate) {
-	    cerr << get_fileline() << ": " << __func__ << ": "
-		 << "Final, calculated member " << member_path
-		 << " offset=" << member_off
-		 << " width=" << member_width
-		 << endl;
-      }
-
-	// Rewrite a member select of a packed structure as a
-	// part select of the base variable.
-      lidx = member_off;
-      midx = lidx + member_width - 1;
-
-	// Elaborate an expression from the packed indices and
-	// the member offset (into the structure) to get a
-	// canonical expression into the packed signal vector.
-      if (sig->packed_dimensions() > 1) {
-	    list<index_component_t>tmp_index = base_path.back().index;
-	    index_component_t member_select;
-	    member_select.sel = index_component_t::SEL_BIT;
-	    member_select.msb = new PENumber(new verinum(member_off));
-	    tmp_index.push_back(member_select);
-	    const NetExpr*packed_base = collapse_array_indices(des, scope, sig, tmp_index);
-
-	    if (debug_elaborate) {
-		  cerr << get_fileline() << ": PEIdent::elaborate_lnet_packed_member_: "
-		       << "packed_base=" << *packed_base
-		       << ", member_off=" << member_off << endl;
-	    }
-      }
-
-      return true;
 }
 
 /*

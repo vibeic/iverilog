@@ -228,9 +228,28 @@ extern NetExpr*condition_reduce(NetExpr*expr);
  */
 extern NetNet*crop_to_width(Design*des, NetNet*n, unsigned w);
 
-extern bool calculate_part(const LineInfo*li, Design*des, NetScope*scope,
-			   const index_component_t&index,
-			   long&off, unsigned long&wid);
+// A packed member selection in coordinates relative to its containing struct.
+// Padding is part of the selected value, but never refers to storage.
+struct packed_member_select_t {
+      ivl_type_t type = nullptr;
+      unsigned long offset = 0;
+      unsigned long width = 0;
+      unsigned long pad_msb = 0;
+      unsigned long pad_lsb = 0;
+      bool indexed = false;
+      unsigned long total_width() const { return width + pad_msb + pad_lsb; }
+};
+
+extern bool resolve_packed_member(const LineInfo*li, Design*des, NetScope*scope,
+                                  const NetNet*net, const pform_name_t&path,
+                                  bool procedural_lval, packed_member_select_t&sel);
+
+// Apply a constant packed-array element index to the resolved member.
+// The supplied base indices include any leading unpacked dimensions.
+extern bool locate_packed_struct_member(const LineInfo*li, Design*des, NetScope*scope,
+                                        const NetNet*net,
+                                        const std::list<index_component_t>&base_index,
+                                        packed_member_select_t&sel);
 
 /*
  * These functions generate an equation to normalize an expression using
@@ -572,9 +591,6 @@ extern void collapse_partselect_pv_to_concat(Design*des, NetNet*sig);
 extern bool evaluate_index_prefix(Design*des, NetScope*scope,
 				  std::list<long>&prefix_indices,
 				  const std::list<index_component_t>&indices);
-
-extern NetExpr*collapse_array_indices(Design*des, NetScope*scope, const NetNet*net,
-				      const std::list<index_component_t>&indices);
 
 extern NetExpr*collapse_array_exprs(Design*des, NetScope*scope,
 				    const LineInfo*loc, const NetNet*net,
