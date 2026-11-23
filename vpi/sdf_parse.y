@@ -87,6 +87,17 @@ static char* local_condition_name(char*text)
       return unescape_identifier(text);
 }
 
+static char* timing_port_name(struct interconnect_port_s port)
+{
+      char* local = local_condition_name(port.name);
+      if (!local || !port.has_index) return local;
+      size_t size = strlen(local) + 16;
+      char* selected = malloc(size);
+      snprintf(selected, size, "%s[%d]", local, port.index);
+      free(local);
+      return selected;
+}
+
 /* Match the compiler's source identity without evaluating the condition.
    Leading space distinguishes expression keys from all identifier names.
    Length-delimited names and binary nodes preserve operand order and grouping.
@@ -630,12 +641,12 @@ tchk_def
 
 /* Retain raw escapes until the local-name/hierarchy check has run. */
 scalar_tchk_port_spec
-  : hierarchical_identifier
-      { $$.vpi_edge = vpiNoEdge; $$.string_val = local_condition_name($1); }
-  | cond_edge_start hierarchical_identifier ')'
+  : port_interconnect
+      { $$.vpi_edge = vpiNoEdge; $$.string_val = timing_port_name($1); }
+  | cond_edge_start port_interconnect ')'
       { $$.vpi_edge = $1;
-        if ($1 == vpiNoEdge) { $$.string_val = 0; free($2); }
-        else $$.string_val = local_condition_name($2); }
+        if ($1 == vpiNoEdge) { $$.string_val = 0; free($2.name); }
+        else $$.string_val = timing_port_name($2); }
   ;
 
 scalar_port_tchk

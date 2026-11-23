@@ -1059,6 +1059,22 @@ static void emit_removal_checks(ivl_scope_t scope)
       }
 }
 
+static void emit_combined_timing_conditions(ivl_signal_t notifier,
+                                             ivl_signal_t stamp,
+                                             ivl_signal_t timecheck)
+{
+      if (!notifier && !stamp && !timecheck) return;
+      fprintf(vlog_out, ", ");
+      if (notifier) emit_id(ivl_signal_basename(notifier));
+      if (!stamp && !timecheck) return;
+      fprintf(vlog_out, ", ");
+      if (stamp) emit_id(ivl_signal_basename(stamp));
+      if (timecheck) {
+            fprintf(vlog_out, ", ");
+            emit_id(ivl_signal_basename(timecheck));
+      }
+}
+
 static void emit_recrem_checks(ivl_scope_t scope)
 {
       unsigned idx;
@@ -1077,10 +1093,9 @@ static void emit_recrem_checks(ivl_scope_t scope)
                                 ivl_recrem_data_condition_kind(check));
             fprintf(vlog_out, ", %.17e, %.17e", ivl_recrem_recovery_limit(check),
                     ivl_recrem_removal_limit(check));
-            if (notifier) {
-                  fprintf(vlog_out, ", ");
-                  emit_id(ivl_signal_basename(notifier));
-            }
+            emit_combined_timing_conditions(notifier,
+                                             ivl_recrem_timestamp_condition(check),
+                                             ivl_recrem_timecheck_condition(check));
             fprintf(vlog_out, ");\n");
       }
 }
@@ -1103,10 +1118,9 @@ static void emit_setuphold_checks(ivl_scope_t scope)
                                 ivl_setuphold_data_condition_kind(check));
             fprintf(vlog_out, ", %.17e, %.17e", ivl_setuphold_setup_limit(check),
                     ivl_setuphold_hold_limit(check));
-            if (notifier) {
-                  fprintf(vlog_out, ", ");
-                  emit_id(ivl_signal_basename(notifier));
-            }
+            emit_combined_timing_conditions(notifier,
+                                             ivl_setuphold_timestamp_condition(check),
+                                             ivl_setuphold_timecheck_condition(check));
             fprintf(vlog_out, ");\n");
       }
 }
