@@ -2000,8 +2000,8 @@ static int sdf_signed_split_setuphold(struct sdf_tchk_port_s data,
             if (kind == vpiHold) split_hold = check;
             if (kind == vpiSetupHold) combined = true;
       }
-      if (combined || !split_setup || !split_hold) return 0;
-      if (matches != 2 ||
+      if (combined) return 0;
+      if (!split_setup || !split_hold || matches != 2 ||
           !sdf_same_split_terminal(split_setup, split_hold, vpiTchkRefTerm) ||
           !sdf_same_split_terminal(split_setup, split_hold, vpiTchkDataTerm) ||
           vpi_handle(vpiTchkNotifier, split_setup) != vpi_handle(vpiTchkNotifier, split_hold) ||
