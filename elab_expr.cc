@@ -3366,70 +3366,252 @@ static NetExpr* check_for_enum_methods(const LineInfo*li,
       return sys_expr;
 }
 
-bool calculate_part(const LineInfo*li, Design*des, NetScope*scope,
-		    const index_component_t&index, long&off, unsigned long&wid)
+/*
+ * Resolve the constant indices of one packed struct member (or of a
+ * packed object reached through one) into the bits they select. The
+ * dims are the member's packed dimensions, most significant first, and
+ * elem_wid is the width of one element of the innermost dimension (1
+ * for a vector, the element width for a packed array of structs).
+ *
+ * All but the last index select single elements. The last one may be a
+ * bit, part ([m:l]) or indexed part (+:, -:) select of its dimension.
+ * Each index is interpreted against its own declared dimension, so
+ * ascending, descending and negative ranges select the same elements
+ * that they do on a standalone vector.
+ *
+ * On success, off and wid are the canonical offset (from the member's
+ * least significant bit) and width of the selected bits that lie within
+ * the member. pad_msb and pad_lsb count the selected bits that fall
+ * above and below the declared range: they are never mapped onto
+ * neighbouring bits. A select entirely outside the range returns wid 0
+ * and puts its whole width in pad_msb. A part select written against
+ * the direction of its dimension is an error, as on a standalone vector.
+ */
+static bool packed_member_slice(const LineInfo*li, Design*des, NetScope*scope,
+			 const netranges_t&dims, unsigned long elem_wid,
+			 const list<index_component_t>&index,
+			 unsigned long&off, unsigned long&wid,
+			 unsigned long&pad_msb, unsigned long&pad_lsb)
 {
-      if (index.sel == index_component_t::SEL_BIT_LAST) {
-	    cerr << li->get_fileline() << ": sorry: "
-		 << "Last element select expression "
-		 << "not supported." << endl;
-	    des->errors += 1;
-	    return false;
+      ivl_assert(*li, !index.empty() && index.size() <= dims.size());
+
+      vector<unsigned long> stride (dims.size());
+      unsigned long acc = elem_wid;
+      for (size_t idx = dims.size() ; idx > 0 ; idx -= 1) {
+	    stride[idx-1] = acc;
+	    acc *= dims[idx-1].width();
       }
 
-	// Evaluate the last index expression into a constant long.
-      NetExpr*texpr = elab_and_eval(des, scope, index.msb, -1, true);
-      long msb;
-      if (texpr == 0 || !eval_as_long(msb, texpr)) {
-	    cerr << li->get_fileline() << ": error: "
-		  "Array/part index expressions must be constant here." << endl;
-	    des->errors += 1;
-	    return false;
-      }
-
-      delete texpr;
-
-      long lsb = msb;
-      if (index.lsb) {
-	    texpr = elab_and_eval(des, scope, index.lsb, -1, true);
-	    if (texpr==0 || !eval_as_long(lsb, texpr)) {
+	// Position of an index within its dimension, counted from the
+	// least significant element. Out-of-range indices give positions
+	// below 0 or at/above the dimension width.
+      auto position = [](const netrange_t&dim, long index_value) {
+	    return dim.get_msb() >= dim.get_lsb() ? index_value - dim.get_lsb()
+						  : dim.get_lsb() - index_value;
+      };
+      auto eval_index = [&](PExpr*expr, long&value) {
+	    NetExpr*texpr = elab_and_eval(des, scope, expr, -1, true);
+	    bool ok = texpr && eval_as_long(value, texpr);
+	    delete texpr;
+	    if (!ok) {
 		  cerr << li->get_fileline() << ": error: "
-			"Array/part index expressions must be constant here." << endl;
+		       << "Array/part index expressions must be constant here." << endl;
+		  des->errors += 1;
+	    }
+	    return ok;
+      };
+
+      list<long> prefix;
+      if (!evaluate_index_prefix(des, scope, prefix, index))
+	    return false;
+
+      unsigned long base = 0;
+      bool prefix_in_range = true;
+      size_t dim_idx = 0;
+      for (long value : prefix) {
+	    long pos = position(dims[dim_idx], value);
+	    if (pos < 0 || pos >= (long)dims[dim_idx].width())
+		  prefix_in_range = false;
+	    else
+		  base += pos * stride[dim_idx];
+	    dim_idx += 1;
+      }
+
+      const netrange_t&dim = dims[dim_idx];
+      const index_component_t&tail = index.back();
+      bool ascending = dim.get_msb() < dim.get_lsb();
+      long left, right;
+      switch (tail.sel) {
+	  case index_component_t::SEL_BIT:
+	    if (!eval_index(tail.msb, left)) return false;
+	    right = left;
+	    break;
+	  case index_component_t::SEL_PART:
+	    if (!eval_index(tail.msb, left) || !eval_index(tail.lsb, right))
+		  return false;
+	    if (left != right && (left < right) != ascending) {
+		  cerr << li->get_fileline() << ": error: part select ["
+		       << left << ":" << right << "] is out of order." << endl;
 		  des->errors += 1;
 		  return false;
 	    }
-
-	    delete texpr;
+	    break;
+	  case index_component_t::SEL_IDX_UP:
+	  case index_component_t::SEL_IDX_DO: {
+		long start, count;
+		if (!eval_index(tail.msb, start) || !eval_index(tail.lsb, count))
+		      return false;
+		if (count <= 0) {
+		      cerr << li->get_fileline() << ": error: "
+			   << "Indexed part select width must be positive." << endl;
+		      des->errors += 1;
+		      return false;
+		}
+		long far = tail.sel == index_component_t::SEL_IDX_UP
+			 ? start + count - 1 : start - count + 1;
+		  // The left index is the one nearer the declared msb.
+		if ((far > start) == ascending) {
+		      left = start;
+		      right = far;
+		} else {
+		      left = far;
+		      right = start;
+		}
+		break;
+	  }
+	  default:
+	    cerr << li->get_fileline() << ": sorry: "
+		 << "Last element select expression not supported." << endl;
+	    des->errors += 1;
+	    return false;
       }
 
-      switch (index.sel) {
-	  case index_component_t::SEL_BIT:
-	    off = msb;
-	    wid = 1;
+      long pos_hi = position(dim, left);
+      long pos_lo = position(dim, right);
+      ivl_assert(*li, pos_hi >= pos_lo);
+      unsigned long dim_stride = stride[dim_idx];
+      unsigned long total = (pos_hi - pos_lo + 1) * dim_stride;
+      long last = dim.width() - 1;
+      if (!prefix_in_range || pos_lo > last || pos_hi < 0) {
+	    off = 0;
+	    wid = 0;
+	    pad_msb = total;
+	    pad_lsb = 0;
 	    return true;
+      }
+      long in_lo = max(pos_lo, 0L);
+      long in_hi = min(pos_hi, last);
+      off = base + in_lo * dim_stride;
+      wid = (in_hi - in_lo + 1) * dim_stride;
+      pad_lsb = (in_lo - pos_lo) * dim_stride;
+      pad_msb = (pos_hi - in_hi) * dim_stride;
+      return true;
+}
 
-	  case index_component_t::SEL_PART:
-	    off = lsb;
-	    if (msb >= lsb) {
-		  wid = msb - lsb + 1;
-	    } else {
-		  wid = lsb - msb + 1;
-	    }
-	    return true;
+/* Walk the member path once, independently of how the selection is used.
+ * An out-of-bounds element can still have a valid declared type and path;
+ * continue walking so the final type and RHS width are determined correctly.
+ */
+bool resolve_packed_member(const LineInfo*li, Design*des, NetScope*scope,
+                           const NetNet*net, const pform_name_t&path,
+                           bool procedural_lval, packed_member_select_t&sel)
+{
+      const netstruct_t*str = net->struct_type();
+      ivl_assert(*li, str && !path.empty());
+      if (!str->packed()) {
+            cerr << li->get_fileline() << ": sorry: Unpacked structures not supported here." << endl;
+            des->errors += 1;
+            return false;
+      }
 
-	  case index_component_t::SEL_IDX_UP:
-	    wid = lsb;
-	    off = msb;
-	    break;
+      bool missing_bits = false;
+      for (const auto&comp : path) {
+            unsigned long offset;
+            const auto*member = str ? str->packed_member(comp.name, offset) : nullptr;
+            if (!member) {
+                  cerr << li->get_fileline() << ": error: " << comp.name
+                       << " is not a member of a packed structure in " << path << "." << endl;
+                  des->errors += 1;
+                  return false;
+            }
+            sel.type = member->net_type;
+            sel.offset += offset;
+            sel.width = sel.type->packed_width();
+            sel.pad_msb = sel.pad_lsb = 0;
+            sel.indexed = !comp.index.empty();
+            str = dynamic_cast<const netstruct_t*>(sel.type);
+            if (!sel.indexed)
+                  continue;
 
-	  case index_component_t::SEL_IDX_DO:
-	    wid = lsb;
-	    off = msb - lsb + 1;
-	    break;
+            const auto tail = comp.index.back().sel;
+            if (procedural_lval && (tail == index_component_t::SEL_IDX_UP ||
+                                    tail == index_component_t::SEL_IDX_DO)) {
+                  cerr << li->get_fileline() << ": sorry: Assignments to part selects of "
+                       << "a struct member are not yet supported." << endl;
+                  des->errors += 1;
+                  return false;
+            }
+            const auto*array = dynamic_cast<const netparray_t*>(sel.type);
+            const netranges_t dims = array ? array->static_dimensions() : sel.type->slice_dimensions();
+            const unsigned long elem_wid = array ? array->element_type()->packed_width() : 1;
+            if (comp.index.size() > dims.size()) {
+                  cerr << li->get_fileline() << ": error: Too many index expressions for member "
+                       << comp.name << "." << endl;
+                  des->errors += 1;
+                  return false;
+            }
+            if (!packed_member_slice(li, des, scope, dims, elem_wid, comp.index,
+                                     offset, sel.width, sel.pad_msb, sel.pad_lsb))
+                  return false;
+            sel.offset += offset;
+            missing_bits |= sel.width == 0;
+            // Only a bit select through every dimension of a packed array
+            // can yield a struct with further named members.
+            str = (array && comp.index.size() == dims.size() && tail == index_component_t::SEL_BIT)
+                ? dynamic_cast<const netstruct_t*>(array->element_type()) : nullptr;
+      }
+      if (missing_bits) {
+            sel.pad_msb = sel.total_width();
+            sel.pad_lsb = sel.width = sel.offset = 0;
+      }
+      return true;
+}
 
-	  default:
-	    ivl_assert(*li, 0);
-	    break;
+bool locate_packed_struct_member(const LineInfo*li, Design*des, NetScope*scope,
+                                 const NetNet*net, const list<index_component_t>&base_index,
+                                 packed_member_select_t&sel)
+{
+      auto dims = net->packed_dims();
+      dims.pop_back(); // The last dimension is the flattened struct itself.
+      if (base_index.size() != net->unpacked_dimensions() + dims.size()) {
+            cerr << li->get_fileline() << ": error: Member access requires a single element of "
+                 << net->name() << "." << endl;
+            des->errors += 1;
+            return false;
+      }
+      if (dims.empty())
+            return true;
+
+      const list<index_component_t> indices(
+            std::next(base_index.begin(), net->unpacked_dimensions()), base_index.end());
+      for (const auto&idx : indices) {
+            if (idx.sel != index_component_t::SEL_BIT) {
+                  cerr << li->get_fileline() << ": error: Member access requires a single element of "
+                       << net->name() << "." << endl;
+                  des->errors += 1;
+                  return false;
+            }
+      }
+
+      unsigned long offset, width, high, low;
+      if (!packed_member_slice(li, des, scope, dims, net->struct_type()->packed_width(),
+                               indices, offset, width, high, low))
+            return false;
+      if (!width) {
+            sel.pad_msb = sel.total_width();
+            sel.pad_lsb = sel.width = sel.offset = 0;
+      } else {
+            sel.offset += offset;
       }
       return true;
 }
@@ -3446,16 +3628,6 @@ static NetExpr* check_for_struct_members(const LineInfo*li,
 					 const list<index_component_t>&base_index,
 					 pform_name_t member_path)
 {
-      const netstruct_t*struct_type = net->struct_type();
-      ivl_assert(*li, struct_type);
-
-      if (! struct_type->packed()) {
-	    cerr << li->get_fileline() << ": sorry: "
-		 << "Unpacked structures not supported here."
-		 << endl;
-	    des->errors += 1;
-	    return nullptr;
-      }
       const unsigned unpacked_dimensions = net->unpacked_dimensions();
 
       if (base_index.size() < unpacked_dimensions) {
@@ -3473,293 +3645,14 @@ static NetExpr* check_for_struct_members(const LineInfo*li,
       for (unsigned idx = 0; idx < unpacked_dimensions; idx += 1)
             packed_base_index.pop_front();
 
-	// These make up the "part" select that is the equivilent of
-	// following the member path through the nested structs. To
-	// start with, the off[set] is zero, and use_width is the
-	// width of the entire variable. The first member_comp is at
-	// some offset within the variable, and will have a reduced
-	// width. As we step through the member_path the off
-	// increases, and use_width shrinks.
-      unsigned long off = 0;
-      unsigned long use_width = struct_type->packed_width();
+      packed_member_select_t member;
+      if (!resolve_packed_member(li, des, scope, net, member_path, false, member))
+            return nullptr;
 
-      pform_name_t completed_path;
-      ivl_type_t member_type = 0;
-      do {
-	    const name_component_t member_comp = member_path.front();
-	    const perm_string&member_name = member_comp.name;
-
-	    if (debug_elaborate) {
-		  cerr << li->get_fileline() << ": check_for_struct_members: "
-		       << "Processing member_comp=" << member_comp
-		       << " (completed_path=" << completed_path << ")"
-		       << endl;
-	    }
-
-	      // Calculate the offset within the packed structure of the
-	      // member, and any indices. We will add in the offset of the
-	      // struct into the packed array later. Note that this works
-	      // for packed unions as well (although the offset will be 0
-	      // for union members).
-	    unsigned long tmp_off;
-	    const netstruct_t::member_t* member = struct_type->packed_member(member_name, tmp_off);
-
-	    if (member == 0) {
-		  cerr << li->get_fileline() << ": error: Member " << member_name
-		       << " is not a member of struct type of "
-		       << net->name()
-		       << "." << completed_path << endl;
-		  des->errors += 1;
-		  return nullptr;
-	    }
-	    member_type = member->net_type;
-	    if (debug_elaborate) {
-		  cerr << li->get_fileline() << ": check_for_struct_members: "
-		       << "Member type: " << *member_type
-		       << " (" << typeid(*member_type).name() << ")"
-		       << endl;
-	    }
-
-	    off += tmp_off;
-	    ivl_assert(*li, use_width >= (unsigned long)member_type->packed_width());
-	    use_width = member_type->packed_width();
-
-	      // At this point, off and use_width are the part select
-	      // expressed by the member_comp, which is a member of the
-	      // struct. We can further refine the part select with any
-	      // indices that might be present.
-
-	    if (const netstruct_t*tmp_struct = dynamic_cast<const netstruct_t*>(member_type)) {
-		    // If the member is itself a struct, then get
-		    // ready to go on to the next iteration.
-		  struct_type = tmp_struct;
-
-	    } else if (const netenum_t*tmp_enum = dynamic_cast<const netenum_t*> (member_type)) {
-
-		    // If the element is an enum, then we only need to check if
-		    // there is a part select for it
-		  if (debug_elaborate) {
-			cerr << li->get_fileline() << ": check_for_struct_members: "
-			     << "Tail element is an enum" << *tmp_enum
-			     << endl;
-		  }
-		  struct_type = 0;
-
-		  if (!member_comp.index.empty()) {
-
-			if (member_comp.index.size() > 1) {
-			      cerr << li->get_fileline() << ": error: "
-				   << "Too many index expressions for enum member." << endl;
-			      des->errors += 1;
-			      return nullptr;
-			}
-
-			long tail_off = 0;
-			unsigned long tail_wid = 0;
-			bool rc = calculate_part(li, des, scope, member_comp.index.back(), tail_off, tail_wid);
-			if (! rc) return nullptr;
-
-			off += tail_off;
-			use_width = tail_wid;
-		  }
-
-	    } else if (const netvector_t*mem_vec = dynamic_cast<const netvector_t*>(member_type)) {
-
-		  if (debug_elaborate) {
-			cerr << li->get_fileline() << ": check_for_struct_members: "
-			     << "member_comp=" << member_comp
-			     << " has " << member_comp.index.size() << " indices."
-			     << endl;
-		  }
-
-		    // If the member type is a netvector_t, then it is a
-		    // vector of atom or scaler objects. For example, if the
-		    // l-value expression is "foo.member[1][2]",
-		    // then the member should be something like:
-		    //    ... logic [h:l][m:n] member;
-		    // There should be index expressions index the vector
-		    // down, but there doesn't need to be all of them. We
-		    // can, for example, be selecting a part of the vector.
-
-		    // We only need to process this if there are any
-		    // index expressions. If not, then the packed
-		    // vector can be handled atomically.
-
-		    // In any case, this should be the tail of the
-		    // member_path, because the array element of this
-		    // kind of array cannot be a struct.
-		  if (!member_comp.index.empty()) {
-			  // These are the dimensions defined by the type
-			const netranges_t&mem_packed_dims = mem_vec->packed_dims();
-
-			if (member_comp.index.size() > mem_packed_dims.size()) {
-			      cerr << li->get_fileline() << ": error: "
-				   << "Too many index expressions for member." << endl;
-			      des->errors += 1;
-			      return nullptr;
-			}
-
-			  // Evaluate all but the last index expression, into prefix_indices.
-			list<long>prefix_indices;
-			bool rc = evaluate_index_prefix(des, scope, prefix_indices, member_comp.index);
-			ivl_assert(*li, rc);
-
-			if (debug_elaborate) {
-			      cerr << li->get_fileline() << ": check_for_struct_members: "
-				   << "prefix_indices.size()==" << prefix_indices.size()
-				   << ", mem_packed_dims.size()==" << mem_packed_dims.size()
-				   << endl;
-			}
-
-			long tail_off = 0;
-			unsigned long tail_wid = 0;
-			rc = calculate_part(li, des, scope, member_comp.index.back(), tail_off, tail_wid);
-			if (! rc) return nullptr;
-
-			if (debug_elaborate) {
-			      cerr << li->get_fileline() << ": check_for_struct_member: "
-				   << "calculate_part for tail returns tail_off=" << tail_off
-				   << ", tail_wid=" << tail_wid
-				   << endl;
-			}
-
-
-			  // Now use the prefix_to_slice function to calculate the
-			  // offset and width of the addressed slice
-			  // of the member. The lwid comming out of
-			  // the prefix_to_slice is the number of
-			  // elements, and should be 1. The tmp_wid it
-			  // the bit with of the result.
-			long loff;
-			unsigned long lwid;
-			if (!prefix_to_slice(mem_packed_dims, prefix_indices, tail_off, loff, lwid)) {
-			      if (warn_ob_select) {
-				    cerr << li->get_fileline() << ": warning: "
-					 << "Select of member " << member_name
-					 << " is out of range, returning 'bx." << endl;
-			      }
-			      NetEConst*xxx = make_const_x(lwid * tail_wid);
-			      xxx->set_line(*li);
-			      return xxx;
-			}
-
-			if (debug_elaborate) {
-			      cerr << li->get_fileline() << ": check_for_struct_members: "
-				   << "Calculate loff=" << loff << " lwid=" << lwid
-				   << " tail_off=" << tail_off << " tail_wid=" << tail_wid
-				   << " off=" << off << " use_width=" << use_width
-				   << endl;
-			}
-
-			off += loff;
-			use_width = lwid * tail_wid;
-		  }
-
-		    // The netvector_t only has atom elements, so
-		    // there is no next struct type.
-		  struct_type = 0;
-
-	    } else if (const netparray_t*array = dynamic_cast<const netparray_t*>(member_type)) {
-
-		    // If the member is a parray, then the elements
-		    // are themselves packed object, including
-		    // possibly a struct. Handle this by taking the
-		    // part select of the current part of the
-		    // variable, then stepping to the element type to
-		    // possibly iterate through more of the member_path.
-		  ivl_assert(*li, array->packed());
-
-		    // We only need to process this if there are any
-		    // index expressions. If not, then the packed
-		    // array can be handled atomically.
-		  if (member_comp.index.empty()) {
-			struct_type = 0;
-			continue;
-		  }
-
-		    // These are the dimensions defined by the type
-		  const netranges_t&mem_packed_dims = array->static_dimensions();
-
-		  if (member_comp.index.size() > mem_packed_dims.size()) {
-			cerr << li->get_fileline() << ": error: "
-			     << "Too many index expressions for member "
-			     << member_name << "." << endl;
-			des->errors += 1;
-			return nullptr;
-		  }
-
-		    // Evaluate all but the last index expression, into prefix_indices.
-		  list<long>prefix_indices;
-		  bool rc = evaluate_index_prefix(des, scope, prefix_indices, member_comp.index);
-		  ivl_assert(*li, rc);
-
-		    // Evaluate the last index expression into a constant long.
-		  NetExpr*texpr = elab_and_eval(des, scope, member_comp.index.back().msb, -1, true);
-		  long tmp;
-		  if (texpr == 0 || !eval_as_long(tmp, texpr)) {
-			cerr << li->get_fileline() << ": error: "
-			     << "Array index expressions for member " << member_name
-			     << " must be constant here." << endl;
-			des->errors += 1;
-			return nullptr;
-		  }
-
-		  delete texpr;
-
-		    // Now use the prefix_to_slice function to calculate the
-		    // offset and width of the addressed slice of the member.
-		  long loff;
-		  unsigned long lwid;
-		  bool in_range = prefix_to_slice(mem_packed_dims, prefix_indices, tmp, loff, lwid);
-
-		  ivl_type_t element_type = array->element_type();
-		  long element_width = element_type->packed_width();
-		  if (!in_range) {
-			if (warn_ob_select) {
-			      cerr << li->get_fileline() << ": warning: "
-				   << "Select of member " << member_name
-				   << " is out of range, returning 'bx." << endl;
-			}
-			NetEConst*xxx = make_const_x(lwid * element_width);
-			xxx->set_line(*li);
-			return xxx;
-		  }
-		  if (debug_elaborate) {
-			cerr << li->get_fileline() << ": PEIdent::elaborate_lval_net_packed_member_: "
-			     << "parray subselection loff=" << loff
-			     << ", lwid=" << lwid
-			     << ", element_width=" << element_width
-			     << endl;
-		  }
-
-		    // The width and offset calculated from the
-		    // indices is actually in elements, and not
-		    // bits.
-		  off += loff * element_width;
-		  use_width = lwid * element_width;
-
-		    // To move on to the next component in the member
-		    // path, get the element type. For example, for
-		    // the path a.b[1].c, we are processing b[1] here,
-		    // and the element type should be a netstruct_t
-		    // that will wind up containing the member c.
-		  struct_type = dynamic_cast<const netstruct_t*> (element_type);
-
-	    } else {
-		    // Unknown type?
-		  cerr << li->get_fileline() << ": internal error: "
-		       << "Unexpected member type? " << *member_type
-		       << endl;
-		  des->errors += 1;
-		  struct_type = 0;
-	    }
-
-	      // Complete this component of the path, mark it
-	      // completed, and set up for the next component.
-	    completed_path .push_back(member_comp);
-	    member_path.pop_front();
-
-      } while (!member_path.empty() && struct_type != 0);
+      unsigned long off = member.offset;
+      const auto use_width = member.width;
+      const auto pad_msb = member.pad_msb;
+      const auto pad_lsb = member.pad_lsb;
       // Convert the leading unpacked-array indices into one canonical
       // array-element index.
       NetExpr*canon_index = 0;
@@ -3785,7 +3678,7 @@ static NetExpr* check_for_struct_members(const LineInfo*li,
                        << net->name()
                        << as_indices(unpacked_indices) << "." << endl;
 
-                  NetEConst*xxx = make_const_x(use_width);
+                  NetEConst*xxx = make_const_x(member.total_width());
                   xxx->set_line(*li);
                   return xxx;
             }
@@ -3805,7 +3698,7 @@ static NetExpr* check_for_struct_members(const LineInfo*li,
                        << net->name()
                        << as_indices(unpacked_indices_const) << "." << endl;
 
-                  NetEConst*xxx = make_const_x(use_width);
+                  NetEConst*xxx = make_const_x(member.total_width());
                   xxx->set_line(*li);
                   return xxx;
             }
@@ -3819,18 +3712,27 @@ static NetExpr* check_for_struct_members(const LineInfo*li,
 	// match the declaration of "b".
 	// Note that one of the packed dimensions is the packed struct
 	// itself.
-      ivl_assert(*li, packed_base_index.size()+1
-                 == net->packed_dimensions());
+      if (packed_base_index.size()+1 != net->packed_dimensions()) {
+            cerr << li->get_fileline() << ": error: Member access requires a single element of "
+                 << net->name() << "." << endl;
+            des->errors += 1;
+            delete canon_index;
+            return nullptr;
+      }
 
       NetExpr*packed_base = 0;
       if (net->packed_dimensions() > 1) {
 	    list<index_component_t>tmp_index = packed_base_index;
 	    index_component_t member_select;
 	    member_select.sel = index_component_t::SEL_BIT;
-	    member_select.msb = new PENumber(new verinum(off));
+	    PENumber member_index(new verinum(off));
+	    member_select.msb = &member_index;
 	    tmp_index.push_back(member_select);
 	    packed_base = collapse_array_exprs(des, scope, li, net, tmp_index);
-	    ivl_assert(*li, packed_base);
+	    if (!packed_base) {
+                  delete canon_index;
+                  return nullptr;
+            }
 	    if (debug_elaborate) {
 		  cerr << li->get_fileline() << ": debug: check_for_struct_members: "
 		       << "Got collapsed array expr: " << *packed_base << endl;
@@ -3839,9 +3741,23 @@ static NetExpr* check_for_struct_members(const LineInfo*li,
 
       long tmp;
       if (packed_base && eval_as_long(tmp, packed_base)) {
-	    off += tmp;
+	    off = tmp;
 	    delete packed_base;
 	    packed_base = 0;
+      }
+
+      const auto*constant_base = dynamic_cast<const NetEConst*>(packed_base);
+      if (!use_width || (constant_base && !constant_base->value().is_defined())) {
+	    if (warn_ob_select) {
+		  cerr << li->get_fileline() << ": warning: "
+		       << "Select of member " << member_path
+		       << " is out of range, returning 'bx." << endl;
+	    }
+	    delete packed_base;
+	    delete canon_index;
+	    NetEConst*xxx = make_const_x(member.total_width());
+	    xxx->set_line(*li);
+	    return xxx;
       }
 
       NetESignal*sig;
@@ -3851,11 +3767,28 @@ static NetExpr* check_for_struct_members(const LineInfo*li,
 	    sig = new NetESignal(net);
 
       NetExpr   *base = packed_base? packed_base : make_const_val(off);
-      NetESelect*sel = new NetESelect(sig, base, use_width, member_type);
+      NetESelect*sel = new NetESelect(sig, base, use_width, member.type);
+
+      if (pad_msb || pad_lsb) {
+	    if (warn_ob_select) {
+		  cerr << li->get_fileline() << ": warning: "
+		       << "Select of member " << member_path
+		       << " is partially out of range; those bits are 'bx." << endl;
+	    }
+	    sel->set_line(*li);
+	    NetEConcat*cat = new NetEConcat((pad_msb? 1 : 0) + 1 + (pad_lsb? 1 : 0),
+					    1, IVL_VT_LOGIC);
+	    unsigned idx = 0;
+	    if (pad_msb) cat->set(idx++, make_const_x(pad_msb));
+	    cat->set(idx++, sel);
+	    if (pad_lsb) cat->set(idx++, make_const_x(pad_lsb));
+	    cat->set_line(*li);
+	    return cat;
+      }
 
       if (debug_elaborate) {
 	    cerr << li->get_fileline() << ": check_for_struct_member: "
-		 << "Finally, completed_path=" << completed_path
+		 << "Finally, member_path=" << member_path
 		 << ", off=" << off << ", use_width=" << use_width
 		 << ", base=" << *base
 		 << endl;

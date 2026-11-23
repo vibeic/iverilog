@@ -1666,13 +1666,27 @@ NetExpr*collapse_array_exprs(Design*des, NetScope*scope,
                              false, flags, exprs, exprs_const);
       ivl_assert(*loc, exprs.size() == net->packed_dimensions());
 
-	// Special Case: there is only 1 packed dimension, so the
-	// single expression should already be naturally canonical.
-      if (net->slice_width(1) == 1) {
-	    return *exprs.begin();
+      const netranges_t&pdims = net->packed_dims();
+      bool outside = flags.undefined;
+      if (!flags.invalid) {
+            // A statically out-of-bounds coordinate must not carry into
+            // a neighbouring dimension of the flattened vector.
+            auto dim = pdims.begin();
+            for (const auto*expr : exprs) {
+                  long value;
+                  if (eval_as_long(value, expr) &&
+                      (value < min(dim->get_msb(), dim->get_lsb()) ||
+                       value > max(dim->get_msb(), dim->get_lsb())))
+                        outside = true;
+                  ++dim;
+            }
+      }
+      if (flags.invalid || outside) {
+            for (auto*expr : exprs) delete expr;
+            if (flags.invalid) return nullptr;
+            return make_const_x(1);
       }
 
-      const netranges_t&pdims = net->packed_dims();
       netranges_t::const_iterator pcur = pdims.begin();
 
       list<NetExpr*>::iterator ecur = exprs.begin();
@@ -1707,31 +1721,6 @@ NetExpr*collapse_array_exprs(Design*des, NetScope*scope,
 
       return base;
 }
-
-/*
- * Given a list of indices, treat them as packed indices and convert
- * them to an expression that normalizes the list to a single index
- * expression over a canonical equivalent 1-dimensional array.
- */
-NetExpr*collapse_array_indices(Design*des, NetScope*scope, const NetNet*net,
-			       const list<index_component_t>&indices)
-{
-      list<long>prefix_indices;
-      bool rc = evaluate_index_prefix(des, scope, prefix_indices, indices);
-      if (! rc) return nullptr;
-
-      const index_component_t&back_index = indices.back();
-      assert(back_index.sel == index_component_t::SEL_BIT);
-      assert(back_index.msb && !back_index.lsb);
-
-      NetExpr*base = elab_and_eval(des, scope, back_index.msb, -1, true);
-
-      NetExpr*res = normalize_variable_bit_base(prefix_indices, base, net);
-
-      eval_expr(res, -1);
-      return res;
-}
-
 
 static void assign_unpacked_with_bufz_dim(Design *des, NetScope *scope,
 					  const LineInfo *loc,

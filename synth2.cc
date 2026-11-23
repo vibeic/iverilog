@@ -330,6 +330,17 @@ bool NetAssignBase::synth_async(Design*des, NetScope*scope,
 	    bool flag = true;
 	    while (lval_) {
 		  unsigned width = lval_->lwidth();
+		    // Padding in a clipped packed-member write consumes RHS
+		    // bits but does not drive any bit of the signal.
+		  long part_off;
+		  if (lval_->sig() && lval_->get_base()
+		      && eval_as_long(part_off, lval_->get_base())
+		      && part_off >= (long)lval_->sig()->vector_width()) {
+			lval_->turn_sig_to_wire_on_release();
+			lval_ = lval_->more;
+			offset += width;
+			continue;
+		  }
 		  NetEConst*base = new NetEConst(verinum(offset));
 		  base->set_line(*this);
 		  rval_ = new NetESelect(full_rval->dup_expr(), base, width);

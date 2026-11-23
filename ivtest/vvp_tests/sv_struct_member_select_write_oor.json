@@ -1,0 +1,7 @@
+{
+    "type": "normal",
+    "source": "sv_struct_member_select_write_oor.v",
+    "iverilog-args": [
+        "-g2012"
+    ]
+}
