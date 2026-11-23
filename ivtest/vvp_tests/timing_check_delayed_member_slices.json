@@ -1,7 +1,6 @@
 {
-    "type": "CE",
-    "gold": "setuphold_hdl_timestamp_fail",
-    "source": "setuphold_hdl_timestamp_fail.v",
+    "type": "normal",
+    "source": "timing_check_delayed_member_slices.v",
     "iverilog-args": [
         "-g2012",
         "-gspecify",

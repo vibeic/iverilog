@@ -35,10 +35,12 @@
 # include  <cstring>
 # include  <iostream>
 # include  <sstream>
+# include  <iterator>
 # include  <list>
 # include  <map>
 # include  <memory>
 # include  <set>
+# include  <tuple>
 # include  <vector>
 # include  "pform.h"
 # include  "PClass.h"
@@ -54,6 +56,7 @@
 # include  "netdarray.h"
 # include  "netqueue.h"
 # include  "netparray.h"
+# include  "netstruct.h"
 # include  "netscalar.h"
 # include  "netclass.h"
 # include  "netmisc.h"
@@ -8619,55 +8622,370 @@ void PRemoval::elaborate(Design*des, NetScope*scope) const
       scope->add_removal(std::move(check));
 }
 
-// Several timing declarations may request the same delayed copy (e.g. a
-// shared clock in SETUPHOLD and RECREM). Keep one driver on that terminal.
-class NetTimingCheckCopy : public NetBUFZ {
-public:
-      NetTimingCheckCopy(NetScope*scope, NetNet*source, NetNet*dest)
-      : NetBUFZ(scope, scope->local_symbol(), 1, false)
-      {
-            connect(pin(1), source->pin(0));
-            connect(pin(0), dest->pin(0));
-      }
+/*
+ * A delayed reference or data terminal (IEEE 1800-2017 31.9) names the net
+ * that carries a delayed copy of the event terminal. Either side may be a
+ * local signal or a constant bit-select, part-select, indexed part-select or
+ * packed member of one, or a word of a local net array. Both are elaborated
+ * against the declared ranges, validating each slice before flattening it,
+ * so the copy drives only the selected destination bits from the selected
+ * source bits. Any other form is a compile error; nothing is connected whole.
+ */
+struct timing_check_bits_t {
+      NetNet*sig;
+      unsigned word;    // Word of an unpacked net array, otherwise 0.
+      unsigned offset;  // Canonical offset of the least significant bit.
+      unsigned width;
 };
 
-static bool timing_check_copy(Design*des, NetScope*scope, NetNet*source,
-                              const pform_name_t*name, const LineInfo&loc,
-                              const char*kind)
+// Evaluate only the index expressions, not the terminal as an r-value.
+// R-value selects can legitimately pad out-of-range bits with X, whereas
+// a delayed copy requires a real source and destination for every bit.
+static bool timing_check_index(Design*des, NetScope*scope, PExpr*index, long&value)
 {
-      if (!name) return true;
-      NetNet*dest = timing_check_signal(des, scope, *name, loc, kind,
-                                       false, "delayed terminal");
-      if (!dest) return false;
-      if (dest->type() == NetNet::REG || dest == source) {
-            cerr << loc.get_fileline() << ": error: " << kind
-                 << " delayed terminal must be a distinct scalar net." << endl;
+      if (!index) return false;
+      std::unique_ptr<NetExpr> expr(elab_and_eval(des, scope, index, -1));
+      const auto*constant = dynamic_cast<const NetEConst*>(expr.get());
+      return constant && constant->value().is_defined()
+                      && constant->value().try_long(value);
+}
+
+// Narrow a packed object before adding its offset to the enclosing object.
+// At each dimension the stride is the width of one element, including all
+// trailing dimensions. A part select must be the final index and must fit
+// entirely in this dimension, not merely in the flattened enclosing net.
+static const char* timing_check_packed_slice(Design*des, NetScope*scope,
+                            const netranges_t&dims,
+                            std::list<index_component_t>::const_iterator first,
+                            std::list<index_component_t>::const_iterator end,
+                            unsigned&offset, unsigned&width, bool element_only)
+{
+      auto dim = dims.begin();
+      for (; first != end; ++first, ++dim) {
+            const auto&sel = *first;
+            bool final = std::next(first) == end && !element_only;
+            if (dim == dims.end() || !dim->defined())
+                  return "has too many packed indices.";
+            if (sel.sel != index_component_t::SEL_BIT && !final)
+                  return "requires a single index before further selection.";
+
+            long start;
+            if (!timing_check_index(des, scope, sel.msb, start))
+                  return "must use constant selects.";
+            const long left = dim->get_msb(), right = dim->get_lsb();
+            const bool ascending = left < right;
+            auto in_range = [&](long idx) { return min(left, right) <= idx && idx <= max(left, right); };
+            auto from_right = [&](long idx) -> unsigned long {
+                  return ascending ? static_cast<unsigned long>(right) - idx
+                                   : static_cast<unsigned long>(idx) - right;
+            };
+            if (!in_range(start)) return "selects bits outside the packed dimension.";
+            const auto count = dim->width();
+            if (count == 0 || count > width || width % count != 0)
+                  return "does not have a representable packed slice.";
+            unsigned long low = from_right(start), length = 1;
+            if (sel.sel != index_component_t::SEL_BIT) {
+                  long last;
+                  if (!timing_check_index(des, scope, sel.lsb, last))
+                        return "must use constant selects.";
+                  if (sel.sel == index_component_t::SEL_PART) {
+                        if (!in_range(last)) return "selects bits outside the packed dimension.";
+                        auto high = low;
+                        low = from_right(last);
+                        if (high < low) return "uses a part select in reverse declaration order.";
+                        length = high - low + 1;
+                  } else if (sel.sel == index_component_t::SEL_IDX_UP ||
+                             sel.sel == index_component_t::SEL_IDX_DO) {
+                        if (last <= 0) return "must use a positive indexed part-select width.";
+                        length = last;
+                        // Increasing indices move towards lower offsets in an
+                        // ascending declaration; decreasing indices reverse this.
+                        bool towards_right = (sel.sel == index_component_t::SEL_IDX_UP) == ascending;
+                        if (towards_right) {
+                              if (length - 1 > low) return "selects bits outside the packed dimension.";
+                              low -= length - 1;
+                        } else if (length > count - low) {
+                              return "selects bits outside the packed dimension.";
+                        }
+                  } else {
+                        return "uses an unsupported packed select.";
+                  }
+            }
+            unsigned stride = width / count;
+            offset += low * stride;
+            width = length * stride;
+      }
+      return nullptr;
+}
+
+static bool timing_check_bits(Design*des, NetScope*scope,
+                              const pform_name_t&name, const LineInfo&loc,
+                              const char*kind, const char*role,
+                              timing_check_bits_t&bits)
+{
+      auto reject = [&](const char*reason) {
+            cerr << loc.get_fileline() << ": error: " << kind << " " << role
+                 << " " << name << " " << reason << endl;
             des->errors += 1;
             return false;
+      };
+
+      // Timing checks carry no lexical position. All declarations in the
+      // module are visible, just as for the other timing check terminals.
+      symbol_search_results result;
+      symbol_search(&loc, des, scope, name, UINT_MAX, &result);
+      NetNet*sig = result.net;
+      if (!sig || result.path_head.empty())
+            return reject("must select bits of a local signal.");
+      if (sig->scope() != scope)
+            return reject("must be declared in the module of the timing check.");
+      if (sig->data_type() != IVL_VT_LOGIC && sig->data_type() != IVL_VT_BOOL)
+            return reject("must be a logic or bit signal.");
+
+      const auto*type = sig->net_type();
+      unsigned offset = 0, width = sig->vector_width(), word = 0;
+      const auto*component = &result.path_head.back();
+      auto index = component->index.begin();
+      if (sig->unpacked_dimensions() != 0) {
+            if (sig->type() == NetNet::REG || sig->pin_count() != sig->unpacked_count())
+                  return reject("may select a word of a net array only.");
+            list<long> indices;
+            for (const auto&dim : sig->unpacked_dims()) {
+                  long value;
+                  if (index == component->index.end() || index->sel != index_component_t::SEL_BIT ||
+                      !timing_check_index(des, scope, index->msb, value))
+                        return reject("must select one word of an array with constant indices.");
+                  if (!dim.defined() || value < min(dim.get_msb(), dim.get_lsb()) ||
+                      value > max(dim.get_msb(), dim.get_lsb()))
+                        return reject("selects a word outside the array.");
+                  indices.push_back(value);
+                  ++index;
+            }
+            std::unique_ptr<NetExpr> normalized(normalize_variable_unpacked(sig, indices));
+            const auto*value = dynamic_cast<const NetEConst*>(normalized.get());
+            long number;
+            if (!value || !value->value().try_long(number) || number < 0 ||
+                static_cast<unsigned long>(number) >= sig->unpacked_count())
+                  return reject("selects a word outside the array.");
+            word = number;
       }
-      for (const Link*pin = dest->pin(0).nexus()->first_nlink(); pin;
-           pin = pin->next_nlink()) {
-            const auto*copy = dynamic_cast<const NetTimingCheckCopy*>(pin->get_obj());
-            if (!copy || pin != &copy->pin(0)) continue;
-            if (copy->pin(1).is_linked(source->pin(0))) return true;
-            cerr << loc.get_fileline() << ": error: " << kind << " delayed terminal "
-                 << *name << " used for different source signals." << endl;
-            des->errors += 1;
-            return false;
+
+      for (const auto&member_name : result.path_tail) {
+            // To descend into a struct inside a packed array, all its
+            // array dimensions must be indexed with individual elements.
+            netranges_t dims;
+            while (const auto*array = dynamic_cast<const netparray_t*>(type)) {
+                  const auto&array_dims = array->static_dimensions();
+                  dims.insert(dims.end(), array_dims.begin(), array_dims.end());
+                  type = array->element_type();
+            }
+            const auto*structure = dynamic_cast<const netstruct_t*>(type);
+            if (!structure || !structure->packed() ||
+                static_cast<size_t>(std::distance(index, component->index.end())) != dims.size())
+                  return reject("must name a member of one packed struct or union.");
+            if (const char*error = timing_check_packed_slice(des, scope, dims,
+                                      index, component->index.end(), offset, width, true))
+                  return reject(error);
+            unsigned long member_offset;
+            auto*member = structure->packed_member(member_name.name, member_offset);
+            if (!member) return reject("does not name a packed member.");
+            type = member->net_type;
+            long member_width = type->packed_width();
+            if (member_width <= 0 || member_offset > width ||
+                static_cast<unsigned long>(member_width) > width - member_offset)
+                  return reject("selects bits outside the packed member.");
+            offset += member_offset;
+            width = member_width;
+            component = &member_name;
+            index = component->index.begin();
       }
-      auto*copy = new NetTimingCheckCopy(scope, source, dest);
-      copy->set_line(loc);
-      des->add_node(copy);
+      // NetNet records the packed dimensions of one word, separately
+      // from its unpacked dimensions. For a member use the member type.
+      if (index != component->index.end()) {
+            const auto dims = result.path_tail.empty() ? sig->packed_dims() : type->slice_dimensions();
+            if (const char*error = timing_check_packed_slice(des, scope, dims,
+                                      index, component->index.end(), offset, width, false))
+                  return reject(error);
+      }
+      bits = {sig, word, offset, width};
       return true;
+}
+
+// The net that holds one word of an array, or the signal itself.
+static NetNet*timing_check_word(NetNet*sig, unsigned word, const LineInfo&loc)
+{
+      if (sig->pin_count() == 1) return sig;
+      NetNet*tmp = new NetNet(sig->scope(), sig->scope()->local_symbol(),
+                              NetNet::WIRE, new netvector_t(sig->data_type(),
+                                                            sig->vector_width()-1, 0));
+      tmp->set_line(loc);
+      tmp->local_flag(true);
+      connect(tmp->pin(0), sig->pin(word));
+      return tmp;
+}
+
+// Several timing declarations may name the same delayed bits (a shared clock
+// in SETUPHOLD and RECREM, or the posedge and negedge forms of one check).
+// Each destination bit gets one driver, and only ever from one source bit.
+typedef std::tuple<const NetNet*, unsigned, unsigned> timing_check_bit_t;
+static std::map<timing_check_bit_t, timing_check_bit_t> timing_check_delayed_bits;
+
+static bool timing_check_delayed_copy(Design*des, NetScope*scope,
+                                      const LineInfo&loc, const char*kind,
+                                      const char*role, const pform_name_t&source_name,
+                                      const pform_name_t*dest_name)
+{
+      if (!dest_name) return true;
+      string dest_role = string("delayed ") + role;
+      timing_check_bits_t source, dest;
+      bool source_ok = timing_check_bits(des, scope, source_name, loc, kind,
+                                         role, source);
+      if (!timing_check_bits(des, scope, *dest_name, loc, kind,
+                             dest_role.c_str(), dest) || !source_ok)
+            return false;
+
+      if (debug_elaborate) {
+            cerr << loc.get_fileline() << ": debug: " << kind << " " << *dest_name
+                 << " is a delayed copy of " << source_name << endl;
+      }
+
+      if (dest.sig->type() == NetNet::REG) {
+            cerr << loc.get_fileline() << ": error: " << kind << " " << dest_role
+                 << " " << *dest_name << " must be a net." << endl;
+            des->errors += 1;
+            return false;
+      }
+      if (dest.width != source.width) {
+            cerr << loc.get_fileline() << ": error: " << kind << " " << dest_role
+                 << " " << *dest_name << " selects " << dest.width << " bit"
+                 << (dest.width == 1 ? "" : "s") << " but " << role << " "
+                 << source_name << " selects " << source.width << "." << endl;
+            des->errors += 1;
+            return false;
+      }
+      if (dest.sig == source.sig && dest.word == source.word
+          && dest.offset < source.offset + source.width
+          && source.offset < dest.offset + dest.width) {
+            cerr << loc.get_fileline() << ": error: " << kind << " " << dest_role
+                 << " " << *dest_name << " overlaps its " << role << " "
+                 << source_name << "." << endl;
+            des->errors += 1;
+            return false;
+      }
+
+      // Record the bit mapping, and find the bits that are not driven yet.
+      std::vector<bool> undriven(dest.width);
+      bool conflict = false;
+      for (unsigned idx = 0; idx < dest.width; idx += 1) {
+            timing_check_bit_t from(source.sig, source.word, source.offset + idx);
+            auto entry = timing_check_delayed_bits.emplace(
+                  timing_check_bit_t(dest.sig, dest.word, dest.offset + idx), from);
+            if (entry.second) {
+                  undriven[idx] = true;
+            } else if (entry.first->second != from) {
+                  conflict = true;
+            }
+      }
+      // A second, different source for a delayed bit cannot be honoured.
+      // Executable checks reject it. Without them the delayed terminals are
+      // plain copies, and historical models that name one delayed net for
+      // several sources keep compiling: the first copy stands, and this
+      // declaration drives only the bits it does not conflict on.
+      if (conflict) {
+            cerr << loc.get_fileline() << ": "
+                 << (gn_specify_blocks_flag ? "error" : "warning") << ": "
+                 << kind << " " << dest_role << " " << *dest_name
+                 << " is already a delayed copy of a different source bit";
+            if (gn_specify_blocks_flag) {
+                  cerr << "." << endl;
+                  des->errors += 1;
+                  return false;
+            }
+            cerr << "; keeping the first copy." << endl;
+      }
+
+      NetNet*source_word = timing_check_word(source.sig, source.word, loc);
+      NetNet*dest_word = timing_check_word(dest.sig, dest.word, loc);
+      for (unsigned idx = 0; idx < dest.width; ) {
+            if (!undriven[idx]) { idx += 1; continue; }
+            unsigned wid = 1;
+            while (idx + wid < dest.width && undriven[idx + wid]) wid += 1;
+            const netvector_t*vec = new netvector_t(source.sig->data_type(), wid-1, 0);
+
+            NetNet*from = source_word;
+            if (wid != source_word->vector_width()) {
+                  auto*part = new NetPartSelect(source_word, source.offset + idx,
+                                                wid, NetPartSelect::VP);
+                  part->set_line(loc);
+                  des->add_node(part);
+                  from = new NetNet(scope, scope->local_symbol(), NetNet::WIRE, vec);
+                  from->set_line(loc);
+                  from->local_flag(true);
+                  connect(part->pin(0), from->pin(0));
+            }
+
+            auto*copy = new NetBUFZ(scope, scope->local_symbol(), wid, false);
+            copy->set_line(loc);
+            des->add_node(copy);
+            connect(copy->pin(1), from->pin(0));
+
+            if (wid == dest_word->vector_width()) {
+                  connect(copy->pin(0), dest_word->pin(0));
+            } else {
+                  NetNet*to = new NetNet(scope, scope->local_symbol(), NetNet::WIRE, vec);
+                  to->set_line(loc);
+                  to->local_flag(true);
+                  connect(copy->pin(0), to->pin(0));
+                  auto*part = new NetPartSelect(dest_word, dest.offset + idx,
+                                                wid, NetPartSelect::PV);
+                  part->set_line(loc);
+                  des->add_node(part);
+                  connect(part->pin(0), to->pin(0));
+                  collapse_partselect_pv_to_concat(des, dest_word);
+            }
+            idx += wid;
+      }
+      return true;
+}
+
+// Drive both delayed terminals of a declaration. Both are always attempted so
+// every malformed terminal is reported.
+static bool timing_check_delayed_copies(Design*des, NetScope*scope,
+                                        const LineInfo&loc, const char*kind,
+                                        const PTimingCheck::event_t&reference,
+                                        const pform_name_t*delayed_reference,
+                                        const PTimingCheck::event_t&data,
+                                        const pform_name_t*delayed_data)
+{
+      bool reference_ok = timing_check_delayed_copy(des, scope, loc, kind, "reference",
+                                                    reference.name, delayed_reference);
+      bool data_ok = timing_check_delayed_copy(des, scope, loc, kind, "data",
+                                               data.name, delayed_data);
+      return reference_ok && data_ok;
+}
+
+// Optional timestamp/timecheck conditions gate two separate operations. A
+// skipped declaration must still drive the delayed nets used by the cell.
+static void skip_conditioned_timing_check(Design*des, NetScope*scope,
+                                          const LineInfo&loc, const char*kind,
+                                          const PTimingCheck::event_t&reference,
+                                          const pform_name_t*delayed_reference,
+                                          const PTimingCheck::event_t&data,
+                                          const pform_name_t*delayed_data)
+{
+      cerr << loc.get_fileline() << ": warning: " << kind << " timestamp/timecheck"
+           << " conditions are not currently supported; skipping this timing check." << endl;
+      timing_check_delayed_copies(des, scope, loc, kind, reference, delayed_reference,
+                                  data, delayed_data);
 }
 
 void PRecRem::elaborate(Design*des, NetScope*scope) const
 {
       if (gn_specify_blocks_flag) {
             if (timestamp_cond_ || timecheck_cond_) {
-                  cerr << get_fileline() << ": error: $recrem timestamp/timecheck"
-                       << " conditions are not supported." << endl;
-                  des->errors += 1;
+                  skip_conditioned_timing_check(des, scope, *this, "$recrem",
+                        *reference_event_, delayed_reference_.get(),
+                        *data_event_, delayed_data_.get());
                   return;
             }
             int reference_edge, data_edge;
@@ -8692,10 +9010,9 @@ void PRecRem::elaborate(Design*des, NetScope*scope) const
                                        "$recrem", "recovery limit", recovery_limit, true) ||
                 !timing_check_constant(des, scope, hold_limit_.get(), *this,
                                        "$recrem", "removal limit", removal_limit, true)) return;
-            if (!timing_check_copy(des, scope, reference, delayed_reference_.get(),
-                                   *this, "$recrem") ||
-                !timing_check_copy(des, scope, data, delayed_data_.get(),
-                                   *this, "$recrem")) return;
+            if (!timing_check_delayed_copies(des, scope, *this, "$recrem",
+                        *reference_event_, delayed_reference_.get(),
+                        *data_event_, delayed_data_.get())) return;
             std::unique_ptr<NetRecRem> check(new NetRecRem(scope, reference,
                   data, notifier, reference_edge, data_edge, recovery_limit, removal_limit,
                   reference_condition, reference_condition_kind,
@@ -8705,75 +9022,20 @@ void PRecRem::elaborate(Design*des, NetScope*scope) const
             return;
       }
 
-      // Preserve the historical delayed-terminal copies when specify timing
-      // is disabled. They do not create a runtime timing check.
-
-      if (delayed_reference_ != nullptr)
-      {
-	      if (debug_elaborate) {
-		    cerr << get_fileline() << ": PRecRem::elaborate: Assigning "
-		       << reference_event_->name
-		       << " to " << *delayed_reference_ << endl;
-	      }
-
-	      NetNet*sig = des->find_signal(scope, reference_event_->name);
-
-	      if (sig == nullptr) {
-		    cerr << get_fileline() << ": error: Cannot find: "
-		       << reference_event_->name << endl;
-		    des->errors += 1;
-		    return;
-	      }
-
-	      NetNet*sig_delayed = des->find_signal(scope, *delayed_reference_);
-
-	      if (sig_delayed == nullptr) {
-		    cerr << get_fileline() << ": error: Cannot find: "
-		       << *delayed_reference_ << endl;
-		    des->errors += 1;
-		    return;
-	      }
-
-	      connect(sig->pin(0), sig_delayed->pin(0));
-      }
-
-      if (delayed_data_ != nullptr)
-      {
-	      if (debug_elaborate) {
-		    cerr << get_fileline() << ": PRecRem::elaborate: Assigning "
-		       << data_event_->name
-		       << " to " << *delayed_data_ << endl;
-	      }
-
-	      NetNet*sig = des->find_signal(scope, data_event_->name);
-
-	      if (sig == nullptr) {
-		    cerr << get_fileline() << ": error: Cannot find: "
-		       << data_event_->name << endl;
-		    des->errors += 1;
-		    return;
-	      }
-
-	      NetNet*sig_delayed = des->find_signal(scope, *delayed_data_);
-
-	      if (sig_delayed == nullptr) {
-		    cerr << get_fileline() << ": error: Cannot find: "
-		       << *delayed_data_ << endl;
-		    des->errors += 1;
-		    return;
-	      }
-
-	      connect(sig->pin(0), sig_delayed->pin(0));
-      }
+      // With specify timing disabled there is no runtime check, but the
+      // delayed terminals still carry copies of the reference and data.
+      timing_check_delayed_copies(des, scope, *this, "$recrem",
+            *reference_event_, delayed_reference_.get(),
+            *data_event_, delayed_data_.get());
 }
 
 void PSetupHold::elaborate(Design*des, NetScope*scope) const
 {
       if (gn_specify_blocks_flag) {
             if (timestamp_cond_ || timecheck_cond_) {
-                  cerr << get_fileline() << ": error: $setuphold timestamp/timecheck"
-                       << " conditions are not supported." << endl;
-                  des->errors += 1;
+                  skip_conditioned_timing_check(des, scope, *this, "$setuphold",
+                        *reference_event_, delayed_reference_.get(),
+                        *data_event_, delayed_data_.get());
                   return;
             }
             int reference_edge, data_edge;
@@ -8798,10 +9060,9 @@ void PSetupHold::elaborate(Design*des, NetScope*scope) const
                                        "$setuphold", "setup limit", setup_limit, true) ||
                 !timing_check_constant(des, scope, hold_limit_.get(), *this,
                                        "$setuphold", "hold limit", hold_limit, true)) return;
-            if (!timing_check_copy(des, scope, reference, delayed_reference_.get(),
-                                   *this, "$setuphold") ||
-                !timing_check_copy(des, scope, data, delayed_data_.get(),
-                                   *this, "$setuphold")) return;
+            if (!timing_check_delayed_copies(des, scope, *this, "$setuphold",
+                        *reference_event_, delayed_reference_.get(),
+                        *data_event_, delayed_data_.get())) return;
             std::unique_ptr<NetSetupHold> check(new NetSetupHold(scope, reference,
                   data, notifier, reference_edge, data_edge, setup_limit, hold_limit,
                   reference_condition, reference_condition_kind,
@@ -8811,66 +9072,11 @@ void PSetupHold::elaborate(Design*des, NetScope*scope) const
             return;
       }
 
-      // Preserve the historical delayed-terminal copies when specify timing
-      // is disabled. They do not create a runtime timing check.
-
-      if (delayed_reference_ != nullptr)
-      {
-	      if (debug_elaborate) {
-		    cerr << get_fileline() << ": PSetupHold::elaborate: Assigning"
-		       << reference_event_->name
-		       << " to " << *delayed_reference_ << endl;
-	      }
-
-	      NetNet*sig = des->find_signal(scope, reference_event_->name);
-
-	      if (sig == nullptr) {
-		    cerr << get_fileline() << ": error: Cannot find: "
-		       << reference_event_->name << endl;
-		    des->errors += 1;
-		    return;
-	      }
-
-	      NetNet*sig_delayed = des->find_signal(scope, *delayed_reference_);
-
-	      if (sig_delayed == nullptr) {
-		    cerr << get_fileline() << ": error: Cannot find: "
-		       << *delayed_reference_ << endl;
-		    des->errors += 1;
-		    return;
-	      }
-
-	      connect(sig->pin(0), sig_delayed->pin(0));
-      }
-
-      if (delayed_data_ != nullptr)
-      {
-	      if (debug_elaborate) {
-		    cerr << get_fileline() << ": PSetupHold::elaborate: Assigning"
-		       << data_event_->name
-		       << " to " << *delayed_data_ << endl;
-	      }
-
-	      NetNet*sig = des->find_signal(scope, data_event_->name);
-
-	      if (sig == nullptr) {
-		    cerr << get_fileline() << ": error: Cannot find: "
-		       << data_event_->name << endl;
-		    des->errors += 1;
-		    return;
-	      }
-
-	      NetNet*sig_delayed = des->find_signal(scope, *delayed_data_);
-
-	      if (sig_delayed == nullptr) {
-		    cerr << get_fileline() << ": error: Cannot find: "
-		       << *delayed_data_ << endl;
-		    des->errors += 1;
-		    return;
-	      }
-
-	      connect(sig->pin(0), sig_delayed->pin(0));
-      }
+      // With specify timing disabled there is no runtime check, but the
+      // delayed terminals still carry copies of the reference and data.
+      timing_check_delayed_copies(des, scope, *this, "$setuphold",
+            *reference_event_, delayed_reference_.get(),
+            *data_event_, delayed_data_.get());
 }
 
 static void elaborate_functions(Design*des, NetScope*scope,
@@ -9968,6 +10174,7 @@ struct root_elem {
 
 Design* elaborate(list<perm_string>roots)
 {
+      timing_check_delayed_bits.clear();
       unsigned npackages = pform_packages.size();
       if (gn_system_verilog())
 	    npackages += pform_units.size();

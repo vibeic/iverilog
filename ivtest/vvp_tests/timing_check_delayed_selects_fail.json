@@ -1,7 +1,7 @@
 {
     "type": "CE",
-    "gold": "setuphold_hdl_timecheck_fail",
-    "source": "setuphold_hdl_timecheck_fail.v",
+    "source": "timing_check_delayed_selects_fail.v",
+    "gold": "timing_check_delayed_selects_fail",
     "iverilog-args": [
         "-g2012",
         "-gspecify",
