@@ -8972,7 +8972,11 @@ static NetNet* timing_check_optional_condition(Design*des, NetScope*scope,
       NetExpr*expr = elab_and_eval(des, scope, expression, -1);
       if (!expr) return nullptr;
       expr = condition_reduce(expr);
-      return expr->synthesize(des, scope, expr);
+      std::unique_ptr<NetExpr> condition(expr);
+      NetNet*signal = expr->synthesize(des, scope, expr);
+      // VVP resolves timing-check operands as VPI handles, which local nets lack.
+      if (signal) signal->local_flag(false);
+      return signal;
 }
 
 // A selected one-bit terminal keeps its logical port name for SDF
@@ -9019,7 +9023,6 @@ static NetNet* combined_timing_terminal(Design*des, NetScope*scope,
                                   new netvector_t(bits.sig->data_type(), 0, 0));
       auto*part = new NetPartSelect(bits.sig, bits.offset, 1, NetPartSelect::VP);
       selected->set_line(loc);
-      selected->local_flag(true);
       part->set_line(loc);
       des->add_node(part);
       connect(selected->pin(0), part->pin(0));
