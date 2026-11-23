@@ -271,6 +271,28 @@ void vvp_fun_tchk_two_event::process_events(bool reference_event, bool data_even
       bool timestamp_event = timestamp_data ? data_event : reference_event;
       bool timecheck_event = timestamp_data ? reference_event : data_event;
       vvp_time64_t now = schedule_simtime();
+      if (data_history_) {
+            // IEEE 1800 31.9.1 excludes both endpoints of a signed window.
+            // The qualified data event must be in (ref - setup, ref - cutoff).
+            // Keep earlier events within the setup interval even if a newer
+            // event falls after the cutoff.
+            auto& history = *data_history_;
+            while (!history.empty() && now - history.front() >= limit_)
+                  history.pop_front();
+            if (data_event && (history.empty() || history.back() != now))
+                  history.push_back(now);
+            if (reference_event && now >= hold_cutoff_) {
+                  for (auto event = history.rbegin(); event != history.rend(); ++event) {
+                        auto interval = now - *event;
+                        if (interval > hold_cutoff_) {
+                              if (interval < limit_)
+                                    violation(now, interval);
+                              break;
+                        }
+                  }
+            }
+            return;
+      }
       if (timestamp_event) {
             timestamp_ = now;
             have_timestamp_ = true;

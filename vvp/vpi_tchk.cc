@@ -19,6 +19,7 @@
  */
 
 # include "tchk.h"
+# include "schedule.h"
 # include "vpi_priv.h"
 
 /* The supported case-equality qualifier has a small, standard expression
@@ -275,6 +276,7 @@ int __vpiTchkTwoEvent::vpi_get(int code)
           case _vpiTchkLimitSupplied: return fun_->limit_supplied_;
           case _vpiTchkEnabled: return fun_->enabled_;
           case _vpiTchkNotifierEnabled: return fun_->notifier_enabled_;
+          case _vpiTchkSignedHold: return fun_->signed_hold_;
           case vpiLineNo: return lineno_;
           default: return vpiUndefined;
       }
@@ -323,8 +325,33 @@ void __vpiTchkTwoEvent::vpi_get_delays(p_vpi_delay delays)
 
 void __vpiTchkTwoEvent::vpi_put_delays(p_vpi_delay delays)
 {
-      if (!delays || delays->no_of_delays != 1 || !delays->da ||
+      if (!delays || !delays->da ||
           delays->mtm_flag || delays->append_flag || delays->pulsere_flag) return;
+      if (delays->time_type == _vpiTchkSignedHold) {
+            if (delays->no_of_delays != 2 || schedule_simtime() != 0 ||
+                fun_->signed_hold_ || (fun_->kind_ != vpiSetup && fun_->kind_ != vpiHold))
+                  return;
+            const auto setup = ((vvp_time64_t) delays->da[0].high << 32) | delays->da[0].low;
+            const auto cutoff = ((vvp_time64_t) delays->da[1].high << 32) | delays->da[1].low;
+            if (setup < cutoff) return;
+            if (fun_->kind_ == vpiSetup) {
+                  fun_->limit_ = setup;
+                  if (cutoff) {
+                        fun_->hold_cutoff_ = cutoff;
+                        fun_->data_history_.reset(new std::deque<vvp_time64_t>);
+                        if (fun_->have_timestamp_)
+                              fun_->data_history_->push_back(fun_->timestamp_);
+                  }
+            } else {
+                  // This half of the pair has no independent post-clock window.
+                  fun_->limit_ = 0;
+            }
+            fun_->signed_hold_ = true;
+            fun_->limit_supplied_ = true;
+            fun_->enabled_ = true;
+            return;
+      }
+      if (delays->no_of_delays != 1 || fun_->signed_hold_) return;
       vvp_time64_t value;
       if (delays->time_type == vpiScaledRealTime) {
             if (!vpip_tchk_delay_to_ticks(delays->da[0].real, scope_, value)) {

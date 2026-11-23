@@ -1,0 +1,14 @@
+{
+    "type": "normal",
+    "source": "setuphold_sdf_signed_setup_only.v",
+    "iverilog-args": [
+        "-g2012",
+        "-gspecify",
+        "-Ttyp",
+        "-s",
+        "tb"
+    ],
+    "vvp-args-extended": [
+        "-sdf-disable-unsupplied-checks"
+    ]
+}
