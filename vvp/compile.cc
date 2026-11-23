@@ -2467,9 +2467,9 @@ void compile_tchk_recrem(unsigned file_idx, unsigned lineno,
             compile_vpi_lookup(&obj->reference_condition_, reference_condition_label);
       if (data_condition_label)
             compile_vpi_lookup(&obj->data_condition_, data_condition_label);
-      if (stamp_label && *stamp_label)
+      if (stamp_label && stamp_label[0])
             compile_vpi_lookup(&obj->timestamp_condition_, strdup(stamp_label.get()));
-      if (timecheck_label && *timecheck_label)
+      if (timecheck_label && timecheck_label[0])
             compile_vpi_lookup(&obj->timecheck_condition_, strdup(timecheck_label.get()));
       vpip_attach_to_current_scope(obj);
 }
@@ -2531,9 +2531,9 @@ void compile_tchk_setuphold(unsigned file_idx, unsigned lineno,
             compile_vpi_lookup(&obj->reference_condition_, reference_condition_label);
       if (data_condition_label)
             compile_vpi_lookup(&obj->data_condition_, data_condition_label);
-      if (stamp_label && *stamp_label)
+      if (stamp_label && stamp_label[0])
             compile_vpi_lookup(&obj->timestamp_condition_, strdup(stamp_label.get()));
-      if (timecheck_label && *timecheck_label)
+      if (timecheck_label && timecheck_label[0])
             compile_vpi_lookup(&obj->timecheck_condition_, strdup(timecheck_label.get()));
       vpip_attach_to_current_scope(obj);
 }
