@@ -1098,7 +1098,13 @@ static void force_link_rval(ivl_statement_t net, ivl_expr_t rval)
       }
 
       rsig = ivl_expr_signal(rval);
-      assert(ivl_stmt_lvals(net) == 1);
+      if (ivl_stmt_lvals(net) != 1) {
+	    fprintf(stderr, "%s:%u: vvp.tgt sorry: cannot %s signal to a "
+	                    "concatenated l-value.\n",
+	                    ivl_stmt_file(net), ivl_stmt_lineno(net), command_name);
+	    vvp_errors += 1;
+	    return;
+      }
       lval = ivl_stmt_lval(net, 0);
       lsig = ivl_lval_sig(lval);
 

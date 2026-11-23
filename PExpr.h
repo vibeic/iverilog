@@ -557,7 +557,7 @@ class PEIdent : public PExpr {
       bool elaborate_lval_net_packed_member_(Design*, NetScope*,
 					     NetAssign_*&,
 					     pform_name_t member_path,
-					     bool is_force, bool is_cassign) const;
+					     bool is_force) const;
       bool elaborate_lval_darray_bit_(Design*, NetScope*,
 				      NetAssign_*, bool is_force) const;
 

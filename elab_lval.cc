@@ -306,7 +306,7 @@ NetAssign_*PEIdent::elaborate_lval_var_(Design *des, NetScope *scope,
 	// If we find that the matched variable is a packed struct,
 	// then we can handled it with the net_packed_member_ method.
       if (reg->struct_type() && !member_path.empty()) {
-	    if (!elaborate_lval_net_packed_member_(des, scope, lv, member_path, is_force, is_cassign)) {
+	    if (!elaborate_lval_net_packed_member_(des, scope, lv, member_path, is_force)) {
 		  delete lv;
 		  return nullptr;
 	    }
@@ -1327,7 +1327,7 @@ NetAssign_* PEIdent::elaborate_lval_net_class_member_(Design*des, NetScope*scope
 bool PEIdent::elaborate_lval_net_packed_member_(Design*des, NetScope*scope,
 						NetAssign_*&lv,
 						pform_name_t member_path,
-						bool is_force, bool is_cassign) const
+						bool is_force) const
 {
       if (debug_elaborate) {
 	    cerr << get_fileline() << ": PEIdent::elaborate_lval_net_packed_member_: "
@@ -1594,14 +1594,6 @@ bool PEIdent::elaborate_lval_net_packed_member_(Design*des, NetScope*scope,
 	    }
 	    lv->set_part(new NetEConst(verinum(verinum::Vx)), use_width);
 	    return true;
-      }
-
-      if ((pad_msb || pad_lsb) && (is_force || is_cassign)) {
-	    cerr << get_fileline() << ": sorry: Procedural continuous assignment "
-	         << "or force/release of a partially out-of-range packed member "
-	         << "select is not supported." << endl;
-	    des->errors += 1;
-	    return false;
       }
 
       if (debug_elaborate) {

@@ -1830,9 +1830,6 @@ bool of_CASSIGN_VEC4_OFF(vthread_t thr, vvp_code_t cp)
       if (thr->flags[4] == BIT4_1)
 	    return true;
 
-	/* Remove any previous continuous assign to this net. */
-      cassign_unlink(net);
-
       vvp_signal_value*sig = dynamic_cast<vvp_signal_value*> (net->fil);
       assert(sig);
 
@@ -1852,6 +1849,10 @@ bool of_CASSIGN_VEC4_OFF(vthread_t thr, vvp_code_t cp)
 	    wid = sig->value_size() - base;
 	    value.resize(wid);
       }
+
+	/* Only unlink an existing assignment when this write overlaps the
+	 * destination. Out-of-range pieces may just be l-value padding. */
+      cassign_unlink(net);
 
       vvp_net_ptr_t ptr (net, 1);
       vvp_send_vec4_pv(ptr, value, base, sig->value_size(), 0);
