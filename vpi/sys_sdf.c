@@ -1967,6 +1967,67 @@ void sdf_recrem_limits(struct sdf_tchk_port_s reference,
       sdf_recovery_removal_values(vpiRecrem, reference, data, recovery, removal, lineno);
 }
 
+static bool sdf_same_split_terminal(vpiHandle setup, vpiHandle hold, int role)
+{
+      vpiHandle lhs = vpi_handle(role, setup);
+      vpiHandle rhs = vpi_handle(role, hold);
+      if (!lhs || !rhs) return false;
+      return vpi_handle(vpiExpr, lhs) == vpi_handle(vpiExpr, rhs) &&
+             vpi_get(vpiEdge, lhs) == vpi_get(vpiEdge, rhs) &&
+             vpi_handle(_vpiTchkCondition, lhs) == vpi_handle(_vpiTchkCondition, rhs) &&
+             vpi_get(_vpiTchkConditionValue, lhs) == vpi_get(_vpiTchkConditionValue, rhs);
+}
+
+/* A return of zero leaves the ordinary cross-mapping in charge. */
+static int sdf_signed_split_setuphold(struct sdf_tchk_port_s data,
+                                      struct sdf_tchk_port_s reference,
+                                      double setup, double hold)
+{
+      vpiHandle checks = vpi_iterate(vpiTchk, sdf_cur_cell);
+      vpiHandle check, split_setup = 0, split_hold = 0;
+      unsigned matches = 0;
+      bool combined = false;
+      while (checks && (check = vpi_scan(checks))) {
+            int kind = vpi_get(vpiTchkType, check);
+            if (kind != vpiSetup && kind != vpiHold && kind != vpiSetupHold)
+                  continue;
+            if (!sdf_tchk_terminal_matches(check, vpiTchkDataTerm, data) ||
+                !sdf_tchk_terminal_matches(check, vpiTchkRefTerm, reference))
+                  continue;
+            ++matches;
+            if (kind == vpiSetup) split_setup = check;
+            if (kind == vpiHold) split_hold = check;
+            if (kind == vpiSetupHold) combined = true;
+      }
+      if (combined || !split_setup || !split_hold) return 0;
+      if (matches != 2 ||
+          !sdf_same_split_terminal(split_setup, split_hold, vpiTchkRefTerm) ||
+          !sdf_same_split_terminal(split_setup, split_hold, vpiTchkDataTerm) ||
+          vpi_handle(vpiTchkNotifier, split_setup) != vpi_handle(vpiTchkNotifier, split_hold) ||
+          vpi_get(_vpiTchkSignedHold, split_setup) || vpi_get(_vpiTchkSignedHold, split_hold))
+            return -1;
+      s_vpi_time now = {.type = vpiSimTime};
+      vpi_get_time(NULL, &now);
+      if (now.high || now.low) return -1;
+
+      vpiHandle scope = vpi_handle(vpiScope, split_setup);
+      double scale = sdf_delay_scale(scope);
+      double scaled_setup = setup * scale;
+      double cutoff = -hold * scale;
+      if (scaled_setup < cutoff || !sdf_tchk_limit_valid(scaled_setup, scope) ||
+          !sdf_tchk_limit_valid(cutoff, scope))
+            return -1;
+
+      s_vpi_time values[2] = {{0}};
+      s_vpi_delay delays = {.da = values, .no_of_delays = 2, .time_type = _vpiTchkSignedHold};
+      sdf_tchk_limit_time(scaled_setup, scope, &values[0]);
+      sdf_tchk_limit_time(cutoff, scope, &values[1]);
+      vpi_put_delays(split_setup, &delays);
+      vpi_put_delays(split_hold, &delays);
+      return vpi_get(_vpiTchkSignedHold, split_setup) &&
+             vpi_get(_vpiTchkSignedHold, split_hold) ? 1 : -1;
+}
+
 /* SDF lists data before reference for SETUP, HOLD and SETUPHOLD.
  * Standard cross-mapping updates standalone checks and the corresponding
  * combined limit slots. An omitted slot retains the existing object value. */
@@ -1994,6 +2055,17 @@ static void sdf_setup_hold_values_one(int check_type, struct sdf_tchk_port_s dat
                        sdf_fname, lineno, name);
             return;
       }
+      if (check_type == vpiSetupHold && setup.defined && hold.defined && hold.value < 0.0) {
+            int result = sdf_signed_split_setuphold(data, reference, setup.value, hold.value);
+            if (result < 0)
+                  vpi_printf("SDF ERROR: %s:%d: unable to apply signed SETUPHOLD %s -> %s in %s\n",
+                             sdf_fname, lineno, data.port.string_val, reference.port.string_val,
+                             vpi_get_str(vpiFullName, sdf_cur_cell));
+            else if (result > 0 && sdf_flag_inform)
+                  vpi_printf("SDF INFO: %s:%d: signed SETUPHOLD %s -> %s annotated\n",
+                             sdf_fname, lineno, data.port.string_val, reference.port.string_val);
+            if (result) return;
+      }
       vpiHandle checks = vpi_iterate(vpiTchk, sdf_cur_cell);
       vpiHandle check;
       unsigned matches = 0, candidates = 0;
@@ -2011,6 +2083,11 @@ static void sdf_setup_hold_values_one(int check_type, struct sdf_tchk_port_s dat
                 !sdf_tchk_terminal_matches(check, vpiTchkRefTerm, reference))
                   continue;
             matches += 1;
+            if (vpi_get(_vpiTchkSignedHold, check) == 1) {
+                  vpi_printf("SDF ERROR: %s:%d: %s updates a previously paired signed timing check\n",
+                             sdf_fname, lineno, name);
+                  continue;
+            }
             vpiHandle scope = vpi_handle(vpiScope, check);
             double scale = sdf_delay_scale(scope);
             double scaled_setup = fmax(0.0, setup.value) * scale;
