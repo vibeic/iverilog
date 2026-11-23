@@ -1102,14 +1102,19 @@ class NetRecRem : public NetTwoEventCheck {
                    NetNet*notifier, int reference_edge, int data_edge,
                    double recovery_limit, double removal_limit,
                    NetNet*reference_condition, ivl_tchk_cond_t reference_condition_kind,
-                   NetNet*data_condition, ivl_tchk_cond_t data_condition_kind)
+                   NetNet*data_condition, ivl_tchk_cond_t data_condition_kind,
+                   NetNet*timestamp_condition, NetNet*timecheck_condition)
       : NetTwoEventCheck(scope, reference, data, notifier, reference_edge,
                          data_edge, recovery_limit, reference_condition,
                          reference_condition_kind, data_condition,
-                         data_condition_kind), removal_limit_(removal_limit) { }
+                         data_condition_kind), timestamp_condition_(timestamp_condition),
+        timecheck_condition_(timecheck_condition), removal_limit_(removal_limit) { }
       double recovery_limit() const { return limit(); }
       double removal_limit() const { return removal_limit_; }
+      NetNet*timestamp_condition() const { return timestamp_condition_.get(); }
+      NetNet*timecheck_condition() const { return timecheck_condition_.get(); }
     private:
+      NetERef timestamp_condition_, timecheck_condition_;
       double removal_limit_;
 };
 
@@ -1120,14 +1125,19 @@ class NetSetupHold : public NetTwoEventCheck {
                    NetNet*notifier, int reference_edge, int data_edge,
                    double setup_limit, double hold_limit,
                    NetNet*reference_condition, ivl_tchk_cond_t reference_condition_kind,
-                   NetNet*data_condition, ivl_tchk_cond_t data_condition_kind)
+                   NetNet*data_condition, ivl_tchk_cond_t data_condition_kind,
+                   NetNet*timestamp_condition, NetNet*timecheck_condition)
       : NetTwoEventCheck(scope, reference, data, notifier, reference_edge,
                          data_edge, setup_limit, reference_condition,
                          reference_condition_kind, data_condition,
-                         data_condition_kind), hold_limit_(hold_limit) { }
+                         data_condition_kind), timestamp_condition_(timestamp_condition),
+        timecheck_condition_(timecheck_condition), hold_limit_(hold_limit) { }
       double setup_limit() const { return limit(); }
       double hold_limit() const { return hold_limit_; }
+      NetNet*timestamp_condition() const { return timestamp_condition_.get(); }
+      NetNet*timecheck_condition() const { return timecheck_condition_.get(); }
     private:
+      NetERef timestamp_condition_, timecheck_condition_;
       double hold_limit_;
 };
 

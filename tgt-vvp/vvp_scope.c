@@ -2548,6 +2548,17 @@ static void draw_recrem_in_scope(ivl_recrem_t check)
               ivl_recrem_recovery_limit(check), ivl_recrem_removal_limit(check));
       if (notifier) fprintf(vvp_out, "v%p_0", notifier);
       else fprintf(vvp_out, "\"\"");
+      ivl_signal_t stamp = ivl_recrem_timestamp_condition(check);
+      ivl_signal_t timecheck = ivl_recrem_timecheck_condition(check);
+      if (stamp || timecheck) {
+            if (stamp) fprintf(vvp_out, ", \"v%p_0\"", stamp);
+            else fprintf(vvp_out, ", \"\"");
+            if (timecheck) fprintf(vvp_out, ", \"v%p_0\"", timecheck);
+            else fprintf(vvp_out, ", \"\"");
+            // The following role qualifiers remain independent of the optional conditions.
+            if (!ivl_recrem_reference_condition(check) && !ivl_recrem_data_condition(check))
+                  fprintf(vvp_out, ", \"\", 1, \"\", 1");
+      }
       draw_two_event_conditions(ivl_recrem_reference_condition(check),
                                 ivl_recrem_reference_condition_kind(check),
                                 ivl_recrem_data_condition(check),
@@ -2566,6 +2577,17 @@ static void draw_setuphold_in_scope(ivl_setuphold_t check)
               ivl_setuphold_setup_limit(check), ivl_setuphold_hold_limit(check));
       if (notifier) fprintf(vvp_out, "v%p_0", notifier);
       else fprintf(vvp_out, "\"\"");
+      ivl_signal_t stamp = ivl_setuphold_timestamp_condition(check);
+      ivl_signal_t timecheck = ivl_setuphold_timecheck_condition(check);
+      if (stamp || timecheck) {
+            if (stamp) fprintf(vvp_out, ", \"v%p_0\"", stamp);
+            else fprintf(vvp_out, ", \"\"");
+            if (timecheck) fprintf(vvp_out, ", \"v%p_0\"", timecheck);
+            else fprintf(vvp_out, ", \"\"");
+            // The following role qualifiers remain independent of the optional conditions.
+            if (!ivl_setuphold_reference_condition(check) && !ivl_setuphold_data_condition(check))
+                  fprintf(vvp_out, ", \"\", 1, \"\", 1");
+      }
       draw_two_event_conditions(ivl_setuphold_reference_condition(check),
                                 ivl_setuphold_reference_condition_kind(check),
                                 ivl_setuphold_data_condition(check),

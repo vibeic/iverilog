@@ -2954,6 +2954,10 @@ void dll_target::recrem_check(const NetRecRem*check)
             ? find_signal(des_, check->data_condition()) : nullptr;
       obj->reference_condition_kind = check->reference_condition_kind();
       obj->data_condition_kind = check->data_condition_kind();
+      obj->timestamp_condition = check->timestamp_condition()
+            ? find_signal(des_, check->timestamp_condition()) : nullptr;
+      obj->timecheck_condition = check->timecheck_condition()
+            ? find_signal(des_, check->timecheck_condition()) : nullptr;
       obj->reference_edge = check->reference_edge();
       obj->data_edge = check->data_edge();
       obj->recovery_limit = check->recovery_limit();
@@ -2983,6 +2987,10 @@ void dll_target::setuphold_check(const NetSetupHold*check)
             ? find_signal(des_, check->data_condition()) : nullptr;
       obj->reference_condition_kind = check->reference_condition_kind();
       obj->data_condition_kind = check->data_condition_kind();
+      obj->timestamp_condition = check->timestamp_condition()
+            ? find_signal(des_, check->timestamp_condition()) : nullptr;
+      obj->timecheck_condition = check->timecheck_condition()
+            ? find_signal(des_, check->timecheck_condition()) : nullptr;
       obj->reference_edge = check->reference_edge();
       obj->data_edge = check->data_edge();
       obj->setup_limit = check->setup_limit();

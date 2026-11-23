@@ -91,26 +91,35 @@ void vvp_fun_tchk_width::recv_vec4(vvp_net_ptr_t port,
       }
 }
 
-/* Timing checks deliver the declared notifier and actual timing callback.
- * Retain #999's notifier convention without making a notifier mandatory. */
+static void toggle_timing_notifier(vpiHandle handle)
+{
+      __vpiSignal* notifier = dynamic_cast<__vpiSignal*>(handle);
+      assert(notifier);
+      vvp_signal_value* signal = dynamic_cast<vvp_signal_value*>(notifier->node->fil);
+      assert(signal);
+      vvp_vector4_t old;
+      signal->vec4_value(old);
+      assert(old.size() == 1);
+      if (old.value(0) == BIT4_Z) return;
+      vvp_bit4_t next = old.value(0) == BIT4_1 ? BIT4_0 : BIT4_1;
+      vvp_send_vec4(vvp_net_ptr_t(notifier->node, 0), vvp_vector4_t(1, next), nullptr);
+}
+
+struct timing_notifier_event : vvp_gen_event_s {
+      explicit timing_notifier_event(vpiHandle handle) : handle_(handle) {}
+      void run_run() override { toggle_timing_notifier(handle_); }
+      vpiHandle handle_;
+};
+
+/* Keep callback reporting independent of whether a notifier can toggle. */
 static void notify_timing_violation(vpiHandle check, vpiHandle notifier_handle,
-                                    bool notifier_enabled = true)
+                                    bool notifier_enabled = true, bool defer_notifier = false)
 {
       if (notifier_handle && notifier_enabled) {
-            __vpiSignal* notifier = dynamic_cast<__vpiSignal*>(notifier_handle);
-            assert(notifier);
-            vvp_signal_value* signal =
-                  dynamic_cast<vvp_signal_value*>(notifier->node->fil);
-            assert(signal);
-            vvp_vector4_t old;
-            signal->vec4_value(old);
-            assert(old.size() == 1);
-            // A Z notifier does not toggle, but must not suppress the callback.
-            if (old.value(0) != BIT4_Z) {
-                  vvp_bit4_t next = old.value(0) == BIT4_1 ? BIT4_0 : BIT4_1;
-                  vvp_send_vec4(vvp_net_ptr_t(notifier->node, 0),
-                                vvp_vector4_t(1, next), nullptr);
-            }
+            if (defer_notifier)
+                  schedule_generic(new timing_notifier_event(notifier_handle), 0, true, false, true);
+            else
+                  toggle_timing_notifier(notifier_handle);
       }
       vpip_tchk_violation(check);
 }
@@ -381,11 +390,13 @@ void vvp_fun_tchk_recrem::recv_vec4(vvp_net_ptr_t port,
 void vvp_fun_tchk_recrem::process_events(bool reference_event, bool data_event)
 {
       vvp_time64_t now = schedule_simtime();
-      if (reference_event) {
+      const bool stamps = timing_condition_satisfied(vpi_tchk->timestamp_condition_, 1);
+      const bool checks = timing_condition_satisfied(vpi_tchk->timecheck_condition_, 1);
+      if (reference_event && stamps) {
             reference_time_ = now;
             have_reference_ = true;
       }
-      if (data_event) {
+      if (data_event && stamps) {
             data_time_ = now;
             have_data_ = true;
       }
@@ -396,11 +407,11 @@ void vvp_fun_tchk_recrem::process_events(bool reference_event, bool data_event)
       bool recovery_violation = false;
       bool removal_violation = false;
       vvp_time64_t recovery_interval = 0, removal_interval = 0;
-      if (data_event && have_reference_) {
+      if (checks && data_event && have_reference_) {
             recovery_interval = now - reference_time_;
             recovery_violation = recovery_interval < recovery_limit_;
       }
-      if (reference_event && have_data_) {
+      if (checks && reference_event && have_data_) {
             removal_interval = now - data_time_;
             bool include_zero = recovery_limit_ != 0 && removal_limit_ != 0;
             removal_violation = (include_zero || removal_interval != 0)
@@ -426,7 +437,9 @@ void vvp_fun_tchk_recrem::violation(vvp_time64_t now, bool recovery,
                  vpip_time_to_scaled_real(recovery ? recovery_limit_ : removal_limit_, scope),
                  file_names[vpi_tchk->file_idx_], vpi_tchk->lineno_,
                  vpi_get_str(vpiFullName, scope));
-      notify_timing_violation(vpi_tchk, vpi_tchk->notifier_);
+      // Let same-slot delayed terminal updates reach the cell before the notifier.
+      notify_timing_violation(vpi_tchk, vpi_tchk->notifier_, true,
+                              vpi_tchk->timestamp_condition_ || vpi_tchk->timecheck_condition_);
 }
 
 
@@ -486,11 +499,13 @@ void vvp_fun_tchk_setuphold::recv_vec4(vvp_net_ptr_t port,
 void vvp_fun_tchk_setuphold::process_events(bool reference_event, bool data_event)
 {
       vvp_time64_t now = schedule_simtime();
-      if (reference_event) {
+      const bool stamps = timing_condition_satisfied(vpi_tchk->timestamp_condition_, 1);
+      const bool checks = timing_condition_satisfied(vpi_tchk->timecheck_condition_, 1);
+      if (reference_event && stamps) {
             reference_time_ = now;
             have_reference_ = true;
       }
-      if (data_event) {
+      if (data_event && stamps) {
             data_time_ = now;
             have_data_ = true;
       }
@@ -501,13 +516,13 @@ void vvp_fun_tchk_setuphold::process_events(bool reference_event, bool data_even
       bool setup_violation = false;
       bool hold_violation = false;
       vvp_time64_t setup_interval = 0, hold_interval = 0;
-      if (reference_event && have_data_) {
+      if (checks && reference_event && have_data_) {
             setup_interval = now - data_time_;
             bool include_zero = setup_limit_ != 0 && hold_limit_ != 0;
             setup_violation = (include_zero || setup_interval != 0)
                             && setup_interval < setup_limit_;
       }
-      if (data_event && have_reference_) {
+      if (checks && data_event && have_reference_) {
             hold_interval = now - reference_time_;
             hold_violation = hold_interval < hold_limit_;
       }
@@ -531,5 +546,7 @@ void vvp_fun_tchk_setuphold::violation(vvp_time64_t now, bool setup,
                  vpip_time_to_scaled_real(setup ? setup_limit_ : hold_limit_, scope),
                  file_names[vpi_tchk->file_idx_], vpi_tchk->lineno_,
                  vpi_get_str(vpiFullName, scope));
-      notify_timing_violation(vpi_tchk, vpi_tchk->notifier_);
+      // Let same-slot delayed terminal updates reach the cell before the notifier.
+      notify_timing_violation(vpi_tchk, vpi_tchk->notifier_, true,
+                              vpi_tchk->timestamp_condition_ || vpi_tchk->timecheck_condition_);
 }

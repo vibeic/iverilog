@@ -2096,6 +2096,8 @@ extern ivl_scope_t ivl_removal_scope(ivl_removal_t check);
 extern ivl_recrem_t ivl_scope_recrem(ivl_scope_t net, unsigned idx);
 extern unsigned ivl_scope_recrems(ivl_scope_t net);
 extern ivl_signal_t ivl_recrem_data(ivl_recrem_t check);
+extern ivl_signal_t ivl_recrem_timestamp_condition(ivl_recrem_t check);
+extern ivl_signal_t ivl_recrem_timecheck_condition(ivl_recrem_t check);
 extern ivl_signal_t ivl_recrem_data_condition(ivl_recrem_t check);
 extern ivl_tchk_cond_t ivl_recrem_data_condition_kind(ivl_recrem_t check);
 extern int ivl_recrem_data_edge(ivl_recrem_t check);
@@ -2160,6 +2162,8 @@ extern ivl_width_t ivl_scope_width(ivl_scope_t net, unsigned idx);
  * scope units. Edges are -1 (negedge), 0 (any change), or 1 (posedge). Each
  * event has an optional qualifier. A null signal with NONE is unconditional. */
 extern ivl_signal_t ivl_setuphold_data(ivl_setuphold_t check);
+extern ivl_signal_t ivl_setuphold_timestamp_condition(ivl_setuphold_t check);
+extern ivl_signal_t ivl_setuphold_timecheck_condition(ivl_setuphold_t check);
 extern ivl_signal_t ivl_setuphold_data_condition(ivl_setuphold_t check);
 extern ivl_tchk_cond_t ivl_setuphold_data_condition_kind(ivl_setuphold_t check);
 extern int ivl_setuphold_data_edge(ivl_setuphold_t check);

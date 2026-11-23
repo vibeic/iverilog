@@ -2415,7 +2415,8 @@ void compile_tchk_recrem(unsigned file_idx, unsigned lineno,
                             char* data_edge_text, struct symb_s data,
                             double recovery_limit, double removal_limit, char* notifier,
                             char* reference_condition, uint64_t reference_condition_value,
-                            char* data_condition, uint64_t data_condition_value)
+                            char* data_condition, uint64_t data_condition_value,
+                            char* timestamp_condition, char* timecheck_condition)
 {
       int reference_edge = 0, data_edge = 0;
       bool edges_valid = parse_tchk_event_edge(reference_edge_text, reference_edge)
@@ -2432,6 +2433,8 @@ void compile_tchk_recrem(unsigned file_idx, unsigned lineno,
       delete[] reference_condition;
       delete[] data_condition;
       vvp_time64_t recovery_ticks, removal_ticks;
+      std::unique_ptr<char[]> stamp_label(timestamp_condition);
+      std::unique_ptr<char[]> timecheck_label(timecheck_condition);
       if (!edges_valid || reference_condition_value > 2 || data_condition_value > 2
           || !vpip_tchk_delay_to_ticks(recovery_limit, scope, recovery_ticks) ||
           !vpip_tchk_delay_to_ticks(removal_limit, scope, removal_ticks)) {
@@ -2464,6 +2467,10 @@ void compile_tchk_recrem(unsigned file_idx, unsigned lineno,
             compile_vpi_lookup(&obj->reference_condition_, reference_condition_label);
       if (data_condition_label)
             compile_vpi_lookup(&obj->data_condition_, data_condition_label);
+      if (stamp_label && *stamp_label)
+            compile_vpi_lookup(&obj->timestamp_condition_, strdup(stamp_label.get()));
+      if (timecheck_label && *timecheck_label)
+            compile_vpi_lookup(&obj->timecheck_condition_, strdup(timecheck_label.get()));
       vpip_attach_to_current_scope(obj);
 }
 
@@ -2473,7 +2480,8 @@ void compile_tchk_setuphold(unsigned file_idx, unsigned lineno,
                             char* data_edge_text, struct symb_s data,
                             double setup_limit, double hold_limit, char* notifier,
                             char* reference_condition, uint64_t reference_condition_value,
-                            char* data_condition, uint64_t data_condition_value)
+                            char* data_condition, uint64_t data_condition_value,
+                            char* timestamp_condition, char* timecheck_condition)
 {
       int reference_edge = 0, data_edge = 0;
       bool edges_valid = parse_tchk_event_edge(reference_edge_text, reference_edge)
@@ -2490,6 +2498,8 @@ void compile_tchk_setuphold(unsigned file_idx, unsigned lineno,
       delete[] reference_condition;
       delete[] data_condition;
       vvp_time64_t setup_ticks, hold_ticks;
+      std::unique_ptr<char[]> stamp_label(timestamp_condition);
+      std::unique_ptr<char[]> timecheck_label(timecheck_condition);
       if (!edges_valid || reference_condition_value > 2 || data_condition_value > 2
           || !vpip_tchk_delay_to_ticks(setup_limit, scope, setup_ticks) ||
           !vpip_tchk_delay_to_ticks(hold_limit, scope, hold_ticks)) {
@@ -2521,5 +2531,9 @@ void compile_tchk_setuphold(unsigned file_idx, unsigned lineno,
             compile_vpi_lookup(&obj->reference_condition_, reference_condition_label);
       if (data_condition_label)
             compile_vpi_lookup(&obj->data_condition_, data_condition_label);
+      if (stamp_label && *stamp_label)
+            compile_vpi_lookup(&obj->timestamp_condition_, strdup(stamp_label.get()));
+      if (timecheck_label && *timecheck_label)
+            compile_vpi_lookup(&obj->timecheck_condition_, strdup(timecheck_label.get()));
       vpip_attach_to_current_scope(obj);
 }

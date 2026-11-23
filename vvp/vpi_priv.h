@@ -790,6 +790,7 @@ class __vpiTchkRecRem : public __vpiHandle {
       void vpi_put_delays(p_vpi_delay delays) override;
       vpiHandle reference_, data_, notifier_;
       vpiHandle reference_condition_, data_condition_;
+      vpiHandle timestamp_condition_ = nullptr, timecheck_condition_ = nullptr;
       unsigned reference_condition_mode_, data_condition_mode_;
     private:
       __vpiScope* scope_;
@@ -816,6 +817,7 @@ class __vpiTchkSetupHold : public __vpiHandle {
       void vpi_put_delays(p_vpi_delay delays) override;
       vpiHandle reference_, data_, notifier_;
       vpiHandle reference_condition_, data_condition_;
+      vpiHandle timestamp_condition_ = nullptr, timecheck_condition_ = nullptr;
       unsigned reference_condition_mode_, data_condition_mode_;
     private:
       __vpiScope* scope_;

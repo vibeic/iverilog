@@ -875,6 +875,7 @@ struct ivl_recrem_s {
       ivl_signal_t reference, data, notifier;
       ivl_signal_t reference_condition, data_condition;
       ivl_tchk_cond_t reference_condition_kind, data_condition_kind;
+      ivl_signal_t timestamp_condition, timecheck_condition;
       int reference_edge, data_edge;
       double recovery_limit, removal_limit;
       perm_string file;
@@ -887,6 +888,7 @@ struct ivl_setuphold_s {
       ivl_signal_t reference, data, notifier;
       ivl_signal_t reference_condition, data_condition;
       ivl_tchk_cond_t reference_condition_kind, data_condition_kind;
+      ivl_signal_t timestamp_condition, timecheck_condition;
       int reference_edge, data_edge;
       double setup_limit, hold_limit;
       perm_string file;

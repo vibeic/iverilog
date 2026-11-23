@@ -8964,6 +8964,17 @@ static bool timing_check_delayed_copies(Design*des, NetScope*scope,
       return reference_ok && data_ok;
 }
 
+// Keep the optional conditions independent of the two event qualifiers.
+static NetNet* timing_check_optional_condition(Design*des, NetScope*scope,
+                                               PExpr*expression)
+{
+      if (!expression) return nullptr;
+      NetExpr*expr = elab_and_eval(des, scope, expression, -1);
+      if (!expr) return nullptr;
+      expr = condition_reduce(expr);
+      return expr->synthesize(des, scope, expr);
+}
+
 // Optional timestamp/timecheck conditions gate two separate operations. A
 // skipped declaration must still drive the delayed nets used by the cell.
 static void skip_conditioned_timing_check(Design*des, NetScope*scope,
@@ -8982,7 +8993,9 @@ static void skip_conditioned_timing_check(Design*des, NetScope*scope,
 void PRecRem::elaborate(Design*des, NetScope*scope) const
 {
       if (gn_specify_blocks_flag) {
-            if (timestamp_cond_ || timecheck_cond_) {
+            if ((timestamp_cond_ || timecheck_cond_) &&
+                (!reference_event_->name.front().index.empty() ||
+                 !data_event_->name.front().index.empty())) {
                   skip_conditioned_timing_check(des, scope, *this, "$recrem",
                         *reference_event_, delayed_reference_.get(),
                         *data_event_, delayed_data_.get());
@@ -9013,10 +9026,17 @@ void PRecRem::elaborate(Design*des, NetScope*scope) const
             if (!timing_check_delayed_copies(des, scope, *this, "$recrem",
                         *reference_event_, delayed_reference_.get(),
                         *data_event_, delayed_data_.get())) return;
+            NetNet*stamp = timing_check_optional_condition(des, scope, timestamp_cond_.get());
+            NetNet*timecheck = timing_check_optional_condition(des, scope, timecheck_cond_.get());
+            if ((timestamp_cond_ && !stamp) || (timecheck_cond_ && !timecheck)) {
+                  cerr << get_fileline() << ": error: cannot elaborate $recrem optional condition." << endl;
+                  des->errors += 1;
+                  return;
+            }
             std::unique_ptr<NetRecRem> check(new NetRecRem(scope, reference,
                   data, notifier, reference_edge, data_edge, recovery_limit, removal_limit,
                   reference_condition, reference_condition_kind,
-                  data_condition, data_condition_kind));
+                  data_condition, data_condition_kind, stamp, timecheck));
             check->set_line(*this);
             scope->add_recrem(std::move(check));
             return;
@@ -9032,7 +9052,9 @@ void PRecRem::elaborate(Design*des, NetScope*scope) const
 void PSetupHold::elaborate(Design*des, NetScope*scope) const
 {
       if (gn_specify_blocks_flag) {
-            if (timestamp_cond_ || timecheck_cond_) {
+            if ((timestamp_cond_ || timecheck_cond_) &&
+                (!reference_event_->name.front().index.empty() ||
+                 !data_event_->name.front().index.empty())) {
                   skip_conditioned_timing_check(des, scope, *this, "$setuphold",
                         *reference_event_, delayed_reference_.get(),
                         *data_event_, delayed_data_.get());
@@ -9063,10 +9085,17 @@ void PSetupHold::elaborate(Design*des, NetScope*scope) const
             if (!timing_check_delayed_copies(des, scope, *this, "$setuphold",
                         *reference_event_, delayed_reference_.get(),
                         *data_event_, delayed_data_.get())) return;
+            NetNet*stamp = timing_check_optional_condition(des, scope, timestamp_cond_.get());
+            NetNet*timecheck = timing_check_optional_condition(des, scope, timecheck_cond_.get());
+            if ((timestamp_cond_ && !stamp) || (timecheck_cond_ && !timecheck)) {
+                  cerr << get_fileline() << ": error: cannot elaborate $setuphold optional condition." << endl;
+                  des->errors += 1;
+                  return;
+            }
             std::unique_ptr<NetSetupHold> check(new NetSetupHold(scope, reference,
                   data, notifier, reference_edge, data_edge, setup_limit, hold_limit,
                   reference_condition, reference_condition_kind,
-                  data_condition, data_condition_kind));
+                  data_condition, data_condition_kind, stamp, timecheck));
             check->set_line(*this);
             scope->add_setuphold(std::move(check));
             return;

@@ -2420,6 +2420,12 @@ extern "C" unsigned ivl_scope_recrems(ivl_scope_t net)
 extern "C" ivl_signal_t ivl_recrem_data(ivl_recrem_t check)
 { assert(check); return check->data; }
 
+extern "C" ivl_signal_t ivl_recrem_timestamp_condition(ivl_recrem_t check)
+{ return check->timestamp_condition; }
+
+extern "C" ivl_signal_t ivl_recrem_timecheck_condition(ivl_recrem_t check)
+{ return check->timecheck_condition; }
+
 extern "C" ivl_signal_t ivl_recrem_data_condition(ivl_recrem_t check)
 { assert(check); return check->data_condition; }
 
@@ -2763,6 +2769,12 @@ extern "C" ivl_width_t ivl_scope_width(ivl_scope_t net, unsigned idx)
 
 extern "C" ivl_signal_t ivl_setuphold_data(ivl_setuphold_t check)
 { assert(check); return check->data; }
+
+extern "C" ivl_signal_t ivl_setuphold_timestamp_condition(ivl_setuphold_t check)
+{ return check->timestamp_condition; }
+
+extern "C" ivl_signal_t ivl_setuphold_timecheck_condition(ivl_setuphold_t check)
+{ return check->timecheck_condition; }
 
 extern "C" ivl_signal_t ivl_setuphold_data_condition(ivl_setuphold_t check)
 { assert(check); return check->data_condition; }
