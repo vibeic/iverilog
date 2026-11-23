@@ -1,0 +1,10 @@
+{
+    "type": "CE",
+    "source": "timing_check_delayed_selects_fail.v",
+    "gold": "timing_check_delayed_selects_fail_nospecify",
+    "iverilog-args": [
+        "-g2012",
+        "-s",
+        "tb"
+    ]
+}
