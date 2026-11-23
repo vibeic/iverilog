@@ -36,6 +36,8 @@ class __vpiTchkSetupHold;
 bool vpip_tchk_delay_to_ticks(double value, const __vpiScope* scope,
                                vvp_time64_t& ticks);
 
+void vpip_tchk_report();
+
 class vvp_fun_tchk_width : public vvp_net_fun_t {
     public:
       vvp_fun_tchk_width(int start_edge, vvp_time64_t limit,
@@ -102,6 +104,7 @@ class vvp_fun_tchk_two_event : public vvp_net_fun_t {
       __vpiTchkTwoEvent* vpi_tchk;
 
     private:
+      bool compared_ = false;
       // The limit came from vpi_put_delays(), not from the declaration.
       bool limit_supplied_ = false;
       // A disabled check keeps its event history but reports nothing.
@@ -139,6 +142,7 @@ class vvp_fun_tchk_recrem : public vvp_net_fun_t {
       __vpiTchkRecRem* vpi_tchk;
 
     private:
+      bool compared_ = false;
       vvp_bit4_t previous_[2];
       int reference_edge_, data_edge_;
       unsigned condition_values_[2];
@@ -163,6 +167,7 @@ class vvp_fun_tchk_setuphold : public vvp_net_fun_t {
       __vpiTchkSetupHold* vpi_tchk;
 
     private:
+      bool compared_ = false;
       vvp_bit4_t previous_[2];
       int reference_edge_, data_edge_;
       unsigned condition_values_[2];
