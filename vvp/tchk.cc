@@ -27,11 +27,20 @@
 
 static unsigned checks_built = 0;
 static unsigned checks_executed = 0;
+static unsigned checks_annotated = 0;
 
 void vpip_tchk_report()
 {
-      vpi_mcd_printf(1, "TCHK SUMMARY: built=%u executed=%u\n",
-                     checks_built, checks_executed);
+      vpi_mcd_printf(1, "TCHK SUMMARY: built=%u executed=%u retained=%u\n",
+                     checks_built, checks_executed, checks_built - checks_annotated);
+}
+
+void vpip_tchk_note_limit_update(bool& supplied)
+{
+      if (!supplied) {
+            supplied = true;
+            ++checks_annotated;
+      }
 }
 
 static void record_timing_comparison(bool& compared)

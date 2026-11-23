@@ -347,7 +347,7 @@ void __vpiTchkTwoEvent::vpi_put_delays(p_vpi_delay delays)
                   fun_->limit_ = 0;
             }
             fun_->signed_hold_ = true;
-            fun_->limit_supplied_ = true;
+            vpip_tchk_note_limit_update(fun_->limit_supplied_);
             fun_->enabled_ = true;
             return;
       }
@@ -365,7 +365,7 @@ void __vpiTchkTwoEvent::vpi_put_delays(p_vpi_delay delays)
             value = ((vvp_time64_t) delays->da[0].high << 32) | delays->da[0].low;
       } else return;
       fun_->limit_ = value;
-      fun_->limit_supplied_ = true;
+      vpip_tchk_note_limit_update(fun_->limit_supplied_);
       fun_->enabled_ = true;
 }
 
@@ -473,6 +473,7 @@ void __vpiTchkRecRem::vpi_put_delays(p_vpi_delay delays)
       // Validate both slots before writing either one.
       fun_->recovery_limit_ = values[0];
       fun_->removal_limit_ = values[1];
+      vpip_tchk_note_limit_update(fun_->limit_supplied_);
 }
 
 
@@ -559,6 +560,7 @@ void __vpiTchkSetupHold::vpi_put_delays(p_vpi_delay delays)
       // Validate both slots before writing either one.
       fun_->setup_limit_ = values[0];
       fun_->hold_limit_ = values[1];
+      vpip_tchk_note_limit_update(fun_->limit_supplied_);
 }
 
 /* vpiIntVal 0 disables violation reports (and notifier toggles) of a timing
