@@ -2001,6 +2001,9 @@ static int sdf_signed_split_setuphold(struct sdf_tchk_port_s data,
             if (kind == vpiSetupHold) combined = true;
       }
       if (combined) return 0;
+      // With no matching hold check, cross-map the usable setup limit
+      // without installing a signed window.
+      if (split_setup && !split_hold && setup > 0.0) return 0;
       if (!split_setup || !split_hold || matches != 2 ||
           !sdf_same_split_terminal(split_setup, split_hold, vpiTchkRefTerm) ||
           !sdf_same_split_terminal(split_setup, split_hold, vpiTchkDataTerm) ||

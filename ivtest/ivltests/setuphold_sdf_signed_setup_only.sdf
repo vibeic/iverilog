@@ -1,0 +1,7 @@
+(DELAYFILE
+  (SDFVERSION "3.0")
+  (DESIGN "tb")
+  (TIMESCALE 1ps)
+  (CELL (CELLTYPE "setup_only") (INSTANCE u)
+    (TIMINGCHECK
+      (SETUPHOLD (posedge d) (posedge clk) (300:300:300) (-120:-120:-120)))))

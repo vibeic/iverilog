@@ -1663,3 +1663,5 @@ wreal				vvp_tests/wreal.json
 writemem-invalid		vvp_tests/writemem-invalid.json
 
 setuphold_sdf_signed_split	vvp_tests/setuphold_sdf_signed_split.json
+setuphold_sdf_signed_setup_only	vvp_tests/setuphold_sdf_signed_setup_only.json
+setuphold_sdf_signed_setup_only_disable_unsupplied	vvp_tests/setuphold_sdf_signed_setup_only_disable_unsupplied.json
