@@ -1,0 +1,11 @@
+{
+    "type": "normal",
+    "source": "timing_check_delayed_member_ascending.v",
+    "iverilog-args": [
+        "-g2012",
+        "-gspecify",
+        "-Ttyp",
+        "-s",
+        "tb"
+    ]
+}

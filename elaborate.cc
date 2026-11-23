@@ -35,6 +35,7 @@
 # include  <cstring>
 # include  <iostream>
 # include  <sstream>
+# include  <iterator>
 # include  <list>
 # include  <map>
 # include  <memory>
@@ -55,6 +56,7 @@
 # include  "netdarray.h"
 # include  "netqueue.h"
 # include  "netparray.h"
+# include  "netstruct.h"
 # include  "netscalar.h"
 # include  "netclass.h"
 # include  "netmisc.h"
@@ -8625,8 +8627,8 @@ void PRemoval::elaborate(Design*des, NetScope*scope) const
  * that carries a delayed copy of the event terminal. Either side may be a
  * local signal or a constant bit-select, part-select, indexed part-select or
  * packed member of one, or a word of a local net array. Both are elaborated
- * as ordinary expressions and reduced to the bits they select, so the copy
- * drives exactly the selected destination bits from exactly the selected
+ * against the declared ranges, validating each slice before flattening it,
+ * so the copy drives only the selected destination bits from the selected
  * source bits. Any other form is a compile error; nothing is connected whole.
  */
 struct timing_check_bits_t {
@@ -8635,6 +8637,86 @@ struct timing_check_bits_t {
       unsigned offset;  // Canonical offset of the least significant bit.
       unsigned width;
 };
+
+// Evaluate only the index expressions, not the terminal as an r-value.
+// R-value selects can legitimately pad out-of-range bits with X, whereas
+// a delayed copy requires a real source and destination for every bit.
+static bool timing_check_index(Design*des, NetScope*scope, PExpr*index, long&value)
+{
+      if (!index) return false;
+      std::unique_ptr<NetExpr> expr(elab_and_eval(des, scope, index, -1));
+      const auto*constant = dynamic_cast<const NetEConst*>(expr.get());
+      return constant && constant->value().is_defined()
+                      && constant->value().try_long(value);
+}
+
+// Narrow a packed object before adding its offset to the enclosing object.
+// At each dimension the stride is the width of one element, including all
+// trailing dimensions. A part select must be the final index and must fit
+// entirely in this dimension, not merely in the flattened enclosing net.
+static const char* timing_check_packed_slice(Design*des, NetScope*scope,
+                            const netranges_t&dims,
+                            std::list<index_component_t>::const_iterator first,
+                            std::list<index_component_t>::const_iterator end,
+                            unsigned&offset, unsigned&width, bool element_only)
+{
+      auto dim = dims.begin();
+      for (; first != end; ++first, ++dim) {
+            const auto&sel = *first;
+            bool final = std::next(first) == end && !element_only;
+            if (dim == dims.end() || !dim->defined())
+                  return "has too many packed indices.";
+            if (sel.sel != index_component_t::SEL_BIT && !final)
+                  return "requires a single index before further selection.";
+
+            long start;
+            if (!timing_check_index(des, scope, sel.msb, start))
+                  return "must use constant selects.";
+            const long left = dim->get_msb(), right = dim->get_lsb();
+            const bool ascending = left < right;
+            auto in_range = [&](long idx) { return min(left, right) <= idx && idx <= max(left, right); };
+            auto from_right = [&](long idx) -> unsigned long {
+                  return ascending ? static_cast<unsigned long>(right) - idx
+                                   : static_cast<unsigned long>(idx) - right;
+            };
+            if (!in_range(start)) return "selects bits outside the packed dimension.";
+            const auto count = dim->width();
+            if (count == 0 || count > width || width % count != 0)
+                  return "does not have a representable packed slice.";
+            unsigned long low = from_right(start), length = 1;
+            if (sel.sel != index_component_t::SEL_BIT) {
+                  long last;
+                  if (!timing_check_index(des, scope, sel.lsb, last))
+                        return "must use constant selects.";
+                  if (sel.sel == index_component_t::SEL_PART) {
+                        if (!in_range(last)) return "selects bits outside the packed dimension.";
+                        auto high = low;
+                        low = from_right(last);
+                        if (high < low) return "uses a part select in reverse declaration order.";
+                        length = high - low + 1;
+                  } else if (sel.sel == index_component_t::SEL_IDX_UP ||
+                             sel.sel == index_component_t::SEL_IDX_DO) {
+                        if (last <= 0) return "must use a positive indexed part-select width.";
+                        length = last;
+                        // Increasing indices move towards lower offsets in an
+                        // ascending declaration; decreasing indices reverse this.
+                        bool towards_right = (sel.sel == index_component_t::SEL_IDX_UP) == ascending;
+                        if (towards_right) {
+                              if (length - 1 > low) return "selects bits outside the packed dimension.";
+                              low -= length - 1;
+                        } else if (length > count - low) {
+                              return "selects bits outside the packed dimension.";
+                        }
+                  } else {
+                        return "uses an unsupported packed select.";
+                  }
+            }
+            unsigned stride = width / count;
+            offset += low * stride;
+            width = length * stride;
+      }
+      return nullptr;
+}
 
 static bool timing_check_bits(Design*des, NetScope*scope,
                               const pform_name_t&name, const LineInfo&loc,
@@ -8648,63 +8730,84 @@ static bool timing_check_bits(Design*des, NetScope*scope,
             return false;
       };
 
-      // Timing checks carry no lexical position. As with the other timing
-      // check terminals, every declaration in the module is visible.
-      PEIdent ident(name, UINT_MAX);
-      ident.set_line(loc);
-      ident.lexical_pos(UINT_MAX);
-      unsigned errors = des->errors;
-      std::unique_ptr<NetExpr> expr(elab_and_eval(des, scope, &ident, -1));
-      if (!expr || des->errors != errors) return false;
-
-      NetExpr*base = expr.get();
-      long offset = 0;
-      if (const auto*select = dynamic_cast<const NetESelect*>(base)) {
-            // The signal is owned by the expression; only its net is used.
-            base = const_cast<NetExpr*>(select->sub_expr());
-            if (const NetExpr*index = select->select()) {
-                  const auto*value = dynamic_cast<const NetEConst*>(index);
-                  if (!value || !value->value().is_defined()
-                      || !value->value().try_long(offset))
-                        return reject("must use constant selects.");
-            }
-      }
-      if (dynamic_cast<const NetEConst*>(base))
-            return reject("selects no signal bits (a constant, or an out-of-range select).");
-      auto*signal = dynamic_cast<NetESignal*>(base);
-      if (!signal)
+      // Timing checks carry no lexical position. All declarations in the
+      // module are visible, just as for the other timing check terminals.
+      symbol_search_results result;
+      symbol_search(&loc, des, scope, name, UINT_MAX, &result);
+      NetNet*sig = result.net;
+      if (!sig || result.path_head.empty())
             return reject("must select bits of a local signal.");
-
-      NetNet*sig = signal->sig();
       if (sig->scope() != scope)
             return reject("must be declared in the module of the timing check.");
       if (sig->data_type() != IVL_VT_LOGIC && sig->data_type() != IVL_VT_BOOL)
             return reject("must be a logic or bit signal.");
 
-      unsigned word = 0;
+      const auto*type = sig->net_type();
+      unsigned offset = 0, width = sig->vector_width(), word = 0;
+      const auto*component = &result.path_head.back();
+      auto index = component->index.begin();
       if (sig->unpacked_dimensions() != 0) {
-            const auto*value = dynamic_cast<const NetEConst*>(signal->word_index());
-            long index;
-            if (!value || !value->value().is_defined() || !value->value().try_long(index))
-                  return reject("must select one word of an array with a constant index.");
             if (sig->type() == NetNet::REG || sig->pin_count() != sig->unpacked_count())
                   return reject("may select a word of a net array only.");
-            if (index < 0 || static_cast<unsigned long>(index) >= sig->unpacked_count())
+            list<long> indices;
+            for (const auto&dim : sig->unpacked_dims()) {
+                  long value;
+                  if (index == component->index.end() || index->sel != index_component_t::SEL_BIT ||
+                      !timing_check_index(des, scope, index->msb, value))
+                        return reject("must select one word of an array with constant indices.");
+                  if (!dim.defined() || value < min(dim.get_msb(), dim.get_lsb()) ||
+                      value > max(dim.get_msb(), dim.get_lsb()))
+                        return reject("selects a word outside the array.");
+                  indices.push_back(value);
+                  ++index;
+            }
+            std::unique_ptr<NetExpr> normalized(normalize_variable_unpacked(sig, indices));
+            const auto*value = dynamic_cast<const NetEConst*>(normalized.get());
+            long number;
+            if (!value || !value->value().try_long(number) || number < 0 ||
+                static_cast<unsigned long>(number) >= sig->unpacked_count())
                   return reject("selects a word outside the array.");
-            word = index;
-      } else if (signal->word_index()) {
-            return reject("must select bits of a local signal.");
+            word = number;
       }
 
-      unsigned width = expr->expr_width();
-      if (offset < 0 || width == 0
-          || static_cast<unsigned long>(offset) + width > sig->vector_width())
-            return reject("selects bits outside the signal.");
-
-      bits.sig = sig;
-      bits.word = word;
-      bits.offset = offset;
-      bits.width = width;
+      for (const auto&member_name : result.path_tail) {
+            // To descend into a struct inside a packed array, all its
+            // array dimensions must be indexed with individual elements.
+            netranges_t dims;
+            while (const auto*array = dynamic_cast<const netparray_t*>(type)) {
+                  const auto&array_dims = array->static_dimensions();
+                  dims.insert(dims.end(), array_dims.begin(), array_dims.end());
+                  type = array->element_type();
+            }
+            const auto*structure = dynamic_cast<const netstruct_t*>(type);
+            if (!structure || !structure->packed() ||
+                static_cast<size_t>(std::distance(index, component->index.end())) != dims.size())
+                  return reject("must name a member of one packed struct or union.");
+            if (const char*error = timing_check_packed_slice(des, scope, dims,
+                                      index, component->index.end(), offset, width, true))
+                  return reject(error);
+            unsigned long member_offset;
+            auto*member = structure->packed_member(member_name.name, member_offset);
+            if (!member) return reject("does not name a packed member.");
+            type = member->net_type;
+            long member_width = type->packed_width();
+            if (member_width <= 0 || member_offset > width ||
+                static_cast<unsigned long>(member_width) > width - member_offset)
+                  return reject("selects bits outside the packed member.");
+            offset += member_offset;
+            width = member_width;
+            component = &member_name;
+            index = component->index.begin();
+      }
+      // NetNet records the packed dimensions of one word, separately
+      // from its unpacked dimensions. For a member use the member type.
+      if (index != component->index.end()) {
+            const auto dims = result.path_tail.empty() ? sig->packed_dims() : type->slice_dimensions();
+            if (const char*error = timing_check_packed_slice(des, scope, dims,
+                                      index, component->index.end(), offset, width, false))
+                  return reject(error);
+      }
+      bits = {sig, word, offset, width};
       return true;
 }
 
@@ -10071,6 +10174,7 @@ struct root_elem {
 
 Design* elaborate(list<perm_string>roots)
 {
+      timing_check_delayed_bits.clear();
       unsigned npackages = pform_packages.size();
       if (gn_system_verilog())
 	    npackages += pform_units.size();

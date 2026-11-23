@@ -1,26 +1,36 @@
-ivltests/timing_check_delayed_selects_fail.v:21: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
-ivltests/timing_check_delayed_selects_fail.v:21: error: $setuphold data d[i] must use constant selects.
-ivltests/timing_check_delayed_selects_fail.v:22: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
-ivltests/timing_check_delayed_selects_fail.v:22: error: $setuphold delayed data dd[i] must use constant selects.
-ivltests/timing_check_delayed_selects_fail.v:23: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
-ivltests/timing_check_delayed_selects_fail.v:23: error: $setuphold delayed data dd selects 4 bits but data d['sd1:'sd0] selects 2.
-ivltests/timing_check_delayed_selects_fail.v:24: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
-ivltests/timing_check_delayed_selects_fail.v:24: error: $setuphold delayed data rdel must be a net.
-ivltests/timing_check_delayed_selects_fail.v:25: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
-ivltests/timing_check_delayed_selects_fail.v:25: error: $setuphold data d['sd5] selects no signal bits (a constant, or an out-of-range select).
 ivltests/timing_check_delayed_selects_fail.v:26: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
-ivltests/timing_check_delayed_selects_fail.v:26: error: $setuphold delayed data dd['sd4:'sd3] selects bits outside the signal.
+ivltests/timing_check_delayed_selects_fail.v:26: error: $setuphold data d[i] must use constant selects.
 ivltests/timing_check_delayed_selects_fail.v:27: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_delayed_selects_fail.v:27: error: $setuphold delayed data dd[i] must use constant selects.
 ivltests/timing_check_delayed_selects_fail.v:28: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
-ivltests/timing_check_delayed_selects_fail.v:28: error: $setuphold delayed data w2['sd1] is already a delayed copy of a different source bit.
+ivltests/timing_check_delayed_selects_fail.v:28: error: $setuphold delayed data dd selects 4 bits but data d['sd1:'sd0] selects 2.
 ivltests/timing_check_delayed_selects_fail.v:29: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
-ivltests/timing_check_delayed_selects_fail.v:29: error: Array arr needs an array index here.
+ivltests/timing_check_delayed_selects_fail.v:29: error: $setuphold delayed data rdel must be a net.
 ivltests/timing_check_delayed_selects_fail.v:30: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
-ivltests/timing_check_delayed_selects_fail.v:30: error: $setuphold data rarr['sd0] may select a word of a net array only.
+ivltests/timing_check_delayed_selects_fail.v:30: error: $setuphold data d['sd5] selects bits outside the packed dimension.
 ivltests/timing_check_delayed_selects_fail.v:31: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
-ivltests/timing_check_delayed_selects_fail.v:31: error: $setuphold delayed data dd['sd2:'sd1] overlaps its data dd['sd1:'sd0].
+ivltests/timing_check_delayed_selects_fail.v:31: error: $setuphold delayed data dd['sd4:'sd3] selects bits outside the packed dimension.
 ivltests/timing_check_delayed_selects_fail.v:32: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
-ivltests/timing_check_delayed_selects_fail.v:32: error: $setuphold delayed data u.c must be declared in the module of the timing check.
-ivltests/timing_check_delayed_selects_fail.v:33: warning: $recrem timestamp/timecheck conditions are not currently supported; skipping this timing check.
-ivltests/timing_check_delayed_selects_fail.v:33: error: $recrem delayed data w2['sd0+:'sd2] selects 2 bits but data d['sd0] selects 1.
-12 error(s) during elaboration.
+ivltests/timing_check_delayed_selects_fail.v:33: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_delayed_selects_fail.v:33: error: $setuphold delayed data w2['sd1] is already a delayed copy of a different source bit.
+ivltests/timing_check_delayed_selects_fail.v:34: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_delayed_selects_fail.v:34: error: $setuphold delayed data arr must select one word of an array with constant indices.
+ivltests/timing_check_delayed_selects_fail.v:35: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_delayed_selects_fail.v:35: error: $setuphold data rarr['sd0] may select a word of a net array only.
+ivltests/timing_check_delayed_selects_fail.v:36: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_delayed_selects_fail.v:36: error: $setuphold delayed data dd['sd2:'sd1] overlaps its data dd['sd1:'sd0].
+ivltests/timing_check_delayed_selects_fail.v:37: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_delayed_selects_fail.v:37: error: $setuphold delayed data u.c must be declared in the module of the timing check.
+ivltests/timing_check_delayed_selects_fail.v:38: warning: $recrem timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_delayed_selects_fail.v:38: error: $recrem delayed data w2['sd0+:'sd2] selects 2 bits but data d['sd0] selects 1.
+ivltests/timing_check_delayed_selects_fail.v:39: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_delayed_selects_fail.v:39: error: $setuphold delayed data asc.w[-('sd1)+:'sd2] selects bits outside the packed dimension.
+ivltests/timing_check_delayed_selects_fail.v:40: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_delayed_selects_fail.v:40: error: $setuphold delayed data asc.w['sd3+:'sd2] selects bits outside the packed dimension.
+ivltests/timing_check_delayed_selects_fail.v:41: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_delayed_selects_fail.v:41: error: $setuphold delayed data desc.w['sd4:'sd3] selects bits outside the packed dimension.
+ivltests/timing_check_delayed_selects_fail.v:42: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_delayed_selects_fail.v:42: error: $setuphold delayed data desc.w['sd0-:'sd2] selects bits outside the packed dimension.
+ivltests/timing_check_delayed_selects_fail.v:43: warning: $recrem timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_delayed_selects_fail.v:43: error: $recrem data asc.w['sd3+:'sd2] selects bits outside the packed dimension.
+17 error(s) during elaboration.

@@ -17,6 +17,11 @@ module tb;
   wire [1:0] arr [0:1];
   reg  [1:0] rarr [0:1];
   child u();
+  typedef struct packed { logic [3:0] hi; logic [0:3] w; logic [3:0] lo; } p_t;
+  typedef struct packed { logic [3:0] hi; logic [3:0] w; logic [3:0] lo; } q_t;
+  wire p_t asc;
+  wire q_t desc;
+
   specify
     $setuphold(posedge clk, posedge d[i], 1, 1, nt, en, en, cdel, dd[0]);
     $setuphold(posedge clk, posedge d[0], 1, 1, nt, en, en, cdel, dd[i]);
@@ -31,5 +36,10 @@ module tb;
     $setuphold(posedge clk, posedge dd[1:0], 1, 1, nt, en, en, cdel, dd[2:1]);
     $setuphold(posedge clk, posedge d[0], 1, 1, nt, en, en, cdel, u.c);
     $recrem(posedge clk, posedge d[0], 1, 1, nt, en, en, cdel, w2[0 +: 2]);
+    $setuphold(posedge clk, posedge d[1:0], 1, 1, nt, en, en, cdel, asc.w[-1 +: 2]);
+    $setuphold(posedge clk, posedge d[1:0], 1, 1, nt, en, en, cdel, asc.w[3 +: 2]);
+    $setuphold(posedge clk, posedge d[1:0], 1, 1, nt, en, en, cdel, desc.w[4:3]);
+    $setuphold(posedge clk, posedge d[1:0], 1, 1, nt, en, en, cdel, desc.w[0 -: 2]);
+    $recrem(posedge clk, posedge asc.w[3 +: 2], 1, 1, nt, en, en, cdel, w2);
   endspecify
 endmodule
