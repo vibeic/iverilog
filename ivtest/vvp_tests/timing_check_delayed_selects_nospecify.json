@@ -1,0 +1,9 @@
+{
+    "type": "normal",
+    "source": "timing_check_delayed_selects.v",
+    "iverilog-args": [
+        "-g2012",
+        "-s",
+        "tb"
+    ]
+}
