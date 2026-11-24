@@ -412,6 +412,7 @@ int __vpiTchkRecRem::vpi_get(int code)
 {
       switch (code) {
           case vpiTchkType: return vpiRecrem;
+          case _vpiTchkLimitSupplied: return fun_->limit_supplied_;
           case vpiLineNo: return lineno_;
           default: return vpiUndefined;
       }
@@ -500,6 +501,7 @@ int __vpiTchkSetupHold::vpi_get(int code)
 {
       switch (code) {
           case vpiTchkType: return vpiSetupHold;
+          case _vpiTchkLimitSupplied: return fun_->limit_supplied_;
           case vpiLineNo: return lineno_;
           default: return vpiUndefined;
       }
