@@ -23,22 +23,15 @@
 # include "schedule.h"
 # include "vpi_priv.h"
 # include "vvp_net_sig.h"
+# include "tchk_limit.h"
 # include <cmath>
 
 bool vpip_tchk_delay_to_ticks(double value, const __vpiScope* scope,
                                vvp_time64_t& ticks)
 {
-      if (!scope || !std::isfinite(value) || value < 0) return false;
-      int local_shift = scope->time_units - scope->time_precision;
-      int global_shift = scope->time_precision - vpip_get_time_precision();
-      if (local_shift < 0 || global_shift < 0) return false;
-      double scaled = value * pow(10.0, local_shift);
-      if (!std::isfinite(scaled)) return false;
-      // Match the ordinary module-delay rounding before checking overflow.
-      double rounded = floor(scaled + 0.5);
-      long double total = (long double) rounded * powl(10.0L, global_shift);
-      if (!std::isfinite(total) ||
-          total >= ldexpl(1.0L, 64))
+      if (!scope || !tchk_limit_representable(value,
+                         scope->time_units - scope->time_precision,
+                         scope->time_precision - vpip_get_time_precision()))
             return false;
       ticks = vpip_scaled_real_to_time64(value, scope);
       return true;

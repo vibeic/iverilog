@@ -66,6 +66,7 @@
 # include  "compiler.h"
 # include  "ivl_assert.h"
 # include "map_named_args.h"
+# include "tchk_limit.h"
 
 using namespace std;
 
@@ -9002,7 +9003,9 @@ static NetNet*combined_timing_condition(NetScope*scope, const PExpr*expr)
       return signal;
 }
 
-static bool combined_timing_literal(const PExpr*expr)
+// A nonnegative number literal whose ticks vvp can represent.
+static bool combined_timing_literal(const Design*des, const NetScope*scope,
+                                    const PExpr*expr)
 {
       double value;
       if (const PENumber*number = dynamic_cast<const PENumber*>(expr)) {
@@ -9014,7 +9017,9 @@ static bool combined_timing_literal(const PExpr*expr)
       } else {
             return false;
       }
-      return std::isfinite(value) && value >= 0.0;
+      return tchk_limit_representable(value,
+                  scope->time_unit() - scope->time_precision(),
+                  scope->time_precision() - des->get_precision());
 }
 
 static bool combined_timing_event(NetScope*scope, const PTimingCheck::event_t&event)
@@ -9032,7 +9037,7 @@ static bool combined_timing_event(NetScope*scope, const PTimingCheck::event_t&ev
  * diagnostic and each condition is a bare local scalar. Anything else keeps
  * the skip (warning, no check, delayed copies driven). This is the only place
  * that decides; it reports nothing and creates nothing. */
-static bool combined_timing_check_supported(NetScope*scope,
+static bool combined_timing_check_supported(const Design*des, NetScope*scope,
                                             const PTimingCheck::event_t&reference,
                                             const PTimingCheck::event_t&data,
                                             const PExpr*limit1, const PExpr*limit2,
@@ -9042,7 +9047,8 @@ static bool combined_timing_check_supported(NetScope*scope,
 {
       return combined_timing_event(scope, reference)
           && combined_timing_event(scope, data)
-          && combined_timing_literal(limit1) && combined_timing_literal(limit2)
+          && combined_timing_literal(des, scope, limit1)
+          && combined_timing_literal(des, scope, limit2)
           && (!notifier || timing_check_scalar(scope, *notifier, true))
           && (!timestamp_cond || combined_timing_condition(scope, timestamp_cond))
           && (!timecheck_cond || combined_timing_condition(scope, timecheck_cond));
@@ -9052,7 +9058,7 @@ void PRecRem::elaborate(Design*des, NetScope*scope) const
 {
       if (gn_specify_blocks_flag) {
             if ((timestamp_cond_ || timecheck_cond_)
-                && !combined_timing_check_supported(scope, *reference_event_,
+                && !combined_timing_check_supported(des, scope, *reference_event_,
                         *data_event_, setup_limit_.get(), hold_limit_.get(), notifier_.get(),
                         timestamp_cond_.get(), timecheck_cond_.get())) {
                   skip_conditioned_timing_check(des, scope, *this, "$recrem",
@@ -9107,7 +9113,7 @@ void PSetupHold::elaborate(Design*des, NetScope*scope) const
 {
       if (gn_specify_blocks_flag) {
             if ((timestamp_cond_ || timecheck_cond_)
-                && !combined_timing_check_supported(scope, *reference_event_,
+                && !combined_timing_check_supported(des, scope, *reference_event_,
                         *data_event_, setup_limit_.get(), hold_limit_.get(), notifier_.get(),
                         timestamp_cond_.get(), timecheck_cond_.get())) {
                   skip_conditioned_timing_check(des, scope, *this, "$setuphold",

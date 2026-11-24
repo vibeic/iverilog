@@ -1,0 +1,5 @@
+{
+    "type": "normal",
+    "source": "timing_check_combined_conditions_xz.v",
+    "iverilog-args": ["-g2005", "-gspecify", "-s", "tb"]
+}
