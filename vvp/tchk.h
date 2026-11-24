@@ -48,6 +48,7 @@ class vvp_fun_tchk_width : public vvp_net_fun_t {
       __vpiTchkWidth* vpi_tchk;
 
     private:
+      bool compared_ = false;
       // The limit came from vpi_put_delays(), not from the declaration.
       bool limit_supplied_ = false;
       // A disabled check keeps its event history but reports nothing.
@@ -76,6 +77,7 @@ class vvp_fun_tchk_period : public vvp_net_fun_t {
       __vpiTchkPeriod* vpi_tchk;
 
     private:
+      bool compared_ = false;
       // The limit came from vpi_put_delays(), not from the declaration.
       bool limit_supplied_ = false;
       // A disabled check keeps its event history but reports nothing.
