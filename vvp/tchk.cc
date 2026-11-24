@@ -26,6 +26,73 @@
 # include "tchk_limit.h"
 # include <cmath>
 
+static unsigned checks_built = 0;
+static unsigned checks_executed = 0;
+static unsigned checks_annotated = 0;
+
+// Report the native objects still using their model limits at the end of the
+// run, including checks under generated scopes and after repeated annotation.
+static void report_retained_timing_checks(const __vpiScope* scope)
+{
+      for (vpiHandle item : scope->intern) {
+            if (const auto* child = dynamic_cast<const __vpiScope*>(item)) {
+                  report_retained_timing_checks(child);
+                  continue;
+            }
+            if (item->get_type_code() != vpiTchk ||
+                item->vpi_get(_vpiTchkLimitSupplied) == 1)
+                  continue;
+
+            const char* name;
+            switch (item->vpi_get(vpiTchkType)) {
+                case vpiSetup: name = "SETUP"; break;
+                case vpiHold: name = "HOLD"; break;
+                case vpiSetupHold: name = "SETUPHOLD"; break;
+                case vpiRecovery: name = "RECOVERY"; break;
+                case vpiRemoval: name = "REMOVAL"; break;
+                case vpiRecrem: name = "RECREM"; break;
+                case vpiWidth: name = "WIDTH"; break;
+                case vpiPeriod: name = "PERIOD"; break;
+                default: continue;
+            }
+            vpi_mcd_printf(1, "TCHK RETAINED: kind=%s line=%d scope=%s\n",
+                           name, item->vpi_get(vpiLineNo),
+                           vpi_get_str(vpiFullName, item->vpi_handle(vpiScope)));
+      }
+}
+
+void vpip_tchk_report()
+{
+      unsigned retained = checks_built - checks_annotated;
+      if (retained) {
+            vpiHandle* roots;
+            unsigned root_count;
+            vpip_make_root_iterator(roots, root_count);
+            for (unsigned idx = 0; idx < root_count; ++idx) {
+                  if (const auto* scope = dynamic_cast<const __vpiScope*>(roots[idx]))
+                        report_retained_timing_checks(scope);
+            }
+      }
+      vpi_mcd_printf(1, "TCHK SUMMARY: built=%u executed=%u retained=%u\n",
+                     checks_built, checks_executed, retained);
+}
+
+void vpip_tchk_note_limit_update(bool& supplied)
+{
+      if (!supplied) {
+            supplied = true;
+            ++checks_annotated;
+      }
+}
+
+static void record_timing_comparison(bool& compared)
+{
+      if (!compared) {
+            compared = true;
+            ++checks_executed;
+      }
+}
+
 bool vpip_tchk_delay_to_ticks(double value, const __vpiScope* scope,
                                vvp_time64_t& ticks)
 {
@@ -63,6 +130,7 @@ vvp_fun_tchk_width::vvp_fun_tchk_width(int start_edge,
   limit_(limit), threshold_(threshold), opening_time_(0), have_opening_(false)
 {
       assert(start_edge == 1 || start_edge == -1);
+      ++checks_built;
 }
 
 void vvp_fun_tchk_width::recv_vec4(vvp_net_ptr_t port,
@@ -77,6 +145,7 @@ void vvp_fun_tchk_width::recv_vec4(vvp_net_ptr_t port,
             opening_time_ = schedule_simtime();
             have_opening_ = true;
       } else if ((transition == close_edge_) && have_opening_) {
+            if (enabled_) record_timing_comparison(compared_);
             vvp_time64_t now = schedule_simtime();
             vvp_time64_t width = now - opening_time_;
             if (threshold_ < width && width < limit_)
@@ -144,6 +213,7 @@ vvp_fun_tchk_period::vvp_fun_tchk_period(int reference_edge, vvp_time64_t limit,
   limit_(limit), reference_time_(0), have_reference_(false)
 {
       assert(reference_edge == 1 || reference_edge == -1);
+      ++checks_built;
 }
 
 void vvp_fun_tchk_period::recv_vec4(vvp_net_ptr_t port,
@@ -158,6 +228,7 @@ void vvp_fun_tchk_period::recv_vec4(vvp_net_ptr_t port,
 
       vvp_time64_t now = schedule_simtime();
       if (have_reference_) {
+            if (enabled_) record_timing_comparison(compared_);
             vvp_time64_t period = now - reference_time_;
             if (period < limit_) violation(now, period);
       }
@@ -192,6 +263,7 @@ vvp_fun_tchk_two_event::vvp_fun_tchk_two_event(int kind, int reference_edge,
   reference_edge_(reference_edge), data_edge_(data_edge), limit_(limit),
   timestamp_(0), have_timestamp_(false)
 {
+      ++checks_built;
       assert(kind == vpiSetup || kind == vpiHold ||
              kind == vpiRecovery || kind == vpiRemoval);
       assert(reference_edge >= -1 && reference_edge <= 1);
@@ -298,6 +370,7 @@ void vvp_fun_tchk_two_event::process_events(bool reference_event, bool data_even
             if (reference_event && now >= hold_cutoff_) {
                   for (auto event = history.rbegin(); event != history.rend(); ++event) {
                         auto interval = now - *event;
+                        if (enabled_) record_timing_comparison(compared_);
                         if (interval > hold_cutoff_) {
                               if (interval < limit_)
                                     violation(now, interval);
@@ -312,6 +385,7 @@ void vvp_fun_tchk_two_event::process_events(bool reference_event, bool data_even
             have_timestamp_ = true;
       }
       if (!timecheck_event || !have_timestamp_) return;
+      if (enabled_) record_timing_comparison(compared_);
 
       vvp_time64_t interval = now - timestamp_;
       // SETUP/REMOVAL exclude zero; HOLD/RECOVERY include it. Upper equality
@@ -350,6 +424,7 @@ vvp_fun_tchk_recrem::vvp_fun_tchk_recrem(int reference_edge, int data_edge,
   recovery_limit_(recovery_limit), removal_limit_(removal_limit),
   reference_time_(0), data_time_(0), have_reference_(false), have_data_(false)
 {
+      ++checks_built;
       assert(reference_edge >= -1 && reference_edge <= 1);
       assert(data_edge >= -1 && data_edge <= 1);
       assert(reference_condition_value <= 1 && data_condition_value <= 1);
@@ -417,10 +492,12 @@ void vvp_fun_tchk_recrem::process_events(bool reference_event, bool data_event,
       bool removal_violation = false;
       vvp_time64_t recovery_interval = 0, removal_interval = 0;
       if (data_event && check && have_reference_) {
+            record_timing_comparison(compared_);
             recovery_interval = now - reference_time_;
             recovery_violation = recovery_interval < recovery_limit_;
       }
       if (reference_event && check && have_data_) {
+            record_timing_comparison(compared_);
             removal_interval = now - data_time_;
             bool include_zero = recovery_limit_ != 0 && removal_limit_ != 0;
             removal_violation = (include_zero || removal_interval != 0)
@@ -461,6 +538,7 @@ vvp_fun_tchk_setuphold::vvp_fun_tchk_setuphold(int reference_edge, int data_edge
   setup_limit_(setup_limit), hold_limit_(hold_limit),
   reference_time_(0), data_time_(0), have_reference_(false), have_data_(false)
 {
+      ++checks_built;
       assert(reference_edge >= -1 && reference_edge <= 1);
       assert(data_edge >= -1 && data_edge <= 1);
       assert(reference_condition_value <= 1 && data_condition_value <= 1);
@@ -528,12 +606,14 @@ void vvp_fun_tchk_setuphold::process_events(bool reference_event, bool data_even
       bool hold_violation = false;
       vvp_time64_t setup_interval = 0, hold_interval = 0;
       if (reference_event && check && have_data_) {
+            record_timing_comparison(compared_);
             setup_interval = now - data_time_;
             bool include_zero = setup_limit_ != 0 && hold_limit_ != 0;
             setup_violation = (include_zero || setup_interval != 0)
                             && setup_interval < setup_limit_;
       }
       if (data_event && check && have_reference_) {
+            record_timing_comparison(compared_);
             hold_interval = now - reference_time_;
             hold_violation = hold_interval < hold_limit_;
       }

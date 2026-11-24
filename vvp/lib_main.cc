@@ -23,6 +23,7 @@ const char COPYRIGHT[] =
 # include  "schedule.h"
 # include  "vpi_priv.h"
 # include  "statistics.h"
+# include  "tchk.h"
 # include  "vvp_cleanup.h"
 # include  "vvp_object.h"
 # include  <cstdio>
@@ -402,6 +403,16 @@ int vvp_run(const char *design_path)
 
 
       schedule_simulate();
+
+      s_vpi_vlog_info info;
+      if (vpi_get_vlog_info(&info)) {
+            for (int idx = 1; idx < info.argc; ++idx) {
+                  if (strcmp(info.argv[idx], "-sdf-info") == 0) {
+                        vpip_tchk_report();
+                        break;
+                  }
+            }
+      }
 
       if (verbose_flag) {
 	    my_getrusage(cycles+2);
