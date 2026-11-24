@@ -84,6 +84,27 @@ void vvp_fun_tchk_width::recv_vec4(vvp_net_ptr_t port,
       }
 }
 
+/* A notifier toggle reads and inverts the notifier when it runs, so every
+ * violation in a time step still toggles once. It runs in the read-write
+ * synchronization region so that a UDP clocked by the reference edge has
+ * evaluated that edge first and its notifier row wins. */
+struct notifier_toggle_event : public vvp_gen_event_s {
+      explicit notifier_toggle_event(vvp_net_t* n) : net(n) { }
+      void run_run() override
+      {
+            vvp_signal_value* signal = dynamic_cast<vvp_signal_value*>(net->fil);
+            assert(signal);
+            vvp_vector4_t old;
+            signal->vec4_value(old);
+            assert(old.size() == 1);
+            // A Z notifier does not toggle.
+            if (old.value(0) == BIT4_Z) return;
+            vvp_bit4_t next = old.value(0) == BIT4_1 ? BIT4_0 : BIT4_1;
+            vvp_send_vec4(vvp_net_ptr_t(net, 0), vvp_vector4_t(1, next), nullptr);
+      }
+      vvp_net_t* net;
+};
+
 /* Timing checks deliver the declared notifier and actual timing callback.
  * Retain #999's notifier convention without making a notifier mandatory. */
 static void notify_timing_violation(vpiHandle check, vpiHandle notifier_handle,
@@ -92,18 +113,8 @@ static void notify_timing_violation(vpiHandle check, vpiHandle notifier_handle,
       if (notifier_handle && notifier_enabled) {
             __vpiSignal* notifier = dynamic_cast<__vpiSignal*>(notifier_handle);
             assert(notifier);
-            vvp_signal_value* signal =
-                  dynamic_cast<vvp_signal_value*>(notifier->node->fil);
-            assert(signal);
-            vvp_vector4_t old;
-            signal->vec4_value(old);
-            assert(old.size() == 1);
-            // A Z notifier does not toggle, but must not suppress the callback.
-            if (old.value(0) != BIT4_Z) {
-                  vvp_bit4_t next = old.value(0) == BIT4_1 ? BIT4_0 : BIT4_1;
-                  vvp_send_vec4(vvp_net_ptr_t(notifier->node, 0),
-                                vvp_vector4_t(1, next), nullptr);
-            }
+            schedule_generic(new notifier_toggle_event(notifier->node), 0,
+                             true, false, true);
       }
       vpip_tchk_violation(check);
 }

@@ -1,0 +1,9 @@
+{
+    "type": "normal",
+    "source": "setuphold_notifier_udp.v",
+    "iverilog-args": [
+        "-gspecify",
+        "-s",
+        "tb"
+    ]
+}
