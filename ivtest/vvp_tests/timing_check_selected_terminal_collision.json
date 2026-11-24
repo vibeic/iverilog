@@ -1,0 +1,6 @@
+{
+    "type": "normal",
+    "source": "timing_check_selected_terminal_collision.v",
+    "gold": "timing_check_selected_terminal_collision",
+    "iverilog-args": ["-g2005", "-gspecify", "-s", "tb"]
+}

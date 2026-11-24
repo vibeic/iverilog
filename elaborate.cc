@@ -8978,17 +8978,22 @@ static NetNet* timing_check_optional_condition(Design*des, NetScope*scope,
 
 // A selected one-bit terminal keeps its logical port name for SDF
 // matching while VVP consumes a scalar net carrying precisely that bit.
-static NetNet* combined_timing_terminal(Design*des, NetScope*scope,
-                                        const pform_name_t&name, const LineInfo&loc,
-                                        const char*kind, bool notifier, const char*role)
+// Return false on an elaboration error, or true with a null terminal
+// when the indexed SDF name is not available and the check must be skipped.
+static bool combined_timing_terminal(Design*des, NetScope*scope,
+                                     const pform_name_t&name, const LineInfo&loc,
+                                     const char*kind, const char*role,
+                                     bool optional_conditions, NetNet*&terminal)
 {
-      assert(!notifier);
-      if (name.size() == 1 && name.front().index.empty())
-            return timing_check_signal(des, scope, name, loc, kind, false, role);
+      if (!optional_conditions || (name.size() == 1 && name.front().index.empty())) {
+            terminal = timing_check_signal(des, scope, name, loc, kind, false, role);
+            return terminal != nullptr;
+      }
+      terminal = nullptr;
 
       timing_check_bits_t bits;
       if (!timing_check_bits(des, scope, name, loc, kind, role, bits))
-            return nullptr;
+            return false;
       long index;
       if (name.size() != 1 || name.front().index.size() != 1 ||
           name.front().index.front().sel != index_component_t::SEL_BIT ||
@@ -8998,23 +9003,23 @@ static NetNet* combined_timing_terminal(Design*des, NetScope*scope,
             cerr << loc.get_fileline() << ": error: " << kind << " " << role
                  << " must select one bit of a local packed vector." << endl;
             des->errors += 1;
-            return nullptr;
+            return false;
       }
 
       static std::map<std::pair<NetNet*, unsigned>, NetNet*> terminals;
       auto key = std::make_pair(bits.sig, bits.offset);
       auto existing = terminals.find(key);
-      if (existing != terminals.end()) return existing->second;
+      if (existing != terminals.end()) {
+            terminal = existing->second;
+            return true;
+      }
 
       std::ostringstream spelling;
       spelling << name.front().name << '[' << index << ']';
       auto identifier = lex_strings.make(spelling.str());
-      if (scope->find_signal(identifier)) {
-            cerr << loc.get_fileline() << ": error: " << kind << " " << role
-                 << " conflicts with local signal " << identifier << "." << endl;
-            des->errors += 1;
-            return nullptr;
-      }
+      // An escaped user identifier can have the same spelling as the
+      // indexed SDF name. Do not bind the check to that unrelated signal.
+      if (scope->find_signal(identifier)) return true;
 
       auto*selected = new NetNet(scope, identifier, NetNet::WIRE,
                                   new netvector_t(bits.sig->data_type(), 0, 0));
@@ -9024,7 +9029,8 @@ static NetNet* combined_timing_terminal(Design*des, NetScope*scope,
       des->add_node(part);
       connect(selected->pin(0), part->pin(0));
       terminals.emplace(key, selected);
-      return selected;
+      terminal = selected;
+      return true;
 }
 
 static bool combined_optional_terminal_supported(NetScope*scope, const pform_name_t&name)
@@ -9108,13 +9114,15 @@ void PRecRem::elaborate(Design*des, NetScope*scope) const
                 !timing_check_event(des, scope, *this, *data_event_, "$recrem",
                                     "data", data_edge, data_condition,
                                     data_condition_kind)) return;
-            auto terminal = optional_conditions ? combined_timing_terminal : timing_check_signal;
-            NetNet*reference = terminal(des, scope, reference_event_->name, *this, "$recrem", false, "reference");
-            NetNet*data = terminal(des, scope, data_event_->name, *this, "$recrem", false, "data");
+            NetNet*reference, *data;
+            bool reference_ok = combined_timing_terminal(des, scope, reference_event_->name,
+                  *this, "$recrem", "reference", optional_conditions, reference);
+            bool data_ok = combined_timing_terminal(des, scope, data_event_->name,
+                  *this, "$recrem", "data", optional_conditions, data);
             NetNet*notifier = notifier_ ? timing_check_signal(des, scope, *notifier_,
                                                              *this, "$recrem", true)
                                         : nullptr;
-            if (!reference || !data || (notifier_ && !notifier)) return;
+            if (!reference_ok || !data_ok || (notifier_ && !notifier)) return;
             double recovery_limit = 0.0, removal_limit = 0.0;
             if (!timing_check_constant(des, scope, setup_limit_.get(), *this,
                                        "$recrem", "recovery limit", recovery_limit, true) ||
@@ -9123,6 +9131,10 @@ void PRecRem::elaborate(Design*des, NetScope*scope) const
             if (!timing_check_delayed_copies(des, scope, *this, "$recrem",
                         *reference_event_, delayed_reference_.get(),
                         *data_event_, delayed_data_.get())) return;
+            if (!reference || !data) {
+                  warn_unsupported_timing_conditions(*this, "$recrem");
+                  return;
+            }
             NetNet*stamp, *timecheck;
             if (!combined_timing_conditions(des, scope, *this, "$recrem",
                         timestamp_cond_.get(), timecheck_cond_.get(), stamp, timecheck)) return;
@@ -9163,13 +9175,15 @@ void PSetupHold::elaborate(Design*des, NetScope*scope) const
                 !timing_check_event(des, scope, *this, *data_event_, "$setuphold",
                                     "data", data_edge, data_condition,
                                     data_condition_kind)) return;
-            auto terminal = optional_conditions ? combined_timing_terminal : timing_check_signal;
-            NetNet*reference = terminal(des, scope, reference_event_->name, *this, "$setuphold", false, "reference");
-            NetNet*data = terminal(des, scope, data_event_->name, *this, "$setuphold", false, "data");
+            NetNet*reference, *data;
+            bool reference_ok = combined_timing_terminal(des, scope, reference_event_->name,
+                  *this, "$setuphold", "reference", optional_conditions, reference);
+            bool data_ok = combined_timing_terminal(des, scope, data_event_->name,
+                  *this, "$setuphold", "data", optional_conditions, data);
             NetNet*notifier = notifier_ ? timing_check_signal(des, scope, *notifier_,
                                                              *this, "$setuphold", true)
                                         : nullptr;
-            if (!reference || !data || (notifier_ && !notifier)) return;
+            if (!reference_ok || !data_ok || (notifier_ && !notifier)) return;
             double setup_limit = 0.0, hold_limit = 0.0;
             if (!timing_check_constant(des, scope, setup_limit_.get(), *this,
                                        "$setuphold", "setup limit", setup_limit, true) ||
@@ -9178,6 +9192,10 @@ void PSetupHold::elaborate(Design*des, NetScope*scope) const
             if (!timing_check_delayed_copies(des, scope, *this, "$setuphold",
                         *reference_event_, delayed_reference_.get(),
                         *data_event_, delayed_data_.get())) return;
+            if (!reference || !data) {
+                  warn_unsupported_timing_conditions(*this, "$setuphold");
+                  return;
+            }
             NetNet*stamp, *timecheck;
             if (!combined_timing_conditions(des, scope, *this, "$setuphold",
                         timestamp_cond_.get(), timecheck_cond_.get(), stamp, timecheck)) return;

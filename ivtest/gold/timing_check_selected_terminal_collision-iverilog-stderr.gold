@@ -1,0 +1,2 @@
+ivltests/timing_check_selected_terminal_collision.v:9: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_selected_terminal_collision.v:10: warning: $recrem timestamp/timecheck conditions are not currently supported; skipping this timing check.
