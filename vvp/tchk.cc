@@ -96,6 +96,7 @@ vvp_fun_tchk_width::vvp_fun_tchk_width(int start_edge,
   limit_(limit), threshold_(threshold), opening_time_(0), have_opening_(false)
 {
       assert(start_edge == 1 || start_edge == -1);
+      ++checks_built;
 }
 
 void vvp_fun_tchk_width::recv_vec4(vvp_net_ptr_t port,
@@ -110,6 +111,7 @@ void vvp_fun_tchk_width::recv_vec4(vvp_net_ptr_t port,
             opening_time_ = schedule_simtime();
             have_opening_ = true;
       } else if ((transition == close_edge_) && have_opening_) {
+            if (enabled_) record_timing_comparison(compared_);
             vvp_time64_t now = schedule_simtime();
             vvp_time64_t width = now - opening_time_;
             if (threshold_ < width && width < limit_)
@@ -175,6 +177,7 @@ vvp_fun_tchk_period::vvp_fun_tchk_period(int reference_edge, vvp_time64_t limit,
   limit_(limit), reference_time_(0), have_reference_(false)
 {
       assert(reference_edge == 1 || reference_edge == -1);
+      ++checks_built;
 }
 
 void vvp_fun_tchk_period::recv_vec4(vvp_net_ptr_t port,
@@ -189,6 +192,7 @@ void vvp_fun_tchk_period::recv_vec4(vvp_net_ptr_t port,
 
       vvp_time64_t now = schedule_simtime();
       if (have_reference_) {
+            if (enabled_) record_timing_comparison(compared_);
             vvp_time64_t period = now - reference_time_;
             if (period < limit_) violation(now, period);
       }
