@@ -29,10 +29,51 @@ static unsigned checks_built = 0;
 static unsigned checks_executed = 0;
 static unsigned checks_annotated = 0;
 
+// Report the native objects still using their model limits at the end of the
+// run, including checks under generated scopes and after repeated annotation.
+static void report_retained_timing_checks(const __vpiScope* scope)
+{
+      for (vpiHandle item : scope->intern) {
+            if (const auto* child = dynamic_cast<const __vpiScope*>(item)) {
+                  report_retained_timing_checks(child);
+                  continue;
+            }
+            if (item->get_type_code() != vpiTchk ||
+                item->vpi_get(_vpiTchkLimitSupplied) == 1)
+                  continue;
+
+            const char* name;
+            switch (item->vpi_get(vpiTchkType)) {
+                case vpiSetup: name = "SETUP"; break;
+                case vpiHold: name = "HOLD"; break;
+                case vpiSetupHold: name = "SETUPHOLD"; break;
+                case vpiRecovery: name = "RECOVERY"; break;
+                case vpiRemoval: name = "REMOVAL"; break;
+                case vpiRecrem: name = "RECREM"; break;
+                case vpiWidth: name = "WIDTH"; break;
+                case vpiPeriod: name = "PERIOD"; break;
+                default: continue;
+            }
+            vpi_mcd_printf(1, "TCHK RETAINED: kind=%s line=%d scope=%s\n",
+                           name, item->vpi_get(vpiLineNo),
+                           vpi_get_str(vpiFullName, item->vpi_handle(vpiScope)));
+      }
+}
+
 void vpip_tchk_report()
 {
+      unsigned retained = checks_built - checks_annotated;
+      if (retained) {
+            vpiHandle* roots;
+            unsigned root_count;
+            vpip_make_root_iterator(roots, root_count);
+            for (unsigned idx = 0; idx < root_count; ++idx) {
+                  if (const auto* scope = dynamic_cast<const __vpiScope*>(roots[idx]))
+                        report_retained_timing_checks(scope);
+            }
+      }
       vpi_mcd_printf(1, "TCHK SUMMARY: built=%u executed=%u retained=%u\n",
-                     checks_built, checks_executed, checks_built - checks_annotated);
+                     checks_built, checks_executed, retained);
 }
 
 void vpip_tchk_note_limit_update(bool& supplied)
