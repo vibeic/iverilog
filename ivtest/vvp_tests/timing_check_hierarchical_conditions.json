@@ -1,0 +1,6 @@
+{
+    "type": "normal",
+    "source": "timing_check_hierarchical_conditions.v",
+    "gold": "timing_check_hierarchical_conditions",
+    "iverilog-args": ["-g2005", "-gspecify", "-s", "tb"]
+}

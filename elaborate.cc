@@ -8973,10 +8973,7 @@ static NetNet* timing_check_optional_condition(Design*des, NetScope*scope,
       if (!expr) return nullptr;
       expr = condition_reduce(expr);
       std::unique_ptr<NetExpr> condition(expr);
-      NetNet*signal = expr->synthesize(des, scope, expr);
-      // VVP resolves timing-check operands as VPI handles, which local nets lack.
-      if (signal) signal->local_flag(false);
-      return signal;
+      return expr->synthesize(des, scope, expr);
 }
 
 // A selected one-bit terminal keeps its logical port name for SDF
@@ -9044,6 +9041,12 @@ static bool combined_optional_terminal_supported(NetScope*scope, const pform_nam
              sig->packed_dimensions() == 1 && sig->unpacked_dimensions() == 0;
 }
 
+static void warn_unsupported_timing_conditions(const LineInfo&loc, const char*kind)
+{
+      cerr << loc.get_fileline() << ": warning: " << kind << " timestamp/timecheck"
+           << " conditions are not currently supported; skipping this timing check." << endl;
+}
+
 static void skip_conditioned_timing_check(Design*des, NetScope*scope,
                                           const LineInfo&loc, const char*kind,
                                           const PTimingCheck::event_t&reference,
@@ -9051,10 +9054,37 @@ static void skip_conditioned_timing_check(Design*des, NetScope*scope,
                                           const PTimingCheck::event_t&data,
                                           const pform_name_t*delayed_data)
 {
-      cerr << loc.get_fileline() << ": warning: " << kind << " timestamp/timecheck"
-           << " conditions are not currently supported; skipping this timing check." << endl;
+      warn_unsupported_timing_conditions(loc, kind);
       timing_check_delayed_copies(des, scope, loc, kind, reference, delayed_reference,
                                   data, delayed_data);
+}
+
+// Delayed copies have already been driven even if the check is skipped here.
+static bool combined_timing_conditions(Design*des, NetScope*scope,
+                                       const LineInfo&loc, const char*kind,
+                                       PExpr*stamp_expr, PExpr*timecheck_expr,
+                                       NetNet*&stamp, NetNet*&timecheck)
+{
+      stamp = timing_check_optional_condition(des, scope, stamp_expr);
+      timecheck = timing_check_optional_condition(des, scope, timecheck_expr);
+      // A bare signal can synthesize to a net in another scope. Timing checks
+      // are emitted with their own scope, before that net may have been emitted.
+      if ((stamp && stamp->scope() != scope) ||
+          (timecheck && timecheck->scope() != scope)) {
+            warn_unsupported_timing_conditions(loc, kind);
+            return false;
+      }
+      if ((stamp_expr && !stamp) || (timecheck_expr && !timecheck)) {
+            cerr << loc.get_fileline() << ": error: cannot elaborate " << kind
+                 << " optional condition." << endl;
+            des->errors += 1;
+            return false;
+      }
+      // VVP resolves timing-check operands as VPI handles, which compiler-local
+      // nets lack. Expose synthesized condition nets only for a built check.
+      if (stamp) stamp->local_flag(false);
+      if (timecheck) timecheck->local_flag(false);
+      return true;
 }
 
 void PRecRem::elaborate(Design*des, NetScope*scope) const
@@ -9093,13 +9123,9 @@ void PRecRem::elaborate(Design*des, NetScope*scope) const
             if (!timing_check_delayed_copies(des, scope, *this, "$recrem",
                         *reference_event_, delayed_reference_.get(),
                         *data_event_, delayed_data_.get())) return;
-            NetNet*stamp = timing_check_optional_condition(des, scope, timestamp_cond_.get());
-            NetNet*timecheck = timing_check_optional_condition(des, scope, timecheck_cond_.get());
-            if ((timestamp_cond_ && !stamp) || (timecheck_cond_ && !timecheck)) {
-                  cerr << get_fileline() << ": error: cannot elaborate $recrem optional condition." << endl;
-                  des->errors += 1;
-                  return;
-            }
+            NetNet*stamp, *timecheck;
+            if (!combined_timing_conditions(des, scope, *this, "$recrem",
+                        timestamp_cond_.get(), timecheck_cond_.get(), stamp, timecheck)) return;
             std::unique_ptr<NetRecRem> check(new NetRecRem(scope, reference,
                   data, notifier, reference_edge, data_edge, recovery_limit, removal_limit,
                   reference_condition, reference_condition_kind,
@@ -9152,13 +9178,9 @@ void PSetupHold::elaborate(Design*des, NetScope*scope) const
             if (!timing_check_delayed_copies(des, scope, *this, "$setuphold",
                         *reference_event_, delayed_reference_.get(),
                         *data_event_, delayed_data_.get())) return;
-            NetNet*stamp = timing_check_optional_condition(des, scope, timestamp_cond_.get());
-            NetNet*timecheck = timing_check_optional_condition(des, scope, timecheck_cond_.get());
-            if ((timestamp_cond_ && !stamp) || (timecheck_cond_ && !timecheck)) {
-                  cerr << get_fileline() << ": error: cannot elaborate $setuphold optional condition." << endl;
-                  des->errors += 1;
-                  return;
-            }
+            NetNet*stamp, *timecheck;
+            if (!combined_timing_conditions(des, scope, *this, "$setuphold",
+                        timestamp_cond_.get(), timecheck_cond_.get(), stamp, timecheck)) return;
             std::unique_ptr<NetSetupHold> check(new NetSetupHold(scope, reference,
                   data, notifier, reference_edge, data_edge, setup_limit, hold_limit,
                   reference_condition, reference_condition_kind,

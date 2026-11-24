@@ -1,0 +1,2 @@
+ivltests/timing_check_hierarchical_conditions.v:7: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_hierarchical_conditions.v:8: warning: $recrem timestamp/timecheck conditions are not currently supported; skipping this timing check.
