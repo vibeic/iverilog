@@ -2937,9 +2937,16 @@ void dll_target::removal_check(const NetRemoval*check)
 void dll_target::recrem_check(const NetRecRem*check)
 {
       if (!recrem_checks_supported_) {
-            cerr << check->get_fileline()
-                 << ": warning: target does not support $recrem; check ignored."
-                 << endl;
+            // Without the target, a conditioned check is the elaborator's
+            // skip: its warning, and the delayed copies stay in the netlist.
+            if (check->timestamp_condition() || check->timecheck_condition())
+                  cerr << check->get_fileline() << ": warning: $recrem"
+                       << " timestamp/timecheck conditions are not currently"
+                       << " supported; skipping this timing check." << endl;
+            else
+                  cerr << check->get_fileline()
+                       << ": warning: target does not support $recrem; check ignored."
+                       << endl;
             return;
       }
 
@@ -2958,6 +2965,10 @@ void dll_target::recrem_check(const NetRecRem*check)
       obj->data_edge = check->data_edge();
       obj->recovery_limit = check->recovery_limit();
       obj->removal_limit = check->removal_limit();
+      obj->timestamp_condition = check->timestamp_condition()
+            ? find_signal(des_, check->timestamp_condition()) : nullptr;
+      obj->timecheck_condition = check->timecheck_condition()
+            ? find_signal(des_, check->timecheck_condition()) : nullptr;
       obj->file = check->get_file();
       obj->lineno = check->get_lineno();
       obj->scope->recrems_.push_back(obj);
@@ -2966,9 +2977,16 @@ void dll_target::recrem_check(const NetRecRem*check)
 void dll_target::setuphold_check(const NetSetupHold*check)
 {
       if (!setuphold_checks_supported_) {
-            cerr << check->get_fileline()
-                 << ": warning: target does not support $setuphold; check ignored."
-                 << endl;
+            // Without the target, a conditioned check is the elaborator's
+            // skip: its warning, and the delayed copies stay in the netlist.
+            if (check->timestamp_condition() || check->timecheck_condition())
+                  cerr << check->get_fileline() << ": warning: $setuphold"
+                       << " timestamp/timecheck conditions are not currently"
+                       << " supported; skipping this timing check." << endl;
+            else
+                  cerr << check->get_fileline()
+                       << ": warning: target does not support $setuphold; check ignored."
+                       << endl;
             return;
       }
 
@@ -2987,6 +3005,10 @@ void dll_target::setuphold_check(const NetSetupHold*check)
       obj->data_edge = check->data_edge();
       obj->setup_limit = check->setup_limit();
       obj->hold_limit = check->hold_limit();
+      obj->timestamp_condition = check->timestamp_condition()
+            ? find_signal(des_, check->timestamp_condition()) : nullptr;
+      obj->timecheck_condition = check->timecheck_condition()
+            ? find_signal(des_, check->timecheck_condition()) : nullptr;
       obj->file = check->get_file();
       obj->lineno = check->get_lineno();
       obj->scope->setupholds_.push_back(obj);

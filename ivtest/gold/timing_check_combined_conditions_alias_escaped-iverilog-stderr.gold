@@ -1,0 +1,1 @@
+ivltests/timing_check_combined_conditions_alias.v:12: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.

@@ -952,6 +952,19 @@ static void emit_period_checks(ivl_scope_t scope)
       }
 }
 
+/* The timestamp and timecheck conditions are bare local signals; an absent
+ * notifier or condition is an empty argument. */
+static void emit_combined_conditions(ivl_signal_t notifier, ivl_signal_t timestamp,
+                                     ivl_signal_t timecheck)
+{
+      if (!timestamp && !timecheck) return;
+      if (!notifier) fprintf(vlog_out, ", ");
+      fprintf(vlog_out, ", ");
+      if (timestamp) emit_id(ivl_signal_basename(timestamp));
+      fprintf(vlog_out, ", ");
+      if (timecheck) emit_id(ivl_signal_basename(timecheck));
+}
+
 static void emit_simple_timing_event(ivl_signal_t signal, int edge)
 {
       if (edge == 1) fprintf(vlog_out, "posedge ");
@@ -1081,6 +1094,8 @@ static void emit_recrem_checks(ivl_scope_t scope)
                   fprintf(vlog_out, ", ");
                   emit_id(ivl_signal_basename(notifier));
             }
+            emit_combined_conditions(notifier, ivl_recrem_timestamp_condition(check),
+                                     ivl_recrem_timecheck_condition(check));
             fprintf(vlog_out, ");\n");
       }
 }
@@ -1107,6 +1122,8 @@ static void emit_setuphold_checks(ivl_scope_t scope)
                   fprintf(vlog_out, ", ");
                   emit_id(ivl_signal_basename(notifier));
             }
+            emit_combined_conditions(notifier, ivl_setuphold_timestamp_condition(check),
+                                     ivl_setuphold_timecheck_condition(check));
             fprintf(vlog_out, ");\n");
       }
 }

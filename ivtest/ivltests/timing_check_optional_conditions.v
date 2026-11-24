@@ -25,12 +25,14 @@ module tb;
   initial begin
     clk = 0; d = 0; reset_b = 0;
     #1;
-    $shc_population("tb.u", 1); // Only the ordinary $setup is executable.
+    // All six are executable: the conditions are bare local scalars.
+    $shc_population("tb.u", 6);
     #19 reset_b = 1;
     #1 d = 1;
     #3 clk = 1;
     #1;
-    if ({q, n_sh, n_rr, n_setup} !== 4'b1001) begin
+    // Setup (line 12) toggles n_sh once; recovery (lines 14 and 16) twice.
+    if ({q, n_sh, n_rr, n_setup} !== 4'b1101) begin
       $display("FAILED sampling or timing notifier");
       $finish(0);
     end

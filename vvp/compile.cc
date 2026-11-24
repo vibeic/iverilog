@@ -2415,7 +2415,8 @@ void compile_tchk_recrem(unsigned file_idx, unsigned lineno,
                             char* data_edge_text, struct symb_s data,
                             double recovery_limit, double removal_limit, char* notifier,
                             char* reference_condition, uint64_t reference_condition_value,
-                            char* data_condition, uint64_t data_condition_value)
+                            char* data_condition, uint64_t data_condition_value,
+                            char* timestamp_condition, char* timecheck_condition)
 {
       int reference_edge = 0, data_edge = 0;
       bool edges_valid = parse_tchk_event_edge(reference_edge_text, reference_edge)
@@ -2431,6 +2432,13 @@ void compile_tchk_recrem(unsigned file_idx, unsigned lineno,
             ? strdup(data_condition) : nullptr;
       delete[] reference_condition;
       delete[] data_condition;
+      // Timestamp/timecheck conditions follow the same label convention.
+      char* timestamp_condition_label = timestamp_condition && *timestamp_condition
+            ? strdup(timestamp_condition) : nullptr;
+      char* timecheck_condition_label = timecheck_condition && *timecheck_condition
+            ? strdup(timecheck_condition) : nullptr;
+      delete[] timestamp_condition;
+      delete[] timecheck_condition;
       vvp_time64_t recovery_ticks, removal_ticks;
       if (!edges_valid || reference_condition_value > 2 || data_condition_value > 2
           || !vpip_tchk_delay_to_ticks(recovery_limit, scope, recovery_ticks) ||
@@ -2441,6 +2449,8 @@ void compile_tchk_recrem(unsigned file_idx, unsigned lineno,
             free(notifier);
             free(reference_condition_label);
             free(data_condition_label);
+            free(timestamp_condition_label);
+            free(timecheck_condition_label);
             return;
       }
 
@@ -2464,6 +2474,10 @@ void compile_tchk_recrem(unsigned file_idx, unsigned lineno,
             compile_vpi_lookup(&obj->reference_condition_, reference_condition_label);
       if (data_condition_label)
             compile_vpi_lookup(&obj->data_condition_, data_condition_label);
+      if (timestamp_condition_label)
+            compile_vpi_lookup(&obj->timestamp_condition_, timestamp_condition_label);
+      if (timecheck_condition_label)
+            compile_vpi_lookup(&obj->timecheck_condition_, timecheck_condition_label);
       vpip_attach_to_current_scope(obj);
 }
 
@@ -2473,7 +2487,8 @@ void compile_tchk_setuphold(unsigned file_idx, unsigned lineno,
                             char* data_edge_text, struct symb_s data,
                             double setup_limit, double hold_limit, char* notifier,
                             char* reference_condition, uint64_t reference_condition_value,
-                            char* data_condition, uint64_t data_condition_value)
+                            char* data_condition, uint64_t data_condition_value,
+                            char* timestamp_condition, char* timecheck_condition)
 {
       int reference_edge = 0, data_edge = 0;
       bool edges_valid = parse_tchk_event_edge(reference_edge_text, reference_edge)
@@ -2489,6 +2504,13 @@ void compile_tchk_setuphold(unsigned file_idx, unsigned lineno,
             ? strdup(data_condition) : nullptr;
       delete[] reference_condition;
       delete[] data_condition;
+      // Timestamp/timecheck conditions follow the same label convention.
+      char* timestamp_condition_label = timestamp_condition && *timestamp_condition
+            ? strdup(timestamp_condition) : nullptr;
+      char* timecheck_condition_label = timecheck_condition && *timecheck_condition
+            ? strdup(timecheck_condition) : nullptr;
+      delete[] timestamp_condition;
+      delete[] timecheck_condition;
       vvp_time64_t setup_ticks, hold_ticks;
       if (!edges_valid || reference_condition_value > 2 || data_condition_value > 2
           || !vpip_tchk_delay_to_ticks(setup_limit, scope, setup_ticks) ||
@@ -2499,6 +2521,8 @@ void compile_tchk_setuphold(unsigned file_idx, unsigned lineno,
             free(notifier);
             free(reference_condition_label);
             free(data_condition_label);
+            free(timestamp_condition_label);
+            free(timecheck_condition_label);
             return;
       }
 
@@ -2521,5 +2545,9 @@ void compile_tchk_setuphold(unsigned file_idx, unsigned lineno,
             compile_vpi_lookup(&obj->reference_condition_, reference_condition_label);
       if (data_condition_label)
             compile_vpi_lookup(&obj->data_condition_, data_condition_label);
+      if (timestamp_condition_label)
+            compile_vpi_lookup(&obj->timestamp_condition_, timestamp_condition_label);
+      if (timecheck_condition_label)
+            compile_vpi_lookup(&obj->timecheck_condition_, timecheck_condition_label);
       vpip_attach_to_current_scope(obj);
 }

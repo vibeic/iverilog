@@ -1,0 +1,9 @@
+{
+    "type": "normal",
+    "source": "timing_check_combined_conditions_fallback.v",
+    "gold": "timing_check_combined_conditions_fallback",
+    "iverilog-args": ["-g2005", "-gspecify", "-s", "tb"],
+    "vlog95": {
+        "gold": "timing_check_combined_conditions_fallback_vlog95"
+    }
+}
