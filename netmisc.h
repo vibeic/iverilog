@@ -242,7 +242,7 @@ struct packed_member_select_t {
 
 extern bool resolve_packed_member(const LineInfo*li, Design*des, NetScope*scope,
                                   const NetNet*net, const pform_name_t&path,
-                                  bool procedural_lval, packed_member_select_t&sel);
+                                  packed_member_select_t&sel);
 
 // Apply a constant packed-array element index to the resolved member.
 // The supplied base indices include any leading unpacked dimensions.

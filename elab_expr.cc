@@ -3514,7 +3514,7 @@ static bool packed_member_slice(const LineInfo*li, Design*des, NetScope*scope,
  */
 bool resolve_packed_member(const LineInfo*li, Design*des, NetScope*scope,
                            const NetNet*net, const pform_name_t&path,
-                           bool procedural_lval, packed_member_select_t&sel)
+                           packed_member_select_t&sel)
 {
       const netstruct_t*str = net->struct_type();
       ivl_assert(*li, str && !path.empty());
@@ -3544,13 +3544,6 @@ bool resolve_packed_member(const LineInfo*li, Design*des, NetScope*scope,
                   continue;
 
             const auto tail = comp.index.back().sel;
-            if (procedural_lval && (tail == index_component_t::SEL_IDX_UP ||
-                                    tail == index_component_t::SEL_IDX_DO)) {
-                  cerr << li->get_fileline() << ": sorry: Assignments to part selects of "
-                       << "a struct member are not yet supported." << endl;
-                  des->errors += 1;
-                  return false;
-            }
             const auto*array = dynamic_cast<const netparray_t*>(sel.type);
             const netranges_t dims = array ? array->static_dimensions() : sel.type->slice_dimensions();
             const unsigned long elem_wid = array ? array->element_type()->packed_width() : 1;
@@ -3646,7 +3639,7 @@ static NetExpr* check_for_struct_members(const LineInfo*li,
             packed_base_index.pop_front();
 
       packed_member_select_t member;
-      if (!resolve_packed_member(li, des, scope, net, member_path, false, member))
+      if (!resolve_packed_member(li, des, scope, net, member_path, member))
             return nullptr;
 
       unsigned long off = member.offset;

@@ -1341,7 +1341,7 @@ bool PEIdent::elaborate_lval_net_packed_member_(Design*des, NetScope*scope,
 
       const auto&base_index = std::next(path_.name.rbegin(), member_path.size())->index;
       packed_member_select_t member;
-      if (!resolve_packed_member(this, des, scope, reg, member_path, true, member)
+      if (!resolve_packed_member(this, des, scope, reg, member_path, member)
           || !locate_packed_struct_member(this, des, scope, reg, base_index, member))
             return false;
 

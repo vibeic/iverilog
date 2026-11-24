@@ -1,5 +1,6 @@
 ivltests/sv_struct_member_select_fail.v:10: error: part select [1:0] is out of order.
 ivltests/sv_struct_member_select_fail.v:12: error: part select [2:1] is out of order.
 ivltests/sv_struct_member_select_fail.v:13: error: part select [1:0] is out of order.
-ivltests/sv_struct_member_select_fail.v:14: sorry: Assignments to part selects of a struct member are not yet supported.
-4 error(s) during elaboration.
+ivltests/sv_struct_member_select_fail.v:14: error: A reference to a net or variable (`r') is not allowed in a constant expression.
+ivltests/sv_struct_member_select_fail.v:14: error: Array/part index expressions must be constant here.
+5 error(s) during elaboration.

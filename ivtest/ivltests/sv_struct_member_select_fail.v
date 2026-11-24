@@ -11,6 +11,6 @@ module test;
   initial begin
     r = p.w[2:1];                 // written against w's direction
     p.w[1:0] = 2'b11;            // written against w's direction
-    p.w[0 +: 2] = 2'b11;         // unsupported procedural indexed write
+    p.w[r +: 2] = 2'b11;         // procedural indexed write requires a constant base
   end
 endmodule

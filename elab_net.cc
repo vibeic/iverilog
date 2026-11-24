@@ -751,7 +751,7 @@ NetNet* PEIdent::elaborate_lnet_common_(Design*des, NetScope*scope,
 		  }
 
                   packed_member_select_t member;
-                  if (!resolve_packed_member(this, des, scope, sig, member_path, false, member)
+                  if (!resolve_packed_member(this, des, scope, sig, member_path, member)
                       || !locate_packed_struct_member(this, des, scope, sig, path_tail.index, member))
                         return nullptr;
 
