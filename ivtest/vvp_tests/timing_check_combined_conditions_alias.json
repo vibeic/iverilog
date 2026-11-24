@@ -1,0 +1,6 @@
+{
+    "type": "normal",
+    "source": "timing_check_combined_conditions_alias.v",
+    "gold": "timing_check_combined_conditions_alias",
+    "iverilog-args": ["-g2005", "-gspecify", "-s", "tb"]
+}

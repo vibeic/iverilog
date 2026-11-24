@@ -2465,6 +2465,26 @@ static void draw_two_event_conditions(ivl_signal_t reference,
       else fprintf(vvp_out, ", \"\", 1");
 }
 
+/* A combined check appends its timestamp and timecheck condition labels after
+ * both event-condition pairs, which are then written even when absent. An
+ * unconditioned check keeps the shorter form. */
+static void draw_combined_conditions(ivl_signal_t reference,
+                                     ivl_tchk_cond_t reference_kind,
+                                     ivl_signal_t data, ivl_tchk_cond_t data_kind,
+                                     ivl_signal_t timestamp, ivl_signal_t timecheck)
+{
+      if (!timestamp && !timecheck) {
+            draw_two_event_conditions(reference, reference_kind, data, data_kind);
+            return;
+      }
+      if (!reference && !data) fprintf(vvp_out, ", \"\", 1, \"\", 1");
+      else draw_two_event_conditions(reference, reference_kind, data, data_kind);
+      if (timestamp) fprintf(vvp_out, ", \"v%p_0\"", timestamp);
+      else fprintf(vvp_out, ", \"\"");
+      if (timecheck) fprintf(vvp_out, ", \"v%p_0\"", timecheck);
+      else fprintf(vvp_out, ", \"\"");
+}
+
 static void draw_setup_in_scope(ivl_setup_t check)
 {
       ivl_signal_t notifier = ivl_setup_notifier(check);
@@ -2548,10 +2568,12 @@ static void draw_recrem_in_scope(ivl_recrem_t check)
               ivl_recrem_recovery_limit(check), ivl_recrem_removal_limit(check));
       if (notifier) fprintf(vvp_out, "v%p_0", notifier);
       else fprintf(vvp_out, "\"\"");
-      draw_two_event_conditions(ivl_recrem_reference_condition(check),
-                                ivl_recrem_reference_condition_kind(check),
-                                ivl_recrem_data_condition(check),
-                                ivl_recrem_data_condition_kind(check));
+      draw_combined_conditions(ivl_recrem_reference_condition(check),
+                               ivl_recrem_reference_condition_kind(check),
+                               ivl_recrem_data_condition(check),
+                               ivl_recrem_data_condition_kind(check),
+                               ivl_recrem_timestamp_condition(check),
+                               ivl_recrem_timecheck_condition(check));
       fprintf(vvp_out, ";\n");
 }
 
@@ -2566,10 +2588,12 @@ static void draw_setuphold_in_scope(ivl_setuphold_t check)
               ivl_setuphold_setup_limit(check), ivl_setuphold_hold_limit(check));
       if (notifier) fprintf(vvp_out, "v%p_0", notifier);
       else fprintf(vvp_out, "\"\"");
-      draw_two_event_conditions(ivl_setuphold_reference_condition(check),
-                                ivl_setuphold_reference_condition_kind(check),
-                                ivl_setuphold_data_condition(check),
-                                ivl_setuphold_data_condition_kind(check));
+      draw_combined_conditions(ivl_setuphold_reference_condition(check),
+                               ivl_setuphold_reference_condition_kind(check),
+                               ivl_setuphold_data_condition(check),
+                               ivl_setuphold_data_condition_kind(check),
+                               ivl_setuphold_timestamp_condition(check),
+                               ivl_setuphold_timecheck_condition(check));
       fprintf(vvp_out, ";\n");
 }
 

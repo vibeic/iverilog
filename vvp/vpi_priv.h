@@ -791,6 +791,8 @@ class __vpiTchkRecRem : public __vpiHandle {
       vpiHandle reference_, data_, notifier_;
       vpiHandle reference_condition_, data_condition_;
       unsigned reference_condition_mode_, data_condition_mode_;
+      // Optional timestamp/timecheck conditions; an event qualifies when 1.
+      vpiHandle timestamp_condition_, timecheck_condition_;
     private:
       __vpiScope* scope_;
       unsigned file_idx_, lineno_;
@@ -817,6 +819,8 @@ class __vpiTchkSetupHold : public __vpiHandle {
       vpiHandle reference_, data_, notifier_;
       vpiHandle reference_condition_, data_condition_;
       unsigned reference_condition_mode_, data_condition_mode_;
+      // Optional timestamp/timecheck conditions; an event qualifies when 1.
+      vpiHandle timestamp_condition_, timecheck_condition_;
     private:
       __vpiScope* scope_;
       unsigned file_idx_, lineno_;

@@ -207,6 +207,16 @@ static bool two_event_condition_satisfied(vpiHandle condition, unsigned wanted)
       return value.value.scalar == (wanted ? vpi1 : vpi0);
 }
 
+// A combined check's timestamp condition gates the events that start a window
+// and its timecheck condition the events that compare against one. Sample both
+// at the physical event, as for the event qualifiers.
+template <class T> static void combined_conditions(const T* tchk, bool& stamp,
+                                                   bool& check)
+{
+      stamp = two_event_condition_satisfied(tchk->timestamp_condition_, 1);
+      check = two_event_condition_satisfied(tchk->timecheck_condition_, 1);
+}
+
 const char* vvp_fun_tchk_two_event::name() const
 {
       switch (kind_) {
@@ -364,7 +374,9 @@ void vvp_fun_tchk_recrem::recv_vec4(vvp_net_ptr_t port,
                   vpi_tchk->reference_condition_, condition_values_[0]);
             data_event = data_event && two_event_condition_satisfied(
                   vpi_tchk->data_condition_, condition_values_[1]);
-            process_events(ref_event, data_event);
+            bool stamp, check;
+            combined_conditions(vpi_tchk, stamp, check);
+            process_events(ref_event, data_event, stamp, check);
             return;
       }
 
@@ -375,17 +387,21 @@ void vvp_fun_tchk_recrem::recv_vec4(vvp_net_ptr_t port,
                                       : vpi_tchk->data_condition_;
       matched = matched && two_event_condition_satisfied(condition,
                                                          condition_values_[index]);
-      if (matched) process_events(index == 0, index == 1);
+      if (!matched) return;
+      bool stamp, check;
+      combined_conditions(vpi_tchk, stamp, check);
+      process_events(index == 0, index == 1, stamp, check);
 }
 
-void vvp_fun_tchk_recrem::process_events(bool reference_event, bool data_event)
+void vvp_fun_tchk_recrem::process_events(bool reference_event, bool data_event,
+                                          bool stamp, bool check)
 {
       vvp_time64_t now = schedule_simtime();
-      if (reference_event) {
+      if (reference_event && stamp) {
             reference_time_ = now;
             have_reference_ = true;
       }
-      if (data_event) {
+      if (data_event && stamp) {
             data_time_ = now;
             have_data_ = true;
       }
@@ -396,11 +412,11 @@ void vvp_fun_tchk_recrem::process_events(bool reference_event, bool data_event)
       bool recovery_violation = false;
       bool removal_violation = false;
       vvp_time64_t recovery_interval = 0, removal_interval = 0;
-      if (data_event && have_reference_) {
+      if (data_event && check && have_reference_) {
             recovery_interval = now - reference_time_;
             recovery_violation = recovery_interval < recovery_limit_;
       }
-      if (reference_event && have_data_) {
+      if (reference_event && check && have_data_) {
             removal_interval = now - data_time_;
             bool include_zero = recovery_limit_ != 0 && removal_limit_ != 0;
             removal_violation = (include_zero || removal_interval != 0)
@@ -469,7 +485,9 @@ void vvp_fun_tchk_setuphold::recv_vec4(vvp_net_ptr_t port,
                   vpi_tchk->reference_condition_, condition_values_[0]);
             data_event = data_event && two_event_condition_satisfied(
                   vpi_tchk->data_condition_, condition_values_[1]);
-            process_events(ref_event, data_event);
+            bool stamp, check;
+            combined_conditions(vpi_tchk, stamp, check);
+            process_events(ref_event, data_event, stamp, check);
             return;
       }
 
@@ -480,17 +498,21 @@ void vvp_fun_tchk_setuphold::recv_vec4(vvp_net_ptr_t port,
                                       : vpi_tchk->data_condition_;
       matched = matched && two_event_condition_satisfied(condition,
                                                          condition_values_[index]);
-      if (matched) process_events(index == 0, index == 1);
+      if (!matched) return;
+      bool stamp, check;
+      combined_conditions(vpi_tchk, stamp, check);
+      process_events(index == 0, index == 1, stamp, check);
 }
 
-void vvp_fun_tchk_setuphold::process_events(bool reference_event, bool data_event)
+void vvp_fun_tchk_setuphold::process_events(bool reference_event, bool data_event,
+                                          bool stamp, bool check)
 {
       vvp_time64_t now = schedule_simtime();
-      if (reference_event) {
+      if (reference_event && stamp) {
             reference_time_ = now;
             have_reference_ = true;
       }
-      if (data_event) {
+      if (data_event && stamp) {
             data_time_ = now;
             have_data_ = true;
       }
@@ -501,13 +523,13 @@ void vvp_fun_tchk_setuphold::process_events(bool reference_event, bool data_even
       bool setup_violation = false;
       bool hold_violation = false;
       vvp_time64_t setup_interval = 0, hold_interval = 0;
-      if (reference_event && have_data_) {
+      if (reference_event && check && have_data_) {
             setup_interval = now - data_time_;
             bool include_zero = setup_limit_ != 0 && hold_limit_ != 0;
             setup_violation = (include_zero || setup_interval != 0)
                             && setup_interval < setup_limit_;
       }
-      if (data_event && have_reference_) {
+      if (data_event && check && have_reference_) {
             hold_interval = now - reference_time_;
             hold_violation = hold_interval < hold_limit_;
       }

@@ -1,0 +1,10 @@
+{
+    "type": "normal",
+    "source": "timing_check_combined_conditions_alias.v",
+    "gold": "timing_check_combined_conditions_alias_escaped",
+    "iverilog-args": ["-g2005", "-gspecify", "-s", "tb"],
+    "vvp-args-extended": ["+sdf=ivltests/timing_check_combined_conditions_alias_escaped.sdf"],
+    "vlog95": {
+        "gold": "timing_check_combined_conditions_alias_escaped_vlog95"
+    }
+}

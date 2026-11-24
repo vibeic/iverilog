@@ -877,6 +877,7 @@ struct ivl_recrem_s {
       ivl_tchk_cond_t reference_condition_kind, data_condition_kind;
       int reference_edge, data_edge;
       double recovery_limit, removal_limit;
+      ivl_signal_t timestamp_condition, timecheck_condition;
       perm_string file;
       unsigned lineno;
 };
@@ -889,6 +890,7 @@ struct ivl_setuphold_s {
       ivl_tchk_cond_t reference_condition_kind, data_condition_kind;
       int reference_edge, data_edge;
       double setup_limit, hold_limit;
+      ivl_signal_t timestamp_condition, timecheck_condition;
       perm_string file;
       unsigned lineno;
 };

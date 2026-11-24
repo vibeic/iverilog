@@ -1,0 +1,8 @@
+Timing violation: $setuphold setup at 103 (module units), interval=3 limit=10, ivltests/timing_check_combined_conditions.v:17, scope=tb.ts_only_on
+Timing violation: $setuphold setup at 103 (module units), interval=3 limit=10, ivltests/timing_check_combined_conditions.v:12, scope=tb.s_on
+Timing violation: $setuphold setup at 103 (module units), interval=3 limit=10, ivltests/timing_check_combined_conditions.v:12, scope=tb.s_late
+Timing violation: $setuphold hold at 103 (module units), interval=3 limit=10, ivltests/timing_check_combined_conditions.v:12, scope=tb.h_on
+Timing violation: $recrem recovery at 103 (module units), interval=3 limit=10, ivltests/timing_check_combined_conditions.v:27, scope=tb.r_on
+Timing violation: $recrem removal at 103 (module units), interval=3 limit=10, ivltests/timing_check_combined_conditions.v:27, scope=tb.m_on
+Timing violation: $setuphold setup at 103 (module units), interval=3 limit=10, ivltests/timing_check_combined_conditions.v:34, scope=tb.e
+PASSED

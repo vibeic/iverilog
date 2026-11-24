@@ -8279,6 +8279,19 @@ static bool timing_check_constant(Design*des, NetScope*scope, PExpr*expr,
       return true;
 }
 
+// The local scalar a timing-check terminal or notifier must name, or null.
+static NetNet*timing_check_scalar(NetScope*scope, const pform_name_t&name,
+                                  bool notifier)
+{
+      if (name.size() != 1 || !name.front().index.empty()) return nullptr;
+      NetNet*sig = scope->find_signal(name.front().name);
+      if (!sig || sig->vector_width() != 1 || sig->packed_dimensions() != 0
+	  || sig->unpacked_dimensions() != 0
+	  || (sig->data_type() != IVL_VT_LOGIC && sig->data_type() != IVL_VT_BOOL)
+	  || (notifier && sig->type() != NetNet::REG)) return nullptr;
+      return sig;
+}
+
 static NetNet*timing_check_signal(Design*des, NetScope*scope,
                                  const pform_name_t&name, const LineInfo&loc,
                                  const char*kind, bool notifier,
@@ -8291,11 +8304,8 @@ static NetNet*timing_check_signal(Design*des, NetScope*scope,
 	    des->errors += 1;
 	    return nullptr;
       }
-      NetNet*sig = scope->find_signal(name.front().name);
-      if (!sig || sig->vector_width() != 1 || sig->packed_dimensions() != 0
-	  || sig->unpacked_dimensions() != 0
-	  || (sig->data_type() != IVL_VT_LOGIC && sig->data_type() != IVL_VT_BOOL)
-	  || (notifier && sig->type() != NetNet::REG)) {
+      NetNet*sig = timing_check_scalar(scope, name, notifier);
+      if (!sig) {
 	    cerr << loc.get_fileline() << ": error: " << kind << " " << role
 		 << (notifier ? " must be a local scalar variable."
 		              : " must be a local scalar logic or bit signal.") << endl;
@@ -8979,10 +8989,72 @@ static void skip_conditioned_timing_check(Design*des, NetScope*scope,
                                   data, delayed_data);
 }
 
+/* The one shape of timestamp/timecheck condition that is executed: a bare
+ * name of a 1-bit logic or bit signal declared in this module, as the
+ * standard-cell libraries write them. The check binds that signal itself;
+ * nothing is synthesized or named. */
+static NetNet*combined_timing_condition(NetScope*scope, const PExpr*expr)
+{
+      NetNet*signal;
+      ivl_tchk_cond_t kind;
+      if (!timing_check_condition(scope, expr, false, signal, kind)
+          || kind != IVL_TCHK_COND_BARE) return nullptr;
+      return signal;
+}
+
+static bool combined_timing_literal(const PExpr*expr)
+{
+      double value;
+      if (const PENumber*number = dynamic_cast<const PENumber*>(expr)) {
+            const verinum&bits = number->value();
+            if (!bits.is_defined() || bits.is_string()) return false;
+            value = bits.as_double();
+      } else if (const PEFNumber*real = dynamic_cast<const PEFNumber*>(expr)) {
+            value = real->value().as_double();
+      } else {
+            return false;
+      }
+      return std::isfinite(value) && value >= 0.0;
+}
+
+static bool combined_timing_event(NetScope*scope, const PTimingCheck::event_t&event)
+{
+      NetNet*condition;
+      ivl_tchk_cond_t kind;
+      return event.edges.empty() && !(event.posedge && event.negedge)
+          && timing_check_condition(scope, event.condition.get(), false,
+                                    condition, kind)
+          && timing_check_scalar(scope, event.name, false);
+}
+
+/* A combined check with timestamp/timecheck conditions is executed only when
+ * every argument has a shape that the unconditioned path builds without a
+ * diagnostic and each condition is a bare local scalar. Anything else keeps
+ * the skip (warning, no check, delayed copies driven). This is the only place
+ * that decides; it reports nothing and creates nothing. */
+static bool combined_timing_check_supported(NetScope*scope,
+                                            const PTimingCheck::event_t&reference,
+                                            const PTimingCheck::event_t&data,
+                                            const PExpr*limit1, const PExpr*limit2,
+                                            const pform_name_t*notifier,
+                                            const PExpr*timestamp_cond,
+                                            const PExpr*timecheck_cond)
+{
+      return combined_timing_event(scope, reference)
+          && combined_timing_event(scope, data)
+          && combined_timing_literal(limit1) && combined_timing_literal(limit2)
+          && (!notifier || timing_check_scalar(scope, *notifier, true))
+          && (!timestamp_cond || combined_timing_condition(scope, timestamp_cond))
+          && (!timecheck_cond || combined_timing_condition(scope, timecheck_cond));
+}
+
 void PRecRem::elaborate(Design*des, NetScope*scope) const
 {
       if (gn_specify_blocks_flag) {
-            if (timestamp_cond_ || timecheck_cond_) {
+            if ((timestamp_cond_ || timecheck_cond_)
+                && !combined_timing_check_supported(scope, *reference_event_,
+                        *data_event_, setup_limit_.get(), hold_limit_.get(), notifier_.get(),
+                        timestamp_cond_.get(), timecheck_cond_.get())) {
                   skip_conditioned_timing_check(des, scope, *this, "$recrem",
                         *reference_event_, delayed_reference_.get(),
                         *data_event_, delayed_data_.get());
@@ -9016,7 +9088,9 @@ void PRecRem::elaborate(Design*des, NetScope*scope) const
             std::unique_ptr<NetRecRem> check(new NetRecRem(scope, reference,
                   data, notifier, reference_edge, data_edge, recovery_limit, removal_limit,
                   reference_condition, reference_condition_kind,
-                  data_condition, data_condition_kind));
+                  data_condition, data_condition_kind,
+                  combined_timing_condition(scope, timestamp_cond_.get()),
+                  combined_timing_condition(scope, timecheck_cond_.get())));
             check->set_line(*this);
             scope->add_recrem(std::move(check));
             return;
@@ -9032,7 +9106,10 @@ void PRecRem::elaborate(Design*des, NetScope*scope) const
 void PSetupHold::elaborate(Design*des, NetScope*scope) const
 {
       if (gn_specify_blocks_flag) {
-            if (timestamp_cond_ || timecheck_cond_) {
+            if ((timestamp_cond_ || timecheck_cond_)
+                && !combined_timing_check_supported(scope, *reference_event_,
+                        *data_event_, setup_limit_.get(), hold_limit_.get(), notifier_.get(),
+                        timestamp_cond_.get(), timecheck_cond_.get())) {
                   skip_conditioned_timing_check(des, scope, *this, "$setuphold",
                         *reference_event_, delayed_reference_.get(),
                         *data_event_, delayed_data_.get());
@@ -9066,7 +9143,9 @@ void PSetupHold::elaborate(Design*des, NetScope*scope) const
             std::unique_ptr<NetSetupHold> check(new NetSetupHold(scope, reference,
                   data, notifier, reference_edge, data_edge, setup_limit, hold_limit,
                   reference_condition, reference_condition_kind,
-                  data_condition, data_condition_kind));
+                  data_condition, data_condition_kind,
+                  combined_timing_condition(scope, timestamp_cond_.get()),
+                  combined_timing_condition(scope, timecheck_cond_.get())));
             check->set_line(*this);
             scope->add_setuphold(std::move(check));
             return;

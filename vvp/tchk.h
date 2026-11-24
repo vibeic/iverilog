@@ -145,7 +145,9 @@ class vvp_fun_tchk_recrem : public vvp_net_fun_t {
       vvp_time64_t recovery_limit_, removal_limit_;
       vvp_time64_t reference_time_, data_time_;
       bool have_reference_, have_data_;
-      void process_events(bool reference_event, bool data_event);
+      // Stamp and check are the timestamp/timecheck conditions at the event.
+      void process_events(bool reference_event, bool data_event,
+                          bool stamp, bool check);
       void violation(vvp_time64_t now, bool recovery, vvp_time64_t interval);
       friend class __vpiTchkRecRem;
 };
@@ -169,7 +171,9 @@ class vvp_fun_tchk_setuphold : public vvp_net_fun_t {
       vvp_time64_t setup_limit_, hold_limit_;
       vvp_time64_t reference_time_, data_time_;
       bool have_reference_, have_data_;
-      void process_events(bool reference_event, bool data_event);
+      // Stamp and check are the timestamp/timecheck conditions at the event.
+      void process_events(bool reference_event, bool data_event,
+                          bool stamp, bool check);
       void violation(vvp_time64_t now, bool setup, vvp_time64_t interval);
       friend class __vpiTchkSetupHold;
 };

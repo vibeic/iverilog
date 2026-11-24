@@ -1,0 +1,17 @@
+ivltests/timing_check_combined_conditions_fallback.v:24: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_combined_conditions_fallback.v:25: warning: $recrem timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_combined_conditions_fallback.v:27: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_combined_conditions_fallback.v:28: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_combined_conditions_fallback.v:29: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_combined_conditions_fallback.v:30: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_combined_conditions_fallback.v:31: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_combined_conditions_fallback.v:32: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_combined_conditions_fallback.v:33: warning: $recrem timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_combined_conditions_fallback.v:35: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_combined_conditions_fallback.v:36: warning: $recrem timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_combined_conditions_fallback.v:38: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_combined_conditions_fallback.v:39: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_combined_conditions_fallback.v:41: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_combined_conditions_fallback.v:42: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_combined_conditions_fallback.v:43: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.
+ivltests/timing_check_combined_conditions_fallback.v:45: warning: $setuphold timestamp/timecheck conditions are not currently supported; skipping this timing check.

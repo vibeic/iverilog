@@ -2459,6 +2459,12 @@ extern "C" double ivl_recrem_removal_limit(ivl_recrem_t check)
 extern "C" ivl_scope_t ivl_recrem_scope(ivl_recrem_t check)
 { assert(check); return check->scope; }
 
+extern "C" ivl_signal_t ivl_recrem_timecheck_condition(ivl_recrem_t check)
+{ assert(check); return check->timecheck_condition; }
+
+extern "C" ivl_signal_t ivl_recrem_timestamp_condition(ivl_recrem_t check)
+{ assert(check); return check->timestamp_condition; }
+
 extern "C" unsigned ivl_scope_events(ivl_scope_t net)
 {
       assert(net);
@@ -2802,6 +2808,12 @@ extern "C" ivl_scope_t ivl_setuphold_scope(ivl_setuphold_t check)
 
 extern "C" double ivl_setuphold_setup_limit(ivl_setuphold_t check)
 { assert(check); return check->setup_limit; }
+
+extern "C" ivl_signal_t ivl_setuphold_timecheck_condition(ivl_setuphold_t check)
+{ assert(check); return check->timecheck_condition; }
+
+extern "C" ivl_signal_t ivl_setuphold_timestamp_condition(ivl_setuphold_t check)
+{ assert(check); return check->timestamp_condition; }
 
 extern "C" int ivl_signal_array_base(ivl_signal_t net)
 {

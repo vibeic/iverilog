@@ -2109,6 +2109,10 @@ extern ivl_tchk_cond_t ivl_recrem_reference_condition_kind(ivl_recrem_t check);
 extern int ivl_recrem_reference_edge(ivl_recrem_t check);
 extern double ivl_recrem_removal_limit(ivl_recrem_t check);
 extern ivl_scope_t ivl_recrem_scope(ivl_recrem_t check);
+/* Optional timestamp and timecheck conditions: a 1-bit signal of the check's
+ * scope that enables the event when it is 1, or null when absent. */
+extern ivl_signal_t ivl_recrem_timecheck_condition(ivl_recrem_t check);
+extern ivl_signal_t ivl_recrem_timestamp_condition(ivl_recrem_t check);
 
 extern unsigned     ivl_scope_events(ivl_scope_t net);
 extern ivl_event_t  ivl_scope_event(ivl_scope_t net, unsigned idx);
@@ -2173,6 +2177,10 @@ extern ivl_tchk_cond_t ivl_setuphold_reference_condition_kind(ivl_setuphold_t ch
 extern int ivl_setuphold_reference_edge(ivl_setuphold_t check);
 extern ivl_scope_t ivl_setuphold_scope(ivl_setuphold_t check);
 extern double ivl_setuphold_setup_limit(ivl_setuphold_t check);
+/* Optional timestamp and timecheck conditions: a 1-bit signal of the check's
+ * scope that enables the event when it is 1, or null when absent. */
+extern ivl_signal_t ivl_setuphold_timecheck_condition(ivl_setuphold_t check);
+extern ivl_signal_t ivl_setuphold_timestamp_condition(ivl_setuphold_t check);
 
 /* SIGNALS
  * Signals are named things in the Verilog source, like wires and
