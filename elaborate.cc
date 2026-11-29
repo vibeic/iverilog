@@ -8839,12 +8839,17 @@ static NetNet*timing_check_word(NetNet*sig, unsigned word, const LineInfo&loc)
 // in SETUPHOLD and RECREM, or the posedge and negedge forms of one check).
 // Each destination bit gets one driver, and only ever from one source bit.
 typedef std::tuple<const NetNet*, unsigned, unsigned> timing_check_bit_t;
-static std::map<timing_check_bit_t, timing_check_bit_t> timing_check_delayed_bits;
+struct timing_check_copy_t {
+      timing_check_bit_t source;
+      NetBUFZ* driver;
+};
+static std::map<timing_check_bit_t, timing_check_copy_t> timing_check_delayed_bits;
 
 static bool timing_check_delayed_copy(Design*des, NetScope*scope,
                                       const LineInfo&loc, const char*kind,
                                       const char*role, const pform_name_t&source_name,
-                                      const pform_name_t*dest_name)
+                                      const pform_name_t*dest_name,
+                                      NetBUFZ**data_copy = nullptr)
 {
       if (!dest_name) return true;
       string dest_role = string("delayed ") + role;
@@ -8890,10 +8895,11 @@ static bool timing_check_delayed_copy(Design*des, NetScope*scope,
       for (unsigned idx = 0; idx < dest.width; idx += 1) {
             timing_check_bit_t from(source.sig, source.word, source.offset + idx);
             auto entry = timing_check_delayed_bits.emplace(
-                  timing_check_bit_t(dest.sig, dest.word, dest.offset + idx), from);
+                  timing_check_bit_t(dest.sig, dest.word, dest.offset + idx),
+                  timing_check_copy_t{from, nullptr});
             if (entry.second) {
                   undriven[idx] = true;
-            } else if (entry.first->second != from) {
+            } else if (entry.first->second.source != from) {
                   conflict = true;
             }
       }
@@ -8954,7 +8960,23 @@ static bool timing_check_delayed_copy(Design*des, NetScope*scope,
                   connect(part->pin(0), to->pin(0));
                   collapse_partselect_pv_to_concat(des, dest_word);
             }
+            for (unsigned bit = idx; bit < idx + wid; ++bit)
+                  timing_check_delayed_bits.at(
+                        timing_check_bit_t(dest.sig, dest.word, dest.offset + bit)).driver = copy;
             idx += wid;
+      }
+      if (data_copy && dest.width == 1) {
+            auto*driver = timing_check_delayed_bits.at(
+                  timing_check_bit_t(dest.sig, dest.word, dest.offset)).driver;
+            if (driver && driver->width() == 1) {
+                  // Keep an annotatable delay stage, even though it starts
+                  // at zero. Both edge checks may share this driver.
+                  if (!driver->rise_time()) {
+                        auto*zero = new NetEConst(verinum(0UL, 64));
+                        driver->delay_times(delay_exprs_t(zero, zero, zero));
+                  }
+                  *data_copy = driver;
+            }
       }
       return true;
 }
@@ -8966,12 +8988,13 @@ static bool timing_check_delayed_copies(Design*des, NetScope*scope,
                                         const PTimingCheck::event_t&reference,
                                         const pform_name_t*delayed_reference,
                                         const PTimingCheck::event_t&data,
-                                        const pform_name_t*delayed_data)
+                                        const pform_name_t*delayed_data,
+                                        NetBUFZ**data_copy = nullptr)
 {
       bool reference_ok = timing_check_delayed_copy(des, scope, loc, kind, "reference",
                                                     reference.name, delayed_reference);
       bool data_ok = timing_check_delayed_copy(des, scope, loc, kind, "data",
-                                               data.name, delayed_data);
+                                               data.name, delayed_data, data_copy);
       return reference_ok && data_ok;
 }
 
@@ -9143,15 +9166,16 @@ void PSetupHold::elaborate(Design*des, NetScope*scope) const
                                        "$setuphold", "setup limit", setup_limit, true) ||
                 !timing_check_constant(des, scope, hold_limit_.get(), *this,
                                        "$setuphold", "hold limit", hold_limit, true)) return;
+            NetBUFZ*data_copy = nullptr;
             if (!timing_check_delayed_copies(des, scope, *this, "$setuphold",
                         *reference_event_, delayed_reference_.get(),
-                        *data_event_, delayed_data_.get())) return;
+                        *data_event_, delayed_data_.get(), &data_copy)) return;
             std::unique_ptr<NetSetupHold> check(new NetSetupHold(scope, reference,
                   data, notifier, reference_edge, data_edge, setup_limit, hold_limit,
                   reference_condition, reference_condition_kind,
                   data_condition, data_condition_kind,
                   combined_timing_condition(scope, timestamp_cond_.get()),
-                  combined_timing_condition(scope, timecheck_cond_.get())));
+                  combined_timing_condition(scope, timecheck_cond_.get()), data_copy));
             check->set_line(*this);
             scope->add_setuphold(std::move(check));
             return;

@@ -171,6 +171,7 @@ class vvp_fun_tchk_setuphold : public vvp_net_fun_t {
       void recv_vec4(vvp_net_ptr_t port, const vvp_vector4_t& value,
                      vvp_context_t) override;
       __vpiTchkSetupHold* vpi_tchk;
+      vvp_net_t* data_copy = nullptr;
 
     private:
       bool compared_ = false;
@@ -185,6 +186,7 @@ class vvp_fun_tchk_setuphold : public vvp_net_fun_t {
       void process_events(bool reference_event, bool data_event,
                           bool stamp, bool check);
       void violation(vvp_time64_t now, bool setup, vvp_time64_t interval);
+      std::unique_ptr<std::deque<vvp_time64_t>> signed_data_history_;
       friend class __vpiTchkSetupHold;
 };
 

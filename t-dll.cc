@@ -874,6 +874,11 @@ bool dll_target::bufz(const NetBUFZ*net)
 
       scope_add_logic(scop, obj);
 
+      auto checks = setuphold_data_copies_.equal_range(net);
+      for (auto it = checks.first; it != checks.second; ++it)
+            it->second->data_copy = obj;
+      setuphold_data_copies_.erase(checks.first, checks.second);
+
 	// Add bufz to the corresponding port_info entry,
 	// if it is an input / output buffer
 	// This is needed for the SDF interconnect feature
@@ -3011,6 +3016,8 @@ void dll_target::setuphold_check(const NetSetupHold*check)
             ? find_signal(des_, check->timecheck_condition()) : nullptr;
       obj->file = check->get_file();
       obj->lineno = check->get_lineno();
+      obj->data_copy = nullptr;
+      if (check->data_copy()) setuphold_data_copies_.emplace(check->data_copy(), obj);
       obj->scope->setupholds_.push_back(obj);
 }
 

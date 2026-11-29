@@ -19,6 +19,7 @@
  */
 
 # include "tchk.h"
+# include "delay.h"
 # include "schedule.h"
 # include "vpi_priv.h"
 
@@ -501,6 +502,7 @@ int __vpiTchkSetupHold::vpi_get(int code)
 {
       switch (code) {
           case vpiTchkType: return vpiSetupHold;
+          case _vpiTchkSignedHold: return fun_->signed_data_history_ != nullptr;
           case _vpiTchkLimitSupplied: return fun_->limit_supplied_;
           case vpiLineNo: return lineno_;
           default: return vpiUndefined;
@@ -556,12 +558,29 @@ void __vpiTchkSetupHold::vpi_put_delays(p_vpi_delay delays)
                                    idx == 0 ? "setup" : "hold");
                         return;
                   }
-            } else if (delays->time_type == vpiSimTime) {
+            } else if (delays->time_type == vpiSimTime ||
+                       delays->time_type == _vpiTchkSignedHold) {
                   values[idx] = ((vvp_time64_t) delays->da[idx].high << 32)
                               | delays->da[idx].low;
             } else return;
       }
-      // Validate both slots before writing either one.
+      const bool signed_hold = delays->time_type == _vpiTchkSignedHold;
+      if (signed_hold) {
+            if (schedule_simtime() != 0 || values[0] < values[1] ||
+                fun_->signed_data_history_)
+                  return;
+            if (fun_->data_copy) {
+                  auto*delay = dynamic_cast<vvp_fun_delay*>(fun_->data_copy->fun);
+                  assert(delay);
+                  // A negative HOLD delays data by its magnitude. The
+                  // reference remains undelayed, and checks see raw events.
+                  delay->add_timing_check_delay(fun_->data_edge_, values[1]);
+            }
+            fun_->signed_data_history_.reset(new std::deque<vvp_time64_t>);
+      } else if (fun_->signed_data_history_) {
+            vpi_printf("VPI ERROR: cannot overwrite a signed SETUPHOLD window\n");
+            return;
+      }
       fun_->setup_limit_ = values[0];
       fun_->hold_limit_ = values[1];
       vpip_tchk_note_limit_update(fun_->limit_supplied_);

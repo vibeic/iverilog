@@ -149,8 +149,8 @@ These flags affect the general behavior of the compiler.
     ``signal === 1'b1``.
 
     In ``$setuphold`` and ``$recrem`` declarations, optional delayed
-    reference and data terminals receive zero-delay copies of the reference
-    and data terminals, with or without this flag. Either side may be a local
+    reference and data terminals normally receive zero-delay copies of the
+    reference and data terminals, with or without this flag. Either side may be a local
     signal, a constant bit-select, part-select or indexed part-select of one,
     a packed struct member, or a word of a local net array; each selected
     destination bit is driven from the corresponding selected source bit, and
@@ -161,10 +161,18 @@ These flags affect the general behavior of the compiler.
     condition produces a warning and skips that check. The delayed terminals
     still drive the cell. Other supported checks remain active and can be
     annotated.
-    Signed combined timing checks are
-    approximate: a negative HDL limit, or a negative SDF component applied
-    to a combined check, is diagnosed and treated as zero. Standalone checks
-    require nonnegative HDL limits. A negative SDF limit on a matching
+    At time zero, SDF can annotate a combined ``$setuphold`` with a negative
+    HOLD and a SETUP at least as large as its magnitude. Both limits must
+    match the same check in the same SDF CELL, either in a single SETUPHOLD
+    record or as separate SETUP and HOLD records in either order. The check
+    tests the open window between the two offsets before the reference edge.
+    Its optional scalar delayed-data terminal delays the selected transitions
+    by the magnitude of HOLD; the reference stays undelayed. Checks that share
+    a delayed-data driver use the largest delay for each transition.
+
+    Negative HDL limits and unsupported negative SDF components on combined
+    checks are diagnosed and treated as zero. Standalone checks require
+    nonnegative HDL limits. A negative SDF limit on a matching
     standalone check reports an SDF error and sets its limit to zero. An
     unmatched SDF timing check reports an SDF error and annotation continues
     with the next record.

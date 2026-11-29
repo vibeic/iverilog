@@ -122,6 +122,7 @@ struct interconnect_port_s {
       int index; // invalid if has_index is false
 };
 
+extern void sdf_finish_cell(void);
 extern void sdf_select_instance(const char*celltype, const char*inst,
                                 const int sdf_lineno);
 

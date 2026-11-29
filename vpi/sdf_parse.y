@@ -446,7 +446,8 @@ cell
       { sdf_select_instance($3, $4, @4.first_line); /* find the instance in the design */}
     timing_spec_list_opt
     ')'
-      { free($3);
+      { sdf_finish_cell();
+        free($3);
 	if ($4) free($4);
       }
   | '(' K_CELL error ')'

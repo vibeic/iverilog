@@ -290,8 +290,11 @@ void sdf_warn_file_line(const int sdf_lineno)
  * handling items discovered in the parse.
  */
 
+static void sdf_clear_combined_pairs(void);
+
 void sdf_select_instance(const char*celltype, const char*cellinst, const int sdf_lineno)
 {
+      sdf_clear_combined_pairs();
       sdf_cells_clear();
       sdf_cur_cell_type_matches = 0;
 
@@ -2032,6 +2035,81 @@ static bool sdf_signed_split_setuphold(struct sdf_tchk_port_s data,
              vpi_get(_vpiTchkSignedHold, split_hold);
 }
 
+/* OpenSTA can emit the negative HOLD before the corresponding SETUP.
+ * Collect both values against the same native timing check in the same CELL.
+ * Keep the regular cross-mapping for unsigned limits and standalone checks. */
+struct sdf_combined_pair {
+      vpiHandle check;
+      unsigned setup_count, hold_count;
+      double setup, hold;
+      int negative_line;
+      struct sdf_combined_pair* next;
+};
+
+static struct sdf_combined_pair* sdf_combined_pairs;
+
+static void sdf_record_combined_pair(vpiHandle check, struct sdf_delay_s setup,
+                                     struct sdf_delay_s hold, int lineno)
+{
+      struct sdf_combined_pair* pair = sdf_combined_pairs;
+      while (pair && pair->check != check) pair = pair->next;
+      if (!pair) {
+            pair = calloc(1, sizeof *pair);
+            pair->check = check;
+            pair->next = sdf_combined_pairs;
+            sdf_combined_pairs = pair;
+      }
+      if (setup.defined) {
+            ++pair->setup_count;
+            pair->setup = setup.value;
+      }
+      if (hold.defined) {
+            ++pair->hold_count;
+            pair->hold = hold.value;
+            if (hold.value < 0.0) pair->negative_line = lineno;
+      }
+}
+
+static void sdf_clear_combined_pairs(void)
+{
+      while (sdf_combined_pairs) {
+            struct sdf_combined_pair* pair = sdf_combined_pairs;
+            sdf_combined_pairs = pair->next;
+            free(pair);
+      }
+}
+
+void sdf_finish_cell(void)
+{
+      for (struct sdf_combined_pair* pair = sdf_combined_pairs; pair; pair = pair->next) {
+            if (!pair->negative_line) continue;
+            vpiHandle scope = vpi_handle(vpiScope, pair->check);
+            double scale = sdf_delay_scale(scope);
+            double setup = pair->setup * scale;
+            double cutoff = -pair->hold * scale;
+            if (pair->setup_count == 1 && pair->hold_count == 1 &&
+                pair->hold < 0.0 && setup >= cutoff &&
+                sdf_tchk_limit_valid(setup, scope) && sdf_tchk_limit_valid(cutoff, scope)) {
+                  s_vpi_time values[2] = {{0}};
+                  s_vpi_delay delays = {.da = values, .no_of_delays = 2,
+                                        .time_type = _vpiTchkSignedHold};
+                  sdf_tchk_limit_time(setup, scope, &values[0]);
+                  sdf_tchk_limit_time(cutoff, scope, &values[1]);
+                  vpi_put_delays(pair->check, &delays);
+                  if (vpi_get(_vpiTchkSignedHold, pair->check) == 1) {
+                        if (sdf_flag_inform)
+                              vpi_printf("SDF INFO: %s:%d: signed combined SETUPHOLD annotated in %s\n",
+                                         sdf_fname, pair->negative_line,
+                                         vpi_get_str(vpiFullName, scope));
+                        continue;
+                  }
+            }
+            vpi_printf("SDF ERROR: %s:%d: cannot annotate incomplete, ambiguous or invalid signed SETUPHOLD in %s\n",
+                       sdf_fname, pair->negative_line, vpi_get_str(vpiFullName, scope));
+      }
+      sdf_clear_combined_pairs();
+}
+
 /* SDF lists data before reference for SETUP, HOLD and SETUPHOLD.
  * Standard cross-mapping updates standalone checks and the corresponding
  * combined limit slots. An omitted slot retains the existing object value. */
@@ -2070,7 +2148,12 @@ static void sdf_setup_hold_values_one(int check_type, struct sdf_tchk_port_s dat
       vpiHandle checks = vpi_iterate(vpiTchk, sdf_cur_cell);
       vpiHandle check;
       unsigned matches = 0, candidates = 0;
-      bool rejected = false;
+      bool rejected = false, deferred_signed_hold = false;
+      // A signed window (and its terminal delay) can only start at time zero.
+      // Later annotations retain the normal clamping and diagnostic path.
+      s_vpi_time now = {.type = vpiSimTime};
+      vpi_get_time(NULL, &now);
+      bool can_pair = !now.high && !now.low;
       struct sdf_negative_reports reported = {0};
       while (checks && (check = vpi_scan(checks))) {
             int target = vpi_get(vpiTchkType, check);
@@ -2104,8 +2187,18 @@ static void sdf_setup_hold_values_one(int check_type, struct sdf_tchk_port_s dat
                   rejected = true;
                   continue;
             }
+            double reported_hold = hold.value;
+            if (target == vpiSetupHold && can_pair) {
+                  sdf_record_combined_pair(check, setup, hold, lineno);
+                  if (hold.defined && hold.value < 0.0) {
+                        deferred_signed_hold = true;
+                        // Keep the ordinary clamped value if pairing fails.
+                        // Defer the diagnostic until the CELL is complete.
+                        reported_hold = 0.0;
+                  }
+            }
             sdf_report_negative_limits(target, scope, lineno, setup.value,
-                                       hold.value, &reported);
+                                       reported_hold, &reported);
             s_vpi_time values[2];
             s_vpi_delay delays;
             memset(values, 0, sizeof values);
@@ -2139,7 +2232,8 @@ static void sdf_setup_hold_values_one(int check_type, struct sdf_tchk_port_s dat
       if (!matches)
             sdf_unmatched_two_event(name, data, reference, candidates,
                                     check_type != vpiSetupHold, lineno);
-      else if (signed_hold && !rejected && !reported.standalone[1] && !reported.combined[1])
+      else if (signed_hold && !deferred_signed_hold && !rejected &&
+               !reported.standalone[1] && !reported.combined[1])
             // Setup-only cross-mapping did not consume the signed hold limit.
             vpi_printf("SDF ERROR: %s:%d: unable to apply signed SETUPHOLD %s -> %s in %s; applying supported limits\n",
                        sdf_fname, lineno, data.port.string_val, reference.port.string_val,
@@ -2293,6 +2387,8 @@ static PLI_INT32 sys_sdf_annotate_calltf(ICARUS_VPI_CONST PLI_BYTE8*name)
       sdf_delay_increment = 0;
       sdf_callh = callh;
       sdf_process_file(sdf_fd, fname);
+      // An unterminated CELL may leave staged records after a parser error.
+      sdf_clear_combined_pairs();
       sdf_report_unsupplied_checks(sdf_scope);
       sdf_cond_cache_clear();
       sdf_scope_index_clear();
