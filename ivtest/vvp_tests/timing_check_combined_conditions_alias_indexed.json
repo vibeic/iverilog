@@ -3,5 +3,8 @@
     "source": "timing_check_combined_conditions_alias.v",
     "gold": "timing_check_combined_conditions_alias_indexed",
     "iverilog-args": ["-g2005", "-gspecify", "-s", "tb"],
-    "vvp-args-extended": ["+sdf=ivltests/timing_check_combined_conditions_alias_indexed.sdf"]
+    "vvp-args-extended": ["+sdf=ivltests/timing_check_combined_conditions_alias_indexed.sdf"],
+    "vlog95": {
+        "gold": "timing_check_combined_conditions_alias_indexed_vlog95"
+    }
 }

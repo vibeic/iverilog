@@ -1893,6 +1893,14 @@ void emit_lpm(ivl_scope_t scope, ivl_lpm_t lpm)
       ivl_lpm_type_t type = ivl_lpm_type(lpm);
 	/* If the output is local then someone else will output this lpm. */
       if (! output) return;
+      if (type == IVL_LPM_PART_VP) {
+	    unsigned idx, count = ivl_nexus_ptrs(output);
+	    for (idx = 0; idx < count; idx += 1) {
+		  ivl_signal_t sig = ivl_nexus_ptr_sig(ivl_nexus_ptr(output, idx));
+		  if (sig && ivl_signal_scope(sig) == scope && timing_bit_select(sig))
+			return;
+	    }
+      }
 	/* If the LPM is a D-FF then we need to emit it as a UDP. */
       if (type == IVL_LPM_FF) {
 	    emit_lpm_ff(scope, lpm);
