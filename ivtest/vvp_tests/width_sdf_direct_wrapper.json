@@ -1,0 +1,5 @@
+{
+    "type": "normal",
+    "source": "width_sdf_direct_wrapper.v",
+    "iverilog-args": ["-g2012", "-ginterconnect", "-gspecify", "-Ttyp", "-s", "tb"]
+}

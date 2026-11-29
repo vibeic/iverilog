@@ -466,6 +466,8 @@ typedef struct t_vpi_delay  {
 /* Internal signed SETUPHOLD annotation. Both ticks are magnitudes: setup
    and the negative hold cutoff. */
 #define _vpiTchkSignedHold 0x100000c
+/* vpi_handle_multi: direct scalar input forwarding into a child scope. */
+#define _vpiDirectScalarInput 0x100000e
 
 /* DELAY MODES */
 #define vpiNoDelay            1

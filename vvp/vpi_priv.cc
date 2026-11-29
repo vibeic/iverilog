@@ -1782,6 +1782,37 @@ static bool same_wire_ports(vpiPortInfo*first, bool first_indexed, unsigned firs
       return true;
 }
 
+static vpiHandle direct_scalar_input(vpiHandle outer, vpiHandle inner)
+{
+      auto* source = dynamic_cast<vpiPortInfo*>(outer);
+      auto* sink = dynamic_cast<vpiPortInfo*>(inner);
+      if (!source || !sink || source->get_width() != 1 || sink->get_width() != 1 ||
+          source->get_direction() != vpiInput || sink->get_direction() != vpiInput)
+            return nullptr;
+
+      auto* outer_scope = vpi_handle(vpiScope, source);
+      auto* inner_scope = vpi_handle(vpiScope, sink);
+      if (vpi_handle(vpiScope, inner_scope) != outer_scope) return nullptr;
+
+      auto find_signal = [](vpiPortInfo* port, vpiHandle scope) {
+            std::string name(vpi_get_str(vpiName, port));
+            return dynamic_cast<__vpiSignal*>(find_name(name.c_str(), scope));
+      };
+      auto* from = find_signal(source, outer_scope);
+      auto* to = find_signal(sink, inner_scope);
+      if (!from || !to) return nullptr;
+      if (from->node == to->node) return sink;
+
+      // With -ginterconnect each input can have its own transparent
+      // port buffer. Accept that direct link only, with no logic traversal.
+      auto* boundary = sink->get_port();
+      if (!boundary || !dynamic_cast<vvp_fun_buft*>(boundary->fun)) return nullptr;
+      for (auto fanout = from->node->out_; fanout.ptr();
+           fanout = fanout.ptr()->port[fanout.port()])
+            if (fanout.ptr() == boundary && fanout.port() == 0) return sink;
+      return nullptr;
+}
+
 // Used to get intermodpath for two ports
 vpiHandle vpi_handle_multi(PLI_INT32 type,
                            vpiHandle ref1,
@@ -1792,6 +1823,7 @@ vpiHandle vpi_handle_multi(PLI_INT32 type,
 	            type, ref1, ref2);
       }
 
+      if (type == _vpiDirectScalarInput) return direct_scalar_input(ref1, ref2);
       if (type != vpiInterModPath) {
 	    fprintf(stderr, "sorry: vpi_handle_multi currently supports"
 	            "only vpiInterModPath\n");
