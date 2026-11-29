@@ -296,7 +296,7 @@ int signal_is_return_value(ivl_signal_t sig)
 int can_elide_bufz(ivl_net_logic_t net, ivl_nexus_ptr_t nptr)
 {
 	// If bufz is a module input/output buffer do not elide
-      if (ivl_logic_port_buffer(net)) return 0;
+      if (ivl_logic_port_buffer(net) || ivl_logic_timing_source(net)) return 0;
 
       ivl_nexus_t in_n, out_n;
       unsigned idx;
@@ -984,6 +984,12 @@ static void draw_logic_in_scope(ivl_net_logic_t lptr)
       int level;
       unsigned ninp;
       const char **input_strings;
+
+      ivl_signal_t source = ivl_logic_timing_source(lptr);
+      if (source) {
+            fprintf(vvp_out, "L_%p .tchk_delay v%p_0;\n", lptr, source);
+            return;
+      }
 
       switch (ivl_logic_type(lptr)) {
 
@@ -2471,10 +2477,9 @@ static void draw_two_event_conditions(ivl_signal_t reference,
 static void draw_combined_conditions(ivl_signal_t reference,
                                      ivl_tchk_cond_t reference_kind,
                                      ivl_signal_t data, ivl_tchk_cond_t data_kind,
-                                     ivl_signal_t timestamp, ivl_signal_t timecheck,
-                                     int full_form)
+                                     ivl_signal_t timestamp, ivl_signal_t timecheck)
 {
-      if (!full_form && !timestamp && !timecheck) {
+      if (!timestamp && !timecheck) {
             draw_two_event_conditions(reference, reference_kind, data, data_kind);
             return;
       }
@@ -2574,14 +2579,13 @@ static void draw_recrem_in_scope(ivl_recrem_t check)
                                ivl_recrem_data_condition(check),
                                ivl_recrem_data_condition_kind(check),
                                ivl_recrem_timestamp_condition(check),
-                               ivl_recrem_timecheck_condition(check), 0);
+                               ivl_recrem_timecheck_condition(check));
       fprintf(vvp_out, ";\n");
 }
 
 static void draw_setuphold_in_scope(ivl_setuphold_t check)
 {
       ivl_signal_t notifier = ivl_setuphold_notifier(check);
-      ivl_net_logic_t data_copy = ivl_setuphold_data_copy(check);
       fprintf(vvp_out, "    .tchk_setuphold %u %u, \"%s\", v%p_0, \"%s\", v%p_0, %.17e, %.17e, ",
               ivl_file_table_index(ivl_setuphold_file(check)), ivl_setuphold_lineno(check),
               two_event_edge(ivl_setuphold_reference_edge(check)),
@@ -2595,8 +2599,7 @@ static void draw_setuphold_in_scope(ivl_setuphold_t check)
                                ivl_setuphold_data_condition(check),
                                ivl_setuphold_data_condition_kind(check),
                                ivl_setuphold_timestamp_condition(check),
-                               ivl_setuphold_timecheck_condition(check), data_copy != 0);
-      if (data_copy) fprintf(vvp_out, ", L_%p", data_copy);
+                               ivl_setuphold_timecheck_condition(check));
       fprintf(vvp_out, ";\n");
 }
 

@@ -22,6 +22,7 @@
 
 # include "vvp_net.h"
 # include <deque>
+# include <vector>
 # include <memory>
 
 class __vpiScope;
@@ -132,17 +133,63 @@ class vvp_fun_tchk_two_event : public vvp_net_fun_t {
       friend class __vpiTchkTwoEvent;
 };
 
+// Named delay outputs share a transport stream for each raw scalar source.
+// Rising (index 0) and falling (index 1) transitions have separate delays.
+class vvp_tchk_transport : public vvp_net_fun_t {
+    public:
+      explicit vvp_tchk_transport(vvp_net_t* out) : output(out) {}
+      void recv_vec4(vvp_net_ptr_t, const vvp_vector4_t&, vvp_context_t) override;
+      void deliver(const vvp_vector4_t& value);
+      bool shifted() const { return shift[0] || shift[1]; }
+      vvp_net_t* output;
+      vvp_time64_t shift[2] = {0, 0};
+    private:
+      vvp_bit4_t last_ = BIT4_X;
+      vvp_time64_t due_ = 0;
+};
+
+// The shift index of a transition: 0 for rising, 1 for falling.
+inline unsigned tchk_shift_index(vvp_bit4_t from, vvp_bit4_t to)
+{
+      return edge(from, to) > 0 ? 0 : 1;
+}
+
+// Clock is the reference event for SETUPHOLD and the data event for RECREM.
+struct vvp_tchk_window {
+      vvp_tchk_transport* clock;
+      vvp_tchk_transport* data;
+      vvp_time64_t before;
+      vvp_time64_t after;
+      bool usable = true;
+      int negative = 0; // -1: before (setup/recovery); +1: after (hold/removal).
+      // Selected edges (1 posedge, -1 negedge, 0 any) of clock and data.
+      int clock_edge = 0, data_edge = 0;
+
+      vvp_tchk_window(vvp_tchk_transport* clk, vvp_tchk_transport* dat,
+                      vvp_time64_t lim_before, vvp_time64_t lim_after,
+                      int clk_edge, int dat_edge)
+            : clock(clk), data(dat), before(lim_before), after(lim_after),
+              clock_edge(clk_edge), data_edge(dat_edge) {}
+      bool shifted() const { return clock->shifted() || data->shifted(); }
+      // Indexes select the rise/fall shifts of the compared transitions.
+      vvp_time64_t adjusted(bool before_side, unsigned clock_index,
+                            unsigned data_index) const;
+      bool set(vvp_time64_t before, vvp_time64_t after, int sign);
+};
+
+void vpip_tchk_resolve_delays(std::vector<vvp_tchk_window*>& windows);
+
 /* A combined declaration is one observable timing check, with independent
  * reference/data histories and recovery/removal limits. */
 class vvp_fun_tchk_recrem : public vvp_net_fun_t {
     public:
       vvp_fun_tchk_recrem(int reference_edge, int data_edge,
-                             vvp_time64_t recovery_limit, vvp_time64_t removal_limit,
                              unsigned reference_condition_value,
                              unsigned data_condition_value);
       void recv_vec4(vvp_net_ptr_t port, const vvp_vector4_t& value,
                      vvp_context_t) override;
       __vpiTchkRecRem* vpi_tchk;
+      std::unique_ptr<vvp_tchk_window> window;
 
     private:
       bool compared_ = false;
@@ -150,13 +197,15 @@ class vvp_fun_tchk_recrem : public vvp_net_fun_t {
       vvp_bit4_t previous_[2];
       int reference_edge_, data_edge_;
       unsigned condition_values_[2];
-      vvp_time64_t recovery_limit_, removal_limit_;
       vvp_time64_t reference_time_, data_time_;
       bool have_reference_, have_data_;
+      bool delayed_inputs_ = false;
+      unsigned reference_shift_ = 0, data_shift_ = 0;
       // Stamp and check are the timestamp/timecheck conditions at the event.
       void process_events(bool reference_event, bool data_event,
-                          bool stamp, bool check);
-      void violation(vvp_time64_t now, bool recovery, vvp_time64_t interval);
+                          bool stamp, bool check, unsigned shift_index);
+      void violation(vvp_time64_t now, bool recovery, vvp_time64_t interval,
+                     vvp_time64_t limit);
       friend class __vpiTchkRecRem;
 };
 
@@ -165,13 +214,12 @@ class vvp_fun_tchk_recrem : public vvp_net_fun_t {
 class vvp_fun_tchk_setuphold : public vvp_net_fun_t {
     public:
       vvp_fun_tchk_setuphold(int reference_edge, int data_edge,
-                             vvp_time64_t setup_limit, vvp_time64_t hold_limit,
                              unsigned reference_condition_value,
                              unsigned data_condition_value);
       void recv_vec4(vvp_net_ptr_t port, const vvp_vector4_t& value,
                      vvp_context_t) override;
       __vpiTchkSetupHold* vpi_tchk;
-      vvp_net_t* data_copy = nullptr;
+      std::unique_ptr<vvp_tchk_window> window;
 
     private:
       bool compared_ = false;
@@ -179,14 +227,15 @@ class vvp_fun_tchk_setuphold : public vvp_net_fun_t {
       vvp_bit4_t previous_[2];
       int reference_edge_, data_edge_;
       unsigned condition_values_[2];
-      vvp_time64_t setup_limit_, hold_limit_;
       vvp_time64_t reference_time_, data_time_;
       bool have_reference_, have_data_;
+      bool delayed_inputs_ = false;
+      unsigned reference_shift_ = 0, data_shift_ = 0;
       // Stamp and check are the timestamp/timecheck conditions at the event.
       void process_events(bool reference_event, bool data_event,
-                          bool stamp, bool check);
-      void violation(vvp_time64_t now, bool setup, vvp_time64_t interval);
-      std::unique_ptr<std::deque<vvp_time64_t>> signed_data_history_;
+                          bool stamp, bool check, unsigned shift_index);
+      void violation(vvp_time64_t now, bool setup, vvp_time64_t interval,
+                     vvp_time64_t limit);
       friend class __vpiTchkSetupHold;
 };
 

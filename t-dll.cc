@@ -834,6 +834,7 @@ bool dll_target::bufz(const NetBUFZ*net)
 
       assert(net->pin_count() == 2);
 
+      if (net->timing_source) obj->timing_source = find_signal(des_, net->timing_source);
       obj->type_ = net->transparent()? IVL_LO_BUFT : IVL_LO_BUFZ;
       obj->width_= net->width();
       obj->is_cassign = 0;
@@ -873,11 +874,6 @@ bool dll_target::bufz(const NetBUFZ*net)
       make_logic_delays_(obj, net);
 
       scope_add_logic(scop, obj);
-
-      auto checks = setuphold_data_copies_.equal_range(net);
-      for (auto it = checks.first; it != checks.second; ++it)
-            it->second->data_copy = obj;
-      setuphold_data_copies_.erase(checks.first, checks.second);
 
 	// Add bufz to the corresponding port_info entry,
 	// if it is an input / output buffer
@@ -3016,8 +3012,6 @@ void dll_target::setuphold_check(const NetSetupHold*check)
             ? find_signal(des_, check->timecheck_condition()) : nullptr;
       obj->file = check->get_file();
       obj->lineno = check->get_lineno();
-      obj->data_copy = nullptr;
-      if (check->data_copy()) setuphold_data_copies_.emplace(check->data_copy(), obj);
       obj->scope->setupholds_.push_back(obj);
 }
 

@@ -102,7 +102,7 @@ static struct __vpiModPath*modpath_dst = 0;
 %token K_RESOLV K_RTRAN K_RTRANIF0 K_RTRANIF1
 %token K_SCOPE K_SFUNC K_SFUNC_E K_SHIFTL K_SHIFTR K_SHIFTRS
 %token K_SUBSTITUTE
-%token K_TCHK_WIDTH K_TCHK_PERIOD K_TCHK_SETUP K_TCHK_HOLD
+%token K_TCHK_DELAY K_TCHK_WIDTH K_TCHK_PERIOD K_TCHK_SETUP K_TCHK_HOLD
 %token K_TCHK_RECOVERY K_TCHK_REMOVAL K_TCHK_RECREM
 %token K_TCHK_SETUPHOLD
 %token K_REFVAR K_THREAD K_TIMESCALE K_TRAN K_TRANIF0 K_TRANIF1 K_TRANVP
@@ -134,7 +134,7 @@ static struct __vpiModPath*modpath_dst = 0;
 %type <numbv> numbers
 %type <text> enum_ref_opt
 %type <vardim> var_dims net_range word_dims
-%type <text> label_opt tchk_data_copy_opt
+%type <text> label_opt
 %type <opa>  operand operands operands_opt
 %type <table> udp_table
 
@@ -751,6 +751,8 @@ statement
   /* WIDTH/PERIOD limits use the recalled module's units. A qualified record
      carries its truth table and may also identify the source expression. */
 
+        | T_LABEL K_TCHK_DELAY symbol ';'
+                { compile_tchk_delay($1, $3); }
         | K_TCHK_WIDTH T_NUMBER T_NUMBER ',' T_STRING ',' symbol ',' T_REAL ',' T_REAL ',' T_SYMBOL ';'
                 { compile_tchk_width($2, $3, $5, $7, $9, $11, $13); }
         | K_TCHK_WIDTH T_NUMBER T_NUMBER ',' T_STRING ',' symbol ',' T_REAL ',' T_REAL ',' T_STRING ';'
@@ -819,14 +821,14 @@ statement
                                          $19, $21, $23, $25); }
   /* Timestamp and timecheck conditions follow both event conditions; an
      empty string is an absent condition. */
-        | K_TCHK_SETUPHOLD T_NUMBER T_NUMBER ',' T_STRING ',' symbol ',' T_STRING ',' symbol ',' T_REAL ',' T_REAL ',' T_SYMBOL ',' T_STRING ',' T_NUMBER ',' T_STRING ',' T_NUMBER ',' T_STRING ',' T_STRING tchk_data_copy_opt ';'
+        | K_TCHK_SETUPHOLD T_NUMBER T_NUMBER ',' T_STRING ',' symbol ',' T_STRING ',' symbol ',' T_REAL ',' T_REAL ',' T_SYMBOL ',' T_STRING ',' T_NUMBER ',' T_STRING ',' T_NUMBER ',' T_STRING ',' T_STRING ';'
                 { compile_tchk_setuphold($2, $3, $5, $7, $9, $11, $13, $15, $17,
-                                         $19, $21, $23, $25, $27, $29, $30); }
-        | K_TCHK_SETUPHOLD T_NUMBER T_NUMBER ',' T_STRING ',' symbol ',' T_STRING ',' symbol ',' T_REAL ',' T_REAL ',' T_STRING ',' T_STRING ',' T_NUMBER ',' T_STRING ',' T_NUMBER ',' T_STRING ',' T_STRING tchk_data_copy_opt ';'
+                                         $19, $21, $23, $25, $27, $29); }
+        | K_TCHK_SETUPHOLD T_NUMBER T_NUMBER ',' T_STRING ',' symbol ',' T_STRING ',' symbol ',' T_REAL ',' T_REAL ',' T_STRING ',' T_STRING ',' T_NUMBER ',' T_STRING ',' T_NUMBER ',' T_STRING ',' T_STRING ';'
                 { char* notifier = strdup($17);
                   delete[] $17;
                   compile_tchk_setuphold($2, $3, $5, $7, $9, $11, $13, $15, notifier,
-                                         $19, $21, $23, $25, $27, $29, $30); }
+                                         $19, $21, $23, $25, $27, $29); }
         | K_TCHK_SETUP T_NUMBER T_NUMBER ',' T_STRING ',' symbol ',' T_STRING ',' symbol ',' T_REAL ',' T_SYMBOL ';'
                 { compile_tchk_two_event(vpiSetup, $2, $3, $5, $7, $9, $11, $13, $15); }
         | K_TCHK_SETUP T_NUMBER T_NUMBER ',' T_STRING ',' symbol ',' T_STRING ',' symbol ',' T_REAL ',' T_STRING ';'
@@ -1387,12 +1389,6 @@ symbol
 		  $$.idx = 0;
 		}
 	;
-
-/* Optional shared .delay stage for the delayed data terminal. */
-tchk_data_copy_opt
-        : ',' T_SYMBOL { $$ = $2; }
-        |              { $$ = nullptr; }
-        ;
 
 symbol_opt
 	: symbol

@@ -44,6 +44,7 @@ extern std::vector<const char*> file_names;
 
 extern void compile_init(void);
 
+extern void compile_tchk_delay(char*label, struct symb_s source);
 extern void compile_cleanup(void);
 
 extern bool verbose_flag;
@@ -615,8 +616,7 @@ extern void compile_tchk_setuphold(unsigned file_idx, unsigned lineno,
                                    char* data_condition = nullptr,
                                    uint64_t data_condition_value = 1,
                                    char* timestamp_condition = nullptr,
-                                   char* timecheck_condition = nullptr,
-                                   char* data_copy = nullptr);
+                                   char* timecheck_condition = nullptr);
 
 // Standalone checks use normalized reference/data order.
 extern void compile_tchk_two_event(int kind, unsigned file_idx, unsigned lineno,

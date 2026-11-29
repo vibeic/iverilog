@@ -3,7 +3,8 @@
 //
 // An SDF terminal written as the indexed port D[2] must not annotate a check
 // on the escaped scalar \D[2] ; the escaped spelling D\[2\] must. The
-// conditioned check on the bit select is skipped (it is not executed).
+// conditioned check on the bit select is executed, and only the indexed
+// spelling D[2] can annotate it.
 `timescale 1ns/1ns
 module leaf(input C, input [3:0] D, input S, E);
   wire \D[2] = E;

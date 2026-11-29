@@ -175,8 +175,6 @@ struct dll_target  : public target_t, public expr_scan_t {
 
     private:
       StringHeap strings_;
-      // Timing checks are emitted before the BUFZ drivers they refer to.
-      std::multimap<const NetBUFZ*, ivl_setuphold_t> setuphold_data_copies_;
 
       static ivl_scope_t find_scope(ivl_design_s &des, const NetScope*cur);
       static ivl_signal_t find_signal(ivl_design_s &des, const NetNet*net);
@@ -545,6 +543,7 @@ struct ivl_net_logic_s {
       unsigned width_;
       unsigned is_cassign;
       unsigned is_port_buffer;
+      ivl_signal_t timing_source = nullptr;
       ivl_udp_t udp;
 
       perm_string name_;
@@ -892,7 +891,6 @@ struct ivl_setuphold_s {
       ivl_tchk_cond_t reference_condition_kind, data_condition_kind;
       int reference_edge, data_edge;
       double setup_limit, hold_limit;
-      ivl_net_logic_t data_copy;
       ivl_signal_t timestamp_condition, timecheck_condition;
       perm_string file;
       unsigned lineno;

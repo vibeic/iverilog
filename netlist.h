@@ -1120,8 +1120,6 @@ class NetRecRem : public NetTwoEventCheck {
       NetERef timestamp_condition_, timecheck_condition_;
 };
 
-class NetBUFZ;
-
 /* A combined check owns one notifier and two ordered limits. */
 class NetSetupHold : public NetTwoEventCheck {
     public:
@@ -1130,24 +1128,21 @@ class NetSetupHold : public NetTwoEventCheck {
                    double setup_limit, double hold_limit,
                    NetNet*reference_condition, ivl_tchk_cond_t reference_condition_kind,
                    NetNet*data_condition, ivl_tchk_cond_t data_condition_kind,
-                   NetNet*timestamp_condition, NetNet*timecheck_condition,
-                   const NetBUFZ*data_copy)
+                   NetNet*timestamp_condition, NetNet*timecheck_condition)
       : NetTwoEventCheck(scope, reference, data, notifier, reference_edge,
                          data_edge, setup_limit, reference_condition,
                          reference_condition_kind, data_condition,
                          data_condition_kind), hold_limit_(hold_limit),
         timestamp_condition_(timestamp_condition),
-        timecheck_condition_(timecheck_condition), data_copy_(data_copy) { }
+        timecheck_condition_(timecheck_condition) { }
       double setup_limit() const { return limit(); }
       double hold_limit() const { return hold_limit_; }
       // Optional bare local scalar conditions; null means unconditioned.
       NetNet*timestamp_condition() const { return timestamp_condition_.get(); }
       NetNet*timecheck_condition() const { return timecheck_condition_.get(); }
-      const NetBUFZ*data_copy() const { return data_copy_; }
     private:
       double hold_limit_;
       NetERef timestamp_condition_, timecheck_condition_;
-      const NetBUFZ*data_copy_;
 };
 
 /*
@@ -2794,6 +2789,7 @@ class NetBUFZ  : public NetNode {
       unsigned width() const;
       bool transparent() const { return transparent_; }
       int port_info_index() const { return port_info_index_; }
+      NetNet* timing_source = nullptr;
 
       virtual void dump_node(std::ostream&, unsigned ind) const override;
       virtual bool emit_node(struct target_t*) const override;

@@ -125,6 +125,7 @@ ivl_logic_type
 ivl_logic_udp
 ivl_logic_width
 ivl_logic_port_buffer
+ivl_logic_timing_source
 
 ivl_lpm_array
 ivl_lpm_aset_value
@@ -357,7 +358,6 @@ ivl_setuphold_data
 ivl_setuphold_data_condition
 ivl_setuphold_data_condition_kind
 ivl_setuphold_data_edge
-ivl_setuphold_data_copy
 ivl_setuphold_file
 ivl_setuphold_hold_limit
 ivl_setuphold_lineno
