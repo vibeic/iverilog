@@ -1701,6 +1701,60 @@ static void sdf_report_unsupplied_checks(vpiHandle scope)
       }
 }
 
+// A library wrapper can forward its clock to the module that declares
+// the pulse-width check. Follow only a proved direct scalar port connection
+// to one immediate child check. Local matches always take precedence.
+static vpiHandle sdf_wrapper_width(struct sdf_tchk_port_s event)
+{
+      if (!sdf_cur_cell_type_matches || event.condition.kind != SDF_TCHK_COND_NONE)
+            return NULL;
+      vpiHandle port = find_scope(sdf_cur_cell, event.port.string_val, vpiPort);
+      if (!port) return NULL;
+
+      vpiHandle match = NULL;
+      bool ambiguous = false;
+      vpiHandle children = vpi_iterate(vpiModule, sdf_cur_cell), child;
+      while (children && (child = vpi_scan(children))) {
+            vpiHandle checks = vpi_iterate(vpiTchk, child), check;
+            while (checks && (check = vpi_scan(checks))) {
+                  if (vpi_get(vpiTchkType, check) != vpiWidth) continue;
+                  vpiHandle term = vpi_handle(vpiTchkRefTerm, check);
+                  if (!term || (event.port.vpi_edge != vpiNoEdge &&
+                                vpi_get(vpiEdge, term) != event.port.vpi_edge) ||
+                      vpi_handle(_vpiTchkCondition, term)) continue;
+                  vpiHandle signal = vpi_handle(vpiExpr, term);
+                  if (!signal) continue;
+                  char* name = strdup(vpi_get_str(vpiName, signal));
+                  vpiHandle input = find_scope(child, name, vpiPort);
+                  free(name);
+                  if (!input || !vpi_handle_multi(_vpiDirectScalarInput, port, input))
+                        continue;
+                  ambiguous |= match != NULL;
+                  match = check;
+            }
+      }
+      return ambiguous ? NULL : match;
+}
+
+static void sdf_apply_single_limit(vpiHandle check, const char* check_name,
+                                   const char* reference, double limit, int lineno)
+{
+      vpiHandle scope = vpi_handle(vpiScope, check);
+      double scaled_limit = limit * sdf_delay_scale(scope);
+      if (!sdf_tchk_limit_valid(scaled_limit, scope)) {
+            vpi_printf("SDF ERROR: %s:%d: unrepresentable %s limit for %s\n",
+                       sdf_fname, lineno, check_name, reference);
+            return;
+      }
+      s_vpi_time value = {.type = vpiScaledRealTime, .real = scaled_limit};
+      s_vpi_delay delays = {.da = &value, .no_of_delays = 1,
+                            .time_type = vpiScaledRealTime};
+      vpi_put_delays(check, &delays);
+      if (sdf_flag_inform)
+            vpi_printf("SDF INFO: %s:%d: %s %s limit %g\n",
+                       sdf_fname, lineno, check_name, reference, value.real);
+}
+
 /* Single-limit matching follows the timing-check object/terminal scheme
  * introduced by Leo Moser's timingcheck-width work. Values use the SDF header
  * timescale; object type prevents WIDTH/PERIOD cross-binding. */
@@ -1729,26 +1783,14 @@ static void sdf_single_limit_one(int check_type, const char* check_name,
                 !sdf_tchk_terminal_matches(check, vpiTchkRefTerm, event)) continue;
             /* Count object bindings, not successful value updates. */
             matches += 1;
-            vpiHandle scope = vpi_handle(vpiScope, check);
-            double scaled_limit = limit.value * sdf_delay_scale(scope);
-            if (!sdf_tchk_limit_valid(scaled_limit, scope)) {
-                  vpi_printf("SDF ERROR: %s:%d: unrepresentable %s limit for %s\n",
-                             sdf_fname, lineno, check_name, reference);
-                  continue;
+            sdf_apply_single_limit(check, check_name, reference, limit.value, lineno);
+      }
+      if (!matches && check_type == vpiWidth) {
+            vpiHandle forwarded = sdf_wrapper_width(event);
+            if (forwarded) {
+                  sdf_apply_single_limit(forwarded, check_name, reference, limit.value, lineno);
+                  matches = 1;
             }
-            s_vpi_time value;
-            s_vpi_delay delays;
-            memset(&value, 0, sizeof value);
-            memset(&delays, 0, sizeof delays);
-            value.type = vpiScaledRealTime;
-            value.real = scaled_limit;
-            delays.da = &value;
-            delays.no_of_delays = 1;
-            delays.time_type = vpiScaledRealTime;
-            vpi_put_delays(check, &delays);
-            if (sdf_flag_inform)
-                  vpi_printf("SDF INFO: %s:%d: %s %s limit %g\n",
-                             sdf_fname, lineno, check_name, reference, value.real);
       }
       if (!matches)
             vpi_printf("SDF ERROR: %s:%d: Unable to match %s %s%s in %s\n",
