@@ -19,6 +19,7 @@
  */
 
 # include "tchk.h"
+# include "delay.h"
 # include "schedule.h"
 # include "vpi_priv.h"
 
@@ -568,6 +569,13 @@ void __vpiTchkSetupHold::vpi_put_delays(p_vpi_delay delays)
             if (schedule_simtime() != 0 || values[0] < values[1] ||
                 fun_->signed_data_history_)
                   return;
+            if (fun_->data_copy) {
+                  auto*delay = dynamic_cast<vvp_fun_delay*>(fun_->data_copy->fun);
+                  assert(delay);
+                  // A negative HOLD delays data by its magnitude. The
+                  // reference remains undelayed, and checks see raw events.
+                  delay->add_timing_check_delay(fun_->data_edge_, values[1]);
+            }
             fun_->signed_data_history_.reset(new std::deque<vvp_time64_t>);
       } else if (fun_->signed_data_history_) {
             vpi_printf("VPI ERROR: cannot overwrite a signed SETUPHOLD window\n");

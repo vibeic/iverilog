@@ -2491,7 +2491,8 @@ void compile_tchk_setuphold(unsigned file_idx, unsigned lineno,
                             double setup_limit, double hold_limit, char* notifier,
                             char* reference_condition, uint64_t reference_condition_value,
                             char* data_condition, uint64_t data_condition_value,
-                            char* timestamp_condition, char* timecheck_condition)
+                            char* timestamp_condition, char* timecheck_condition,
+                            char* data_copy)
 {
       int reference_edge = 0, data_edge = 0;
       bool edges_valid = parse_tchk_event_edge(reference_edge_text, reference_edge)
@@ -2526,6 +2527,7 @@ void compile_tchk_setuphold(unsigned file_idx, unsigned lineno,
             free(data_condition_label);
             free(timestamp_condition_label);
             free(timecheck_condition_label);
+            free(data_copy);
             return;
       }
 
@@ -2534,6 +2536,7 @@ void compile_tchk_setuphold(unsigned file_idx, unsigned lineno,
             reference_edge, data_edge, setup_ticks, hold_ticks,
             reference_condition_value != 0, data_condition_value != 0);
       net->fun = fun;
+      if (data_copy) functor_ref_lookup(&fun->data_copy, data_copy);
       __vpiTchkSetupHold* obj = new __vpiTchkSetupHold(scope, file_idx, lineno, fun);
       obj->reference_condition_mode_ = reference_condition_value;
       obj->data_condition_mode_ = data_condition_value;

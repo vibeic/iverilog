@@ -2149,6 +2149,11 @@ static void sdf_setup_hold_values_one(int check_type, struct sdf_tchk_port_s dat
       vpiHandle check;
       unsigned matches = 0, candidates = 0;
       bool rejected = false, deferred_signed_hold = false;
+      // A signed window (and its terminal delay) can only start at time zero.
+      // Later annotations retain the normal clamping and diagnostic path.
+      s_vpi_time now = {.type = vpiSimTime};
+      vpi_get_time(NULL, &now);
+      bool can_pair = !now.high && !now.low;
       struct sdf_negative_reports reported = {0};
       while (checks && (check = vpi_scan(checks))) {
             int target = vpi_get(vpiTchkType, check);
@@ -2182,18 +2187,18 @@ static void sdf_setup_hold_values_one(int check_type, struct sdf_tchk_port_s dat
                   rejected = true;
                   continue;
             }
-            struct sdf_delay_s applied_hold = hold;
-            if (target == vpiSetupHold) {
+            double reported_hold = hold.value;
+            if (target == vpiSetupHold && can_pair) {
                   sdf_record_combined_pair(check, setup, hold, lineno);
                   if (hold.defined && hold.value < 0.0) {
                         deferred_signed_hold = true;
-                        applied_hold.defined = false;
-                        applied_hold.value = 0.0;
-                        if (!setup.defined) continue;
+                        // Keep the ordinary clamped value if pairing fails.
+                        // Defer the diagnostic until the CELL is complete.
+                        reported_hold = 0.0;
                   }
             }
             sdf_report_negative_limits(target, scope, lineno, setup.value,
-                                       applied_hold.value, &reported);
+                                       reported_hold, &reported);
             s_vpi_time values[2];
             s_vpi_delay delays;
             memset(values, 0, sizeof values);
@@ -2206,7 +2211,7 @@ static void sdf_setup_hold_values_one(int check_type, struct sdf_tchk_port_s dat
                   vpi_get_delays(check, &delays);
                   if (setup.defined)
                         sdf_tchk_limit_time(scaled_setup, scope, &values[0]);
-                  if (applied_hold.defined)
+                  if (hold.defined)
                         sdf_tchk_limit_time(scaled_hold, scope, &values[1]);
             } else {
                   values[0].type = vpiScaledRealTime;

@@ -134,7 +134,7 @@ static struct __vpiModPath*modpath_dst = 0;
 %type <numbv> numbers
 %type <text> enum_ref_opt
 %type <vardim> var_dims net_range word_dims
-%type <text> label_opt
+%type <text> label_opt tchk_data_copy_opt
 %type <opa>  operand operands operands_opt
 %type <table> udp_table
 
@@ -819,14 +819,14 @@ statement
                                          $19, $21, $23, $25); }
   /* Timestamp and timecheck conditions follow both event conditions; an
      empty string is an absent condition. */
-        | K_TCHK_SETUPHOLD T_NUMBER T_NUMBER ',' T_STRING ',' symbol ',' T_STRING ',' symbol ',' T_REAL ',' T_REAL ',' T_SYMBOL ',' T_STRING ',' T_NUMBER ',' T_STRING ',' T_NUMBER ',' T_STRING ',' T_STRING ';'
+        | K_TCHK_SETUPHOLD T_NUMBER T_NUMBER ',' T_STRING ',' symbol ',' T_STRING ',' symbol ',' T_REAL ',' T_REAL ',' T_SYMBOL ',' T_STRING ',' T_NUMBER ',' T_STRING ',' T_NUMBER ',' T_STRING ',' T_STRING tchk_data_copy_opt ';'
                 { compile_tchk_setuphold($2, $3, $5, $7, $9, $11, $13, $15, $17,
-                                         $19, $21, $23, $25, $27, $29); }
-        | K_TCHK_SETUPHOLD T_NUMBER T_NUMBER ',' T_STRING ',' symbol ',' T_STRING ',' symbol ',' T_REAL ',' T_REAL ',' T_STRING ',' T_STRING ',' T_NUMBER ',' T_STRING ',' T_NUMBER ',' T_STRING ',' T_STRING ';'
+                                         $19, $21, $23, $25, $27, $29, $30); }
+        | K_TCHK_SETUPHOLD T_NUMBER T_NUMBER ',' T_STRING ',' symbol ',' T_STRING ',' symbol ',' T_REAL ',' T_REAL ',' T_STRING ',' T_STRING ',' T_NUMBER ',' T_STRING ',' T_NUMBER ',' T_STRING ',' T_STRING tchk_data_copy_opt ';'
                 { char* notifier = strdup($17);
                   delete[] $17;
                   compile_tchk_setuphold($2, $3, $5, $7, $9, $11, $13, $15, notifier,
-                                         $19, $21, $23, $25, $27, $29); }
+                                         $19, $21, $23, $25, $27, $29, $30); }
         | K_TCHK_SETUP T_NUMBER T_NUMBER ',' T_STRING ',' symbol ',' T_STRING ',' symbol ',' T_REAL ',' T_SYMBOL ';'
                 { compile_tchk_two_event(vpiSetup, $2, $3, $5, $7, $9, $11, $13, $15); }
         | K_TCHK_SETUP T_NUMBER T_NUMBER ',' T_STRING ',' symbol ',' T_STRING ',' symbol ',' T_REAL ',' T_STRING ';'
@@ -1387,6 +1387,12 @@ symbol
 		  $$.idx = 0;
 		}
 	;
+
+/* Optional shared .delay stage for the delayed data terminal. */
+tchk_data_copy_opt
+        : ',' T_SYMBOL { $$ = $2; }
+        |              { $$ = nullptr; }
+        ;
 
 symbol_opt
 	: symbol

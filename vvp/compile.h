@@ -615,7 +615,8 @@ extern void compile_tchk_setuphold(unsigned file_idx, unsigned lineno,
                                    char* data_condition = nullptr,
                                    uint64_t data_condition_value = 1,
                                    char* timestamp_condition = nullptr,
-                                   char* timecheck_condition = nullptr);
+                                   char* timecheck_condition = nullptr,
+                                   char* data_copy = nullptr);
 
 // Standalone checks use normalized reference/data order.
 extern void compile_tchk_two_event(int kind, unsigned file_idx, unsigned lineno,

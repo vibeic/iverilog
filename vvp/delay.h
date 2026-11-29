@@ -50,6 +50,7 @@ class vvp_delay_t {
       void set_fall(vvp_time64_t val);
       void set_decay(vvp_time64_t val);
       void set_ignore_decay();
+      void add_timing_check_delay(int edge, vvp_time64_t ticks);
 
     private:
       vvp_time64_t rise_, fall_, decay_;
@@ -91,6 +92,9 @@ class vvp_fun_delay  : public vvp_net_fun_t, private vvp_gen_event_s {
     public:
       vvp_fun_delay(vvp_net_t*net, unsigned width, const vvp_delay_t&d);
       ~vvp_fun_delay() override;
+
+      void add_timing_check_delay(int edge, vvp_time64_t ticks)
+      { delay_.add_timing_check_delay(edge, ticks); }
 
       void recv_vec4(vvp_net_ptr_t port, const vvp_vector4_t&bit,
                      vvp_context_t) override;

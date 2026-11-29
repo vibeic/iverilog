@@ -171,6 +171,7 @@ class vvp_fun_tchk_setuphold : public vvp_net_fun_t {
       void recv_vec4(vvp_net_ptr_t port, const vvp_vector4_t& value,
                      vvp_context_t) override;
       __vpiTchkSetupHold* vpi_tchk;
+      vvp_net_t* data_copy = nullptr;
 
     private:
       bool compared_ = false;

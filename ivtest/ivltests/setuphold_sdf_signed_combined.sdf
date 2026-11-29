@@ -1,0 +1,13 @@
+(DELAYFILE (SDFVERSION "3.0") (TIMESCALE 1ps)
+ (CELL (CELLTYPE "signed_flop") (INSTANCE hold_first)
+  (TIMINGCHECK
+   (HOLD  (posedge d) (posedge clk) (-48))
+   (HOLD  (negedge d) (posedge clk) (-62))
+   (SETUP (posedge d) (posedge clk) (72))
+   (SETUP (negedge d) (posedge clk) (119))))
+ (CELL (CELLTYPE "signed_flop") (INSTANCE setup_first)
+  (TIMINGCHECK
+   (SETUP (posedge d) (posedge clk) (72))
+   (SETUP (negedge d) (posedge clk) (119))
+   (HOLD  (posedge d) (posedge clk) (-48))
+   (HOLD  (negedge d) (posedge clk) (-62)))))

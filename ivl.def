@@ -357,6 +357,7 @@ ivl_setuphold_data
 ivl_setuphold_data_condition
 ivl_setuphold_data_condition_kind
 ivl_setuphold_data_edge
+ivl_setuphold_data_copy
 ivl_setuphold_file
 ivl_setuphold_hold_limit
 ivl_setuphold_lineno
