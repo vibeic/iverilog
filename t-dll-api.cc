@@ -1003,6 +1003,11 @@ extern "C" unsigned ivl_logic_width(ivl_net_logic_t net)
       return net->width_;
 }
 
+extern "C" ivl_signal_t ivl_logic_timing_source(ivl_net_logic_t net)
+{
+      return net->timing_source;
+}
+
 extern "C" unsigned ivl_logic_port_buffer(ivl_net_logic_t net)
 {
       assert(net);
@@ -2778,9 +2783,6 @@ extern "C" ivl_tchk_cond_t ivl_setuphold_data_condition_kind(ivl_setuphold_t che
 
 extern "C" int ivl_setuphold_data_edge(ivl_setuphold_t check)
 { assert(check); return check->data_edge; }
-
-extern "C" ivl_net_logic_t ivl_setuphold_data_copy(ivl_setuphold_t check)
-{ assert(check); return check->data_copy; }
 
 extern "C" const char*ivl_setuphold_file(ivl_setuphold_t check)
 { assert(check); return check->file.str(); }

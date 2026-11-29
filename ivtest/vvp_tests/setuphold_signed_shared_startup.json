@@ -1,0 +1,5 @@
+{
+    "type": "normal",
+    "source": "setuphold_signed_shared_startup.v",
+    "iverilog-args": ["-g2005", "-gspecify", "-s", "tb"]
+}

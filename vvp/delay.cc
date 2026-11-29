@@ -151,15 +151,6 @@ void vvp_delay_t::set_decay(vvp_time64_t val)
 	    calculate_min_delay_();
 }
 
-// Multiple checks can feed the same scalar delayed-data driver. Combine
-// their requirements per transition, not per check or per annotation order.
-void vvp_delay_t::add_timing_check_delay(int edge, vvp_time64_t ticks)
-{
-      if (edge >= 0 && ticks > rise_) set_rise(ticks);
-      if (edge <= 0 && ticks > fall_) set_fall(ticks);
-      set_ignore_decay();
-}
-
 vvp_fun_delay::vvp_fun_delay(vvp_net_t*n, unsigned width, const vvp_delay_t&d)
 : net_(n), delay_(d)
 {

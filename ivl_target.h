@@ -1180,6 +1180,7 @@ extern ivl_drive_t ivl_logic_drive1(ivl_net_logic_t net);
 extern unsigned    ivl_logic_width(ivl_net_logic_t net);
 extern unsigned    ivl_logic_is_cassign(ivl_net_logic_t net);
 extern unsigned    ivl_logic_port_buffer(ivl_net_logic_t net);
+extern ivl_signal_t ivl_logic_timing_source(ivl_net_logic_t net);
 
   /* DEPRECATED */
 extern const char* ivl_logic_attr(ivl_net_logic_t net, const char*key);
@@ -2167,8 +2168,6 @@ extern ivl_signal_t ivl_setuphold_data(ivl_setuphold_t check);
 extern ivl_signal_t ivl_setuphold_data_condition(ivl_setuphold_t check);
 extern ivl_tchk_cond_t ivl_setuphold_data_condition_kind(ivl_setuphold_t check);
 extern int ivl_setuphold_data_edge(ivl_setuphold_t check);
-/* Optional scalar delayed-data driver, initially with zero delay. */
-extern ivl_net_logic_t ivl_setuphold_data_copy(ivl_setuphold_t check);
 extern const char*ivl_setuphold_file(ivl_setuphold_t check);
 extern double ivl_setuphold_hold_limit(ivl_setuphold_t check);
 extern unsigned ivl_setuphold_lineno(ivl_setuphold_t check);

@@ -161,18 +161,19 @@ These flags affect the general behavior of the compiler.
     condition produces a warning and skips that check. The delayed terminals
     still drive the cell. Other supported checks remain active and can be
     annotated.
-    At time zero, SDF can annotate a combined ``$setuphold`` with a negative
-    HOLD and a SETUP at least as large as its magnitude. Both limits must
-    match the same check in the same SDF CELL, either in a single SETUPHOLD
-    record or as separate SETUP and HOLD records in either order. The check
-    tests the open window between the two offsets before the reference edge.
-    Its optional scalar delayed-data terminal delays the selected transitions
-    by the magnitude of HOLD; the reference stays undelayed. Checks that share
-    a delayed-data driver use the largest delay for each transition.
+    A combined ``$setuphold`` or ``$recrem`` can have one negative limit,
+    either in the HDL or from SDF annotated at time zero, when the other
+    limit is larger than its magnitude. Both SDF limits must match the same
+    check in the same SDF CELL, either in a single record or as separate
+    records in either order. The scalar reference and data streams of the
+    module are then delayed so that every check sees a nonnegative window;
+    checks and delayed terminals that name the same signal share one delayed
+    stream. If no such delays exist, an SDF error is reported and the signed
+    checks are disabled.
 
-    Negative HDL limits and unsupported negative SDF components on combined
-    checks are diagnosed and treated as zero. Standalone checks require
-    nonnegative HDL limits. A negative SDF limit on a matching
+    Later negative SDF components on combined checks are diagnosed and treated
+    as zero. Standalone checks require nonnegative HDL limits. A negative SDF
+    limit on a matching
     standalone check reports an SDF error and sets its limit to zero. An
     unmatched SDF timing check reports an SDF error and annotation continues
     with the next record.

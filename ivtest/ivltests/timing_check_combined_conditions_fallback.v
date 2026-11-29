@@ -4,7 +4,10 @@
 // A conditioned $setuphold or $recrem outside the executed shape keeps the
 // skip: one warning, no check, and both delayed copies still driven. Each
 // declaration is a shape that once made a design abort, fail to compile,
-// or produce an unrunnable or unrecompilable simulation.
+// or produce an unrunnable or unrecompilable simulation. Local bit-select
+// terminals, local scalar condition expressions, specparam limits and one
+// negative limit are executed; the negative SETUP delays the shared C
+// stream by one tick, so the result is sampled after the delayed edge.
 `timescale 1ns/1ns
 module sub; wire en = 1; endmodule
 
@@ -59,7 +62,7 @@ module tb;
   initial begin
     #100 D = 4'b1111; E = 1;
     #3 C = 1;
-    #1;
+    #2;
     $display("ran ntf=%b", {u.n1, u.n2, u.n3, u.n4, u.n5, u.n6, u.n7, u.n8,
                             u.n9, u.n10, u.n11, u.n12, u.n13, u.n14, u.n15, u.n16,
                             u.n17, u.n18});

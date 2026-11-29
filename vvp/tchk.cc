@@ -25,6 +25,7 @@
 # include "vvp_net_sig.h"
 # include "tchk_limit.h"
 # include <cmath>
+# include <map>
 
 static unsigned checks_built = 0;
 static unsigned checks_executed = 0;
@@ -304,6 +305,141 @@ const char* vvp_fun_tchk_two_event::name() const
       }
 }
 
+void vvp_tchk_transport::recv_vec4(vvp_net_ptr_t, const vvp_vector4_t& value,
+                                  vvp_context_t)
+{
+      if (!output->out_.ptr()) return;
+      // Net initialization may reach the functor before a time-zero
+      // $sdf_annotate. Resolve the shift after active-region annotation.
+      if (schedule_simtime() == 0) {
+            struct startup_event : vvp_gen_event_s {
+                  vvp_tchk_transport* stream;
+                  vvp_vector4_t value;
+                  startup_event(vvp_tchk_transport* stream, const vvp_vector4_t& value)
+                        : stream(stream), value(value) {}
+                  void run_run() override { stream->deliver(value); }
+            };
+            schedule_generic(new startup_event(this, value), 0, true, false, true);
+      } else {
+            deliver(value);
+      }
+}
+
+void vvp_tchk_transport::deliver(const vvp_vector4_t& value)
+{
+      vvp_bit4_t next = value.value(0);
+      vvp_time64_t now = schedule_simtime();
+      vvp_time64_t due = now + shift[tchk_shift_index(last_, next)];
+      last_ = next;
+      // Unequal rise and fall delays must not reorder the transitions.
+      if (due < due_) due = due_;
+      due_ = due;
+      if (due == now)
+            output->send_vec4(value, nullptr);
+      else
+            schedule_propagate_vector(output, due - now, value);
+}
+
+bool vvp_tchk_window::set(vvp_time64_t new_before, vvp_time64_t new_after, int sign)
+{
+      if (sign || negative || shifted()) {
+            if (schedule_simtime() != 0 ||
+                (sign == -1 && new_after <= new_before) ||
+                (sign == 1 && new_before <= new_after))
+                  return false;
+      }
+      before = new_before;
+      after = new_after;
+      negative = sign;
+      return true;
+}
+
+vvp_time64_t vvp_tchk_window::adjusted(bool before_side, unsigned clock_index,
+                                       unsigned data_index) const
+{
+      const auto clock_shift = clock->shift[clock_index];
+      const auto data_shift = data->shift[data_index];
+      const auto from = before_side ? clock_shift : data_shift;
+      const auto to = before_side ? data_shift : clock_shift;
+      const auto limit = before_side ? before : after;
+      const bool negate = negative == (before_side ? -1 : 1);
+      if (negate) return from >= to && from - to >= limit ? from - to - limit : 0;
+      if (from >= to) return limit + (from - to);
+      return limit >= to - from ? limit - (to - from) : 0;
+}
+
+void vpip_tchk_resolve_delays(std::vector<vvp_tchk_window*>& windows)
+{
+      // Delays are nonnegative. Each window supplies two difference
+      // constraints: D-R <= setup and R-D <= hold. A negative limit delays
+      // by its magnitude; keep an interior tick on the nonnegative side.
+      using transport = vvp_tchk_transport;
+      std::map<transport*, std::vector<vvp_tchk_window*>> connected;
+      for (auto* window : windows) {
+            if (!window->before && !window->after) continue;
+            connected[window->clock].push_back(window);
+            if (window->clock != window->data)
+                  connected[window->data].push_back(window);
+      }
+      for (auto* root : windows) {
+            if (!root->negative || !connected.count(root->clock)) continue;
+            std::vector<transport*> signals{root->clock};
+            std::vector<vvp_tchk_window*> edges;
+            for (size_t i = 0; i < signals.size(); ++i) {
+                  auto node = connected.find(signals[i]);
+                  if (node == connected.end()) continue;
+                  for (auto* check : node->second) {
+                        auto* other = check->clock == node->first ? check->data : check->clock;
+                        if (check->clock == node->first) edges.push_back(check);
+                        if (connected.count(other)) signals.push_back(other);
+                  }
+                  connected.erase(node);
+            }
+            auto raise = [](vvp_time64_t& target, vvp_time64_t from, vvp_time64_t limit,
+                            bool negative, bool signed_window, bool& valid) {
+                  vvp_time64_t required = 0;
+                  if (negative) {
+                        if (from > UINT64_MAX - limit) {
+                              valid = false;
+                              return false;
+                        }
+                        // Delay by the magnitude, as a negative limit
+                        // moves the window edge onto the delayed event.
+                        required = from + limit;
+                  } else if (from > limit || (signed_window && from == limit)) {
+                        required = from - (limit - signed_window);
+                  }
+                  if (target >= required) return false;
+                  target = required;
+                  return true;
+            };
+            // A selected edge constrains the shift of that transition only.
+            auto first = [](int edge) { return edge < 0 ? 1u : 0u; };
+            auto last = [](int edge) { return edge > 0 ? 0u : 1u; };
+            bool valid = true, changed = true;
+            for (size_t i = 0; i < 2 * signals.size() && valid && changed; ++i) {
+                  changed = false;
+                  for (auto* check : edges)
+                  for (unsigned c = first(check->clock_edge); c <= last(check->clock_edge); ++c)
+                  for (unsigned d = first(check->data_edge); d <= last(check->data_edge); ++d) {
+                        changed |= raise(check->clock->shift[c], check->data->shift[d],
+                                         check->before, check->negative < 0,
+                                         check->negative != 0, valid);
+                        changed |= raise(check->data->shift[d], check->clock->shift[c],
+                                         check->after, check->negative > 0,
+                                         check->negative != 0, valid);
+                  }
+            }
+            if (!valid || changed) {
+                  vpi_printf("SDF ERROR: no compatible delayed terminals for signed combined timing checks\n");
+                  for (auto* signal : signals) signal->shift[0] = signal->shift[1] = 0;
+                  for (auto* check : edges)
+                        if (check->negative) check->usable = false;
+            }
+      }
+      windows.clear();
+}
+
 static bool tchk_event_matches(int selected_edge, vvp_bit4_t before,
                                vvp_bit4_t after)
 {
@@ -414,14 +550,11 @@ void vvp_fun_tchk_two_event::violation(vvp_time64_t now, vvp_time64_t interval)
 
 
 vvp_fun_tchk_recrem::vvp_fun_tchk_recrem(int reference_edge, int data_edge,
-                                               vvp_time64_t recovery_limit,
-                                               vvp_time64_t removal_limit,
                                                unsigned reference_condition_value,
                                                unsigned data_condition_value)
 : vpi_tchk(nullptr), previous_{BIT4_X, BIT4_X},
   reference_edge_(reference_edge), data_edge_(data_edge),
   condition_values_{reference_condition_value, data_condition_value},
-  recovery_limit_(recovery_limit), removal_limit_(removal_limit),
   reference_time_(0), data_time_(0), have_reference_(false), have_data_(false)
 {
       ++checks_built;
@@ -434,8 +567,22 @@ void vvp_fun_tchk_recrem::recv_vec4(vvp_net_ptr_t port,
                                        const vvp_vector4_t& value,
                                        vvp_context_t)
 {
-      assert(port.port() < 2 && value.size() == 1 && vpi_tchk);
+      assert(port.port() < 4 && value.size() == 1 && vpi_tchk);
+      if (!window->usable || (window->shifted() && !window->before && !window->after)) return;
       unsigned index = port.port();
+      const bool delayed = window->shifted();
+      // Time-zero SDF can set the sign before the scheduler resolves the
+      // shared transports. Do not timestamp the raw inputs in that interval.
+      if ((window->negative && !delayed) || (index >= 2) != delayed) return;
+      if (delayed && !delayed_inputs_) {
+            // The resolved delayed streams replay time zero. Drop the raw
+            // edges and stamps taken before resolution, or a replayed
+            // initial value can look like an edge against the raw one.
+            delayed_inputs_ = true;
+            previous_[0] = previous_[1] = BIT4_X;
+            have_reference_ = have_data_ = false;
+      }
+      if (delayed) index -= 2;
       vvp_bit4_t next = value.value(0);
       __vpiSignal* reference = dynamic_cast<__vpiSignal*>(vpi_tchk->reference_);
       __vpiSignal* data = dynamic_cast<__vpiSignal*>(vpi_tchk->data_);
@@ -447,6 +594,7 @@ void vvp_fun_tchk_recrem::recv_vec4(vvp_net_ptr_t port,
             if (index != 0) return;
             bool ref_event = tchk_event_matches(reference_edge_, previous_[0], next);
             bool data_event = tchk_event_matches(data_edge_, previous_[0], next);
+            const unsigned shift_index = tchk_shift_index(previous_[0], next);
             previous_[0] = previous_[1] = next;
             // Sample both roles before a comparison can change a notifier.
             ref_event = ref_event && two_event_condition_satisfied(
@@ -455,12 +603,13 @@ void vvp_fun_tchk_recrem::recv_vec4(vvp_net_ptr_t port,
                   vpi_tchk->data_condition_, condition_values_[1]);
             bool stamp, check;
             combined_conditions(vpi_tchk, stamp, check);
-            process_events(ref_event, data_event, stamp, check);
+            process_events(ref_event, data_event, stamp, check, shift_index);
             return;
       }
 
       int selected_edge = index == 0 ? reference_edge_ : data_edge_;
       bool matched = tchk_event_matches(selected_edge, previous_[index], next);
+      const unsigned shift_index = tchk_shift_index(previous_[index], next);
       previous_[index] = next;
       vpiHandle condition = index == 0 ? vpi_tchk->reference_condition_
                                       : vpi_tchk->data_condition_;
@@ -469,49 +618,57 @@ void vvp_fun_tchk_recrem::recv_vec4(vvp_net_ptr_t port,
       if (!matched) return;
       bool stamp, check;
       combined_conditions(vpi_tchk, stamp, check);
-      process_events(index == 0, index == 1, stamp, check);
+      process_events(index == 0, index == 1, stamp, check, shift_index);
 }
 
 void vvp_fun_tchk_recrem::process_events(bool reference_event, bool data_event,
-                                          bool stamp, bool check)
+                                          bool stamp, bool check, unsigned shift_index)
 {
       vvp_time64_t now = schedule_simtime();
       if (reference_event && stamp) {
             reference_time_ = now;
+            reference_shift_ = shift_index;
             have_reference_ = true;
       }
       if (data_event && stamp) {
             data_time_ = now;
+            data_shift_ = shift_index;
             have_data_ = true;
       }
 
       // With two positive limits, simultaneous events violate in either
       // order. With a zero limit, use the corresponding standalone window:
       // recovery includes zero; removal excludes it. Both-zero never fails.
+      // The window clock is the RECREM data event.
       bool recovery_violation = false;
       bool removal_violation = false;
       vvp_time64_t recovery_interval = 0, removal_interval = 0;
+      vvp_time64_t recovery_limit = 0, removal_limit = 0;
       if (data_event && check && have_reference_) {
             record_timing_comparison(compared_);
+            recovery_limit = window->adjusted(true, shift_index, reference_shift_);
             recovery_interval = now - reference_time_;
-            recovery_violation = recovery_interval < recovery_limit_;
+            recovery_violation = recovery_interval < recovery_limit;
       }
       if (reference_event && check && have_data_) {
             record_timing_comparison(compared_);
+            removal_limit = window->adjusted(false, data_shift_, shift_index);
             removal_interval = now - data_time_;
-            bool include_zero = recovery_limit_ != 0 && removal_limit_ != 0;
+            bool include_zero = window->adjusted(true, data_shift_, shift_index) != 0
+                             && removal_limit != 0;
             removal_violation = (include_zero || removal_interval != 0)
-                              && removal_interval < removal_limit_;
+                              && removal_interval < removal_limit;
       }
       // A declaration produces one notification even when an aliased
       // delivery supplies both roles and violates both positive windows.
       if (recovery_violation || removal_violation)
             violation(now, recovery_violation,
-                      recovery_violation ? recovery_interval : removal_interval);
+                      recovery_violation ? recovery_interval : removal_interval,
+                      recovery_violation ? recovery_limit : removal_limit);
 }
 
 void vvp_fun_tchk_recrem::violation(vvp_time64_t now, bool recovery,
-                                       vvp_time64_t interval)
+                                       vvp_time64_t interval, vvp_time64_t limit)
 {
       assert(vpi_tchk && vpi_tchk->file_idx_ < file_names.size());
       __vpiScope* scope = vpi_tchk->scope_;
@@ -520,7 +677,7 @@ void vvp_fun_tchk_recrem::violation(vvp_time64_t now, bool recovery,
                  recovery ? "recovery" : "removal",
                  vpip_time_to_scaled_real(now, scope),
                  vpip_time_to_scaled_real(interval, scope),
-                 vpip_time_to_scaled_real(recovery ? recovery_limit_ : removal_limit_, scope),
+                 vpip_time_to_scaled_real(limit, scope),
                  file_names[vpi_tchk->file_idx_], vpi_tchk->lineno_,
                  vpi_get_str(vpiFullName, scope));
       notify_timing_violation(vpi_tchk, vpi_tchk->notifier_);
@@ -528,14 +685,11 @@ void vvp_fun_tchk_recrem::violation(vvp_time64_t now, bool recovery,
 
 
 vvp_fun_tchk_setuphold::vvp_fun_tchk_setuphold(int reference_edge, int data_edge,
-                                               vvp_time64_t setup_limit,
-                                               vvp_time64_t hold_limit,
                                                unsigned reference_condition_value,
                                                unsigned data_condition_value)
 : vpi_tchk(nullptr), previous_{BIT4_X, BIT4_X},
   reference_edge_(reference_edge), data_edge_(data_edge),
   condition_values_{reference_condition_value, data_condition_value},
-  setup_limit_(setup_limit), hold_limit_(hold_limit),
   reference_time_(0), data_time_(0), have_reference_(false), have_data_(false)
 {
       ++checks_built;
@@ -548,8 +702,22 @@ void vvp_fun_tchk_setuphold::recv_vec4(vvp_net_ptr_t port,
                                        const vvp_vector4_t& value,
                                        vvp_context_t)
 {
-      assert(port.port() < 2 && value.size() == 1 && vpi_tchk);
+      assert(port.port() < 4 && value.size() == 1 && vpi_tchk);
+      if (!window->usable || (window->shifted() && !window->before && !window->after)) return;
       unsigned index = port.port();
+      const bool delayed = window->shifted();
+      // Time-zero SDF can set the sign before the scheduler resolves the
+      // shared transports. Do not timestamp the raw inputs in that interval.
+      if ((window->negative && !delayed) || (index >= 2) != delayed) return;
+      if (delayed && !delayed_inputs_) {
+            // The resolved delayed streams replay time zero. Drop the raw
+            // edges and stamps taken before resolution, or a replayed
+            // initial value can look like an edge against the raw one.
+            delayed_inputs_ = true;
+            previous_[0] = previous_[1] = BIT4_X;
+            have_reference_ = have_data_ = false;
+      }
+      if (delayed) index -= 2;
       vvp_bit4_t next = value.value(0);
       __vpiSignal* reference = dynamic_cast<__vpiSignal*>(vpi_tchk->reference_);
       __vpiSignal* data = dynamic_cast<__vpiSignal*>(vpi_tchk->data_);
@@ -561,6 +729,7 @@ void vvp_fun_tchk_setuphold::recv_vec4(vvp_net_ptr_t port,
             if (index != 0) return;
             bool ref_event = tchk_event_matches(reference_edge_, previous_[0], next);
             bool data_event = tchk_event_matches(data_edge_, previous_[0], next);
+            const unsigned shift_index = tchk_shift_index(previous_[0], next);
             previous_[0] = previous_[1] = next;
             // Sample both roles before a comparison can change a notifier.
             ref_event = ref_event && two_event_condition_satisfied(
@@ -569,12 +738,13 @@ void vvp_fun_tchk_setuphold::recv_vec4(vvp_net_ptr_t port,
                   vpi_tchk->data_condition_, condition_values_[1]);
             bool stamp, check;
             combined_conditions(vpi_tchk, stamp, check);
-            process_events(ref_event, data_event, stamp, check);
+            process_events(ref_event, data_event, stamp, check, shift_index);
             return;
       }
 
       int selected_edge = index == 0 ? reference_edge_ : data_edge_;
       bool matched = tchk_event_matches(selected_edge, previous_[index], next);
+      const unsigned shift_index = tchk_shift_index(previous_[index], next);
       previous_[index] = next;
       vpiHandle condition = index == 0 ? vpi_tchk->reference_condition_
                                       : vpi_tchk->data_condition_;
@@ -583,37 +753,21 @@ void vvp_fun_tchk_setuphold::recv_vec4(vvp_net_ptr_t port,
       if (!matched) return;
       bool stamp, check;
       combined_conditions(vpi_tchk, stamp, check);
-      process_events(index == 0, index == 1, stamp, check);
+      process_events(index == 0, index == 1, stamp, check, shift_index);
 }
 
 void vvp_fun_tchk_setuphold::process_events(bool reference_event, bool data_event,
-                                          bool stamp, bool check)
+                                          bool stamp, bool check, unsigned shift_index)
 {
       vvp_time64_t now = schedule_simtime();
-      if (signed_data_history_) {
-            // A negative HOLD puts both endpoints before the reference edge.
-            // Keep all qualified edges in the window: an edge later than the
-            // hold cutoff must not mask an earlier edge that violated setup.
-            auto& history = *signed_data_history_;
-            while (!history.empty() && now - history.front() >= setup_limit_)
-                  history.pop_front();
-            if (data_event && stamp && (history.empty() || history.back() != now))
-                  history.push_back(now);
-            if (reference_event && check && !history.empty()) {
-                  record_timing_comparison(compared_);
-                  // The oldest surviving event is the farthest from reference.
-                  vvp_time64_t age = now - history.front();
-                  if (age > hold_limit_ && age < setup_limit_)
-                        violation(now, true, age);
-            }
-            return;
-      }
       if (reference_event && stamp) {
             reference_time_ = now;
+            reference_shift_ = shift_index;
             have_reference_ = true;
       }
       if (data_event && stamp) {
             data_time_ = now;
+            data_shift_ = shift_index;
             have_data_ = true;
       }
 
@@ -623,27 +777,32 @@ void vvp_fun_tchk_setuphold::process_events(bool reference_event, bool data_even
       bool setup_violation = false;
       bool hold_violation = false;
       vvp_time64_t setup_interval = 0, hold_interval = 0;
+      vvp_time64_t setup_limit = 0, hold_limit = 0;
       if (reference_event && check && have_data_) {
             record_timing_comparison(compared_);
+            setup_limit = window->adjusted(true, shift_index, data_shift_);
             setup_interval = now - data_time_;
-            bool include_zero = setup_limit_ != 0 && hold_limit_ != 0;
+            bool include_zero = setup_limit != 0
+                             && window->adjusted(false, shift_index, data_shift_) != 0;
             setup_violation = (include_zero || setup_interval != 0)
-                            && setup_interval < setup_limit_;
+                            && setup_interval < setup_limit;
       }
       if (data_event && check && have_reference_) {
             record_timing_comparison(compared_);
+            hold_limit = window->adjusted(false, reference_shift_, shift_index);
             hold_interval = now - reference_time_;
-            hold_violation = hold_interval < hold_limit_;
+            hold_violation = hold_interval < hold_limit;
       }
       // A declaration produces one notification even if a single aliased
       // delivery supplies both roles and lies in both positive windows.
       if (setup_violation || hold_violation)
             violation(now, setup_violation,
-                      setup_violation ? setup_interval : hold_interval);
+                      setup_violation ? setup_interval : hold_interval,
+                      setup_violation ? setup_limit : hold_limit);
 }
 
 void vvp_fun_tchk_setuphold::violation(vvp_time64_t now, bool setup,
-                                       vvp_time64_t interval)
+                                       vvp_time64_t interval, vvp_time64_t limit)
 {
       assert(vpi_tchk && vpi_tchk->file_idx_ < file_names.size());
       __vpiScope* scope = vpi_tchk->scope_;
@@ -652,7 +811,7 @@ void vvp_fun_tchk_setuphold::violation(vvp_time64_t now, bool setup,
                  setup ? "setup" : "hold",
                  vpip_time_to_scaled_real(now, scope),
                  vpip_time_to_scaled_real(interval, scope),
-                 vpip_time_to_scaled_real(setup ? setup_limit_ : hold_limit_, scope),
+                 vpip_time_to_scaled_real(limit, scope),
                  file_names[vpi_tchk->file_idx_], vpi_tchk->lineno_,
                  vpi_get_str(vpiFullName, scope));
       notify_timing_violation(vpi_tchk, vpi_tchk->notifier_);

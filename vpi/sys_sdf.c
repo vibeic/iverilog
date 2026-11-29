@@ -1893,6 +1893,18 @@ static void sdf_report_negative_limits(int target, vpiHandle scope, int lineno,
  * and RECREM.
  * Standard cross-mapping updates standalone checks and the corresponding
  * combined limit slots. An omitted slot retains the existing object value. */
+static void sdf_record_combined_pair(vpiHandle check, struct sdf_delay_s before,
+                                     struct sdf_delay_s after, int lineno);
+
+// A signed window (and its delayed terminals) can only start at time zero.
+// Later annotations retain the normal clamping and diagnostic path.
+static bool sdf_can_pair(void)
+{
+      s_vpi_time now = {.type = vpiSimTime};
+      vpi_get_time(NULL, &now);
+      return !now.high && !now.low;
+}
+
 static void sdf_recovery_removal_values_one(int check_type, struct sdf_tchk_port_s reference,
                                   struct sdf_tchk_port_s data,
                                   struct sdf_delay_s recovery,
@@ -1921,6 +1933,7 @@ static void sdf_recovery_removal_values_one(int check_type, struct sdf_tchk_port
       vpiHandle check;
       unsigned matches = 0, candidates = 0;
       struct sdf_negative_reports reported = {0};
+      bool can_pair = sdf_can_pair();
       while (checks && (check = vpi_scan(checks))) {
             int target = vpi_get(vpiTchkType, check);
             if (target != vpiRecrem && target != vpiRecovery && target != vpiRemoval)
@@ -1936,8 +1949,8 @@ static void sdf_recovery_removal_values_one(int check_type, struct sdf_tchk_port
             matches += 1;
             vpiHandle scope = vpi_handle(vpiScope, check);
             double scale = sdf_delay_scale(scope);
-            double scaled_recovery = fmax(0.0, recovery.value) * scale;
-            double scaled_removal = fmax(0.0, removal.value) * scale;
+            double scaled_recovery = fabs(recovery.value) * scale;
+            double scaled_removal = fabs(removal.value) * scale;
             // Validate the record before any write, including both supplied
             // values when the record also addresses a standalone peer.
             if ((recovery.defined && !sdf_tchk_limit_valid(scaled_recovery, scope)) ||
@@ -1946,8 +1959,25 @@ static void sdf_recovery_removal_values_one(int check_type, struct sdf_tchk_port
                              sdf_fname, lineno, name);
                   continue;
             }
-            sdf_report_negative_limits(target, scope, lineno, recovery.value,
-                                       removal.value, &reported);
+            bool negative = (recovery.defined && recovery.value < 0.0) ||
+                            (removal.defined && removal.value < 0.0);
+            if (target == vpiRecrem && (can_pair || !negative)) {
+                  if (can_pair) sdf_record_combined_pair(check, recovery, removal, lineno);
+                  if (negative) {
+                        continue;
+                  }
+                  if (vpi_get(_vpiTchkSignedSetup, check) == 1 ||
+                      vpi_get(_vpiTchkSignedHold, check) == 1) {
+                        vpi_printf("SDF ERROR: %s:%d: cannot update a signed combined check with an unsigned record\n",
+                                   sdf_fname, lineno);
+                        continue;
+                  }
+            } else {
+                  sdf_report_negative_limits(target, scope, lineno, recovery.value,
+                                             removal.value, &reported);
+                  scaled_recovery = fmax(0.0, recovery.value) * scale;
+                  scaled_removal = fmax(0.0, removal.value) * scale;
+            }
             s_vpi_time values[2];
             s_vpi_delay delays;
             memset(values, 0, sizeof values);
@@ -2104,6 +2134,7 @@ static void sdf_record_combined_pair(vpiHandle check, struct sdf_delay_s setup,
       if (setup.defined) {
             ++pair->setup_count;
             pair->setup = setup.value;
+            if (setup.value < 0.0) pair->negative_line = lineno;
       }
       if (hold.defined) {
             ++pair->hold_count;
@@ -2127,27 +2158,31 @@ void sdf_finish_cell(void)
             if (!pair->negative_line) continue;
             vpiHandle scope = vpi_handle(vpiScope, pair->check);
             double scale = sdf_delay_scale(scope);
-            double setup = pair->setup * scale;
-            double cutoff = -pair->hold * scale;
+            double setup = fabs(pair->setup) * scale;
+            double hold = fabs(pair->hold) * scale;
+            bool negative_setup = pair->setup < 0.0;
+            const char* kind = vpi_get(vpiTchkType, pair->check) == vpiRecrem
+                              ? "RECREM" : "SETUPHOLD";
             if (pair->setup_count == 1 && pair->hold_count == 1 &&
-                pair->hold < 0.0 && setup >= cutoff &&
-                sdf_tchk_limit_valid(setup, scope) && sdf_tchk_limit_valid(cutoff, scope)) {
+                negative_setup != (pair->hold < 0.0) &&
+                sdf_tchk_limit_valid(setup, scope) && sdf_tchk_limit_valid(hold, scope)) {
+                  int signed_type = negative_setup ? _vpiTchkSignedSetup : _vpiTchkSignedHold;
                   s_vpi_time values[2] = {{0}};
                   s_vpi_delay delays = {.da = values, .no_of_delays = 2,
-                                        .time_type = _vpiTchkSignedHold};
+                                        .time_type = signed_type};
                   sdf_tchk_limit_time(setup, scope, &values[0]);
-                  sdf_tchk_limit_time(cutoff, scope, &values[1]);
+                  sdf_tchk_limit_time(hold, scope, &values[1]);
                   vpi_put_delays(pair->check, &delays);
-                  if (vpi_get(_vpiTchkSignedHold, pair->check) == 1) {
+                  if (vpi_get(signed_type, pair->check) == 1) {
                         if (sdf_flag_inform)
-                              vpi_printf("SDF INFO: %s:%d: signed combined SETUPHOLD annotated in %s\n",
-                                         sdf_fname, pair->negative_line,
+                              vpi_printf("SDF INFO: %s:%d: signed combined %s annotated in %s\n",
+                                         sdf_fname, pair->negative_line, kind,
                                          vpi_get_str(vpiFullName, scope));
                         continue;
                   }
             }
-            vpi_printf("SDF ERROR: %s:%d: cannot annotate incomplete, ambiguous or invalid signed SETUPHOLD in %s\n",
-                       sdf_fname, pair->negative_line, vpi_get_str(vpiFullName, scope));
+            vpi_printf("SDF ERROR: %s:%d: cannot annotate incomplete, ambiguous or invalid signed %s in %s\n",
+                       sdf_fname, pair->negative_line, kind, vpi_get_str(vpiFullName, scope));
       }
       sdf_clear_combined_pairs();
 }
@@ -2191,12 +2226,8 @@ static void sdf_setup_hold_values_one(int check_type, struct sdf_tchk_port_s dat
       vpiHandle check;
       unsigned matches = 0, candidates = 0;
       bool rejected = false, deferred_signed_hold = false;
-      // A signed window (and its terminal delay) can only start at time zero.
-      // Later annotations retain the normal clamping and diagnostic path.
-      s_vpi_time now = {.type = vpiSimTime};
-      vpi_get_time(NULL, &now);
-      bool can_pair = !now.high && !now.low;
       struct sdf_negative_reports reported = {0};
+      bool can_pair = sdf_can_pair();
       while (checks && (check = vpi_scan(checks))) {
             int target = vpi_get(vpiTchkType, check);
             if (target != vpiSetupHold && target != vpiSetup && target != vpiHold)
@@ -2210,16 +2241,10 @@ static void sdf_setup_hold_values_one(int check_type, struct sdf_tchk_port_s dat
                 !sdf_tchk_terminal_matches(check, vpiTchkRefTerm, reference))
                   continue;
             matches += 1;
-            if (vpi_get(_vpiTchkSignedHold, check) == 1) {
-                  vpi_printf("SDF ERROR: %s:%d: %s updates a previously paired signed timing check\n",
-                             sdf_fname, lineno, name);
-                  rejected = true;
-                  continue;
-            }
             vpiHandle scope = vpi_handle(vpiScope, check);
             double scale = sdf_delay_scale(scope);
-            double scaled_setup = fmax(0.0, setup.value) * scale;
-            double scaled_hold = fmax(0.0, hold.value) * scale;
+            double scaled_setup = fabs(setup.value) * scale;
+            double scaled_hold = fabs(hold.value) * scale;
             // Validate the record before any write, including both supplied
             // values when the record also addresses a standalone peer.
             if ((setup.defined && !sdf_tchk_limit_valid(scaled_setup, scope)) ||
@@ -2229,18 +2254,26 @@ static void sdf_setup_hold_values_one(int check_type, struct sdf_tchk_port_s dat
                   rejected = true;
                   continue;
             }
-            double reported_hold = hold.value;
-            if (target == vpiSetupHold && can_pair) {
-                  sdf_record_combined_pair(check, setup, hold, lineno);
-                  if (hold.defined && hold.value < 0.0) {
+            bool negative = (setup.defined && setup.value < 0.0) ||
+                            (hold.defined && hold.value < 0.0);
+            if (target == vpiSetupHold && (can_pair || !negative)) {
+                  if (can_pair) sdf_record_combined_pair(check, setup, hold, lineno);
+                  if (negative) {
                         deferred_signed_hold = true;
-                        // Keep the ordinary clamped value if pairing fails.
-                        // Defer the diagnostic until the CELL is complete.
-                        reported_hold = 0.0;
+                        continue;
                   }
+                  if (vpi_get(_vpiTchkSignedSetup, check) == 1 ||
+                      vpi_get(_vpiTchkSignedHold, check) == 1) {
+                        vpi_printf("SDF ERROR: %s:%d: cannot update a signed combined check with an unsigned record\n",
+                                   sdf_fname, lineno);
+                        continue;
+                  }
+            } else {
+                  sdf_report_negative_limits(target, scope, lineno, setup.value,
+                                             hold.value, &reported);
+                  scaled_setup = fmax(0.0, setup.value) * scale;
+                  scaled_hold = fmax(0.0, hold.value) * scale;
             }
-            sdf_report_negative_limits(target, scope, lineno, setup.value,
-                                       reported_hold, &reported);
             s_vpi_time values[2];
             s_vpi_delay delays;
             memset(values, 0, sizeof values);

@@ -252,7 +252,8 @@ static void warn_timing_check_logical_not(const char* kind, int line)
 %type <string_val> celltype
 %type <string_val> cell_instance
 %type <string_val> hierarchical_identifier
-%type <string_val> port port_instance
+%type <string_val> port port_instance scalar_tchk_name
+%destructor { free($$); } scalar_tchk_name
 
 %type <interconnect_port> port_interconnect
 
@@ -629,14 +630,27 @@ tchk_def
       }
   ;
 
-/* Retain raw escapes until the local-name/hierarchy check has run. */
-scalar_tchk_port_spec
+/* Preserve each selected bus bit as the local name of the scalar check. */
+scalar_tchk_name
   : hierarchical_identifier
-      { $$.vpi_edge = vpiNoEdge; $$.string_val = local_condition_name($1); }
-  | cond_edge_start hierarchical_identifier ')'
+      { $$ = local_condition_name($1); }
+  | hierarchical_identifier '[' INTEGER ']'
+      { $$ = local_condition_name($1);
+        if ($$) {
+              size_t len = strlen($$);
+              $$ = realloc($$, len + 32);
+              snprintf($$ + len, 32, " [%d]", $3);
+        }
+      }
+  ;
+
+scalar_tchk_port_spec
+  : scalar_tchk_name
+      { $$.vpi_edge = vpiNoEdge; $$.string_val = $1; }
+  | cond_edge_start scalar_tchk_name ')'
       { $$.vpi_edge = $1;
         if ($1 == vpiNoEdge) { $$.string_val = 0; free($2); }
-        else $$.string_val = local_condition_name($2); }
+        else $$.string_val = $2; }
   ;
 
 scalar_port_tchk

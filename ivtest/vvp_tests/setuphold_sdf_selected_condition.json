@@ -1,0 +1,5 @@
+{
+    "type": "normal",
+    "source": "setuphold_sdf_selected_condition.v",
+    "iverilog-args": ["-g2012", "-ginterconnect", "-gspecify", "-Ttyp", "-s", "tb"]
+}
