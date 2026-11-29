@@ -1,2 +1,7 @@
-ran ntf=000000000000000000
+Timing violation: $setuphold setup at 104 (module units), interval=4 limit=11, work/vlog95.v:201, scope=tb.u
+Timing violation: $setuphold setup at 104 (module units), interval=4 limit=11, work/vlog95.v:200, scope=tb.u
+Timing violation: $setuphold setup at 104 (module units), interval=4 limit=11, work/vlog95.v:199, scope=tb.u
+Timing violation: $setuphold setup at 104 (module units), interval=4 limit=11, work/vlog95.v:198, scope=tb.u
+Timing violation: $recrem recovery at 104 (module units), interval=4 limit=11, work/vlog95.v:196, scope=tb.u
+ran ntf=110011000001000000
 copies=11111111111111111111111
