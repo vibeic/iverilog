@@ -1003,6 +1003,11 @@ extern "C" unsigned ivl_logic_width(ivl_net_logic_t net)
       return net->width_;
 }
 
+extern "C" ivl_signal_t ivl_logic_timing_source(ivl_net_logic_t net)
+{
+      return net->timing_source;
+}
+
 extern "C" unsigned ivl_logic_port_buffer(ivl_net_logic_t net)
 {
       assert(net);

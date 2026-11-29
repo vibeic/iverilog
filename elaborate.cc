@@ -8844,7 +8844,8 @@ static std::map<timing_check_bit_t, timing_check_bit_t> timing_check_delayed_bit
 static bool timing_check_delayed_copy(Design*des, NetScope*scope,
                                       const LineInfo&loc, const char*kind,
                                       const char*role, const pform_name_t&source_name,
-                                      const pform_name_t*dest_name)
+                                      const pform_name_t*dest_name,
+                                     NetNet* timing_source = nullptr)
 {
       if (!dest_name) return true;
       string dest_role = string("delayed ") + role;
@@ -8936,6 +8937,8 @@ static bool timing_check_delayed_copy(Design*des, NetScope*scope,
             }
 
             auto*copy = new NetBUFZ(scope, scope->local_symbol(), wid, false);
+            if (wid == 1 && source_word == timing_source)
+                  copy->timing_source = timing_source;
             copy->set_line(loc);
             des->add_node(copy);
             connect(copy->pin(1), from->pin(0));
@@ -8966,12 +8969,14 @@ static bool timing_check_delayed_copies(Design*des, NetScope*scope,
                                         const PTimingCheck::event_t&reference,
                                         const pform_name_t*delayed_reference,
                                         const PTimingCheck::event_t&data,
-                                        const pform_name_t*delayed_data)
+                                        const pform_name_t*delayed_data,
+                                        NetNet* reference_net = nullptr,
+                                        NetNet* data_net = nullptr)
 {
       bool reference_ok = timing_check_delayed_copy(des, scope, loc, kind, "reference",
-                                                    reference.name, delayed_reference);
+                                                    reference.name, delayed_reference, reference_net);
       bool data_ok = timing_check_delayed_copy(des, scope, loc, kind, "data",
-                                               data.name, delayed_data);
+                                               data.name, delayed_data, data_net);
       return reference_ok && data_ok;
 }
 
@@ -9090,7 +9095,7 @@ void PRecRem::elaborate(Design*des, NetScope*scope) const
                                        "$recrem", "removal limit", removal_limit, true)) return;
             if (!timing_check_delayed_copies(des, scope, *this, "$recrem",
                         *reference_event_, delayed_reference_.get(),
-                        *data_event_, delayed_data_.get())) return;
+                        *data_event_, delayed_data_.get(), reference, data)) return;
             std::unique_ptr<NetRecRem> check(new NetRecRem(scope, reference,
                   data, notifier, reference_edge, data_edge, recovery_limit, removal_limit,
                   reference_condition, reference_condition_kind,
@@ -9145,7 +9150,7 @@ void PSetupHold::elaborate(Design*des, NetScope*scope) const
                                        "$setuphold", "hold limit", hold_limit, true)) return;
             if (!timing_check_delayed_copies(des, scope, *this, "$setuphold",
                         *reference_event_, delayed_reference_.get(),
-                        *data_event_, delayed_data_.get())) return;
+                        *data_event_, delayed_data_.get(), reference, data)) return;
             std::unique_ptr<NetSetupHold> check(new NetSetupHold(scope, reference,
                   data, notifier, reference_edge, data_edge, setup_limit, hold_limit,
                   reference_condition, reference_condition_kind,

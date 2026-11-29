@@ -125,6 +125,7 @@ ivl_logic_type
 ivl_logic_udp
 ivl_logic_width
 ivl_logic_port_buffer
+ivl_logic_timing_source
 
 ivl_lpm_array
 ivl_lpm_aset_value

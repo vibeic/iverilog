@@ -44,6 +44,7 @@ extern std::vector<const char*> file_names;
 
 extern void compile_init(void);
 
+extern void compile_tchk_delay(char*label, struct symb_s source);
 extern void compile_cleanup(void);
 
 extern bool verbose_flag;

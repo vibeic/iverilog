@@ -132,6 +132,18 @@ class vvp_fun_tchk_two_event : public vvp_net_fun_t {
       friend class __vpiTchkTwoEvent;
 };
 
+// Named delay outputs share a transport stream for each raw scalar source.
+class vvp_tchk_transport : public vvp_net_fun_t {
+    public:
+      explicit vvp_tchk_transport(vvp_net_t* output) : output(output) {}
+      void recv_vec4(vvp_net_ptr_t, const vvp_vector4_t&, vvp_context_t) override;
+      vvp_net_t* output;
+      vvp_time64_t shift = 0;
+};
+
+bool vpip_tchk_signed_delay(vvp_tchk_transport* early, vvp_tchk_transport* late,
+                           vvp_time64_t cutoff, vvp_time64_t limit);
+
 /* A combined declaration is one observable timing check, with independent
  * reference/data histories and recovery/removal limits. */
 class vvp_fun_tchk_recrem : public vvp_net_fun_t {
@@ -143,6 +155,8 @@ class vvp_fun_tchk_recrem : public vvp_net_fun_t {
       void recv_vec4(vvp_net_ptr_t port, const vvp_vector4_t& value,
                      vvp_context_t) override;
       __vpiTchkRecRem* vpi_tchk;
+      vvp_tchk_transport* delayed_reference;
+      vvp_tchk_transport* delayed_data;
 
     private:
       bool compared_ = false;
@@ -171,6 +185,8 @@ class vvp_fun_tchk_setuphold : public vvp_net_fun_t {
       void recv_vec4(vvp_net_ptr_t port, const vvp_vector4_t& value,
                      vvp_context_t) override;
       __vpiTchkSetupHold* vpi_tchk;
+      vvp_tchk_transport* delayed_reference;
+      vvp_tchk_transport* delayed_data;
 
     private:
       bool compared_ = false;

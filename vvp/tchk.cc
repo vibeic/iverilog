@@ -304,6 +304,45 @@ const char* vvp_fun_tchk_two_event::name() const
       }
 }
 
+void vvp_tchk_transport::recv_vec4(vvp_net_ptr_t, const vvp_vector4_t& value,
+                                  vvp_context_t)
+{
+      if (!output->out_.ptr()) return;
+      // Net initialization may reach the functor before a time-zero
+      // $sdf_annotate. Resolve the shift after active-region annotation.
+      if (schedule_simtime() == 0) {
+            struct startup_event : vvp_gen_event_s {
+                  vvp_tchk_transport* stream;
+                  vvp_vector4_t value;
+                  startup_event(vvp_tchk_transport* stream, const vvp_vector4_t& value)
+                        : stream(stream), value(value) {}
+                  void run_run() override {
+                        if (stream->shift)
+                              schedule_propagate_vector(stream->output, stream->shift, value);
+                        else
+                              stream->output->send_vec4(value, nullptr);
+                  }
+            };
+            schedule_generic(new startup_event(this, value), 0, true, false, true);
+      } else if (shift) {
+            schedule_propagate_vector(output, shift, value);
+      } else {
+            output->send_vec4(value, nullptr);
+      }
+}
+
+bool vpip_tchk_signed_delay(vvp_tchk_transport* early, vvp_tchk_transport* late,
+                           vvp_time64_t cutoff, vvp_time64_t limit)
+{
+      if (schedule_simtime() != 0 || cutoff >= limit) return false;
+      if (early == late) return false;
+      // An interior tick preserves the strict endpoints of the signed
+      // window even when a delayed transition and clock share a timestep.
+      if (late->shift > UINT64_MAX - cutoff - 1) return false;
+      early->shift = std::max(early->shift, late->shift + cutoff + 1);
+      return true;
+}
+
 static bool tchk_event_matches(int selected_edge, vvp_bit4_t before,
                                vvp_bit4_t after)
 {

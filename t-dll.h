@@ -543,6 +543,7 @@ struct ivl_net_logic_s {
       unsigned width_;
       unsigned is_cassign;
       unsigned is_port_buffer;
+      ivl_signal_t timing_source = nullptr;
       ivl_udp_t udp;
 
       perm_string name_;

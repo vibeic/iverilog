@@ -102,7 +102,7 @@ static struct __vpiModPath*modpath_dst = 0;
 %token K_RESOLV K_RTRAN K_RTRANIF0 K_RTRANIF1
 %token K_SCOPE K_SFUNC K_SFUNC_E K_SHIFTL K_SHIFTR K_SHIFTRS
 %token K_SUBSTITUTE
-%token K_TCHK_WIDTH K_TCHK_PERIOD K_TCHK_SETUP K_TCHK_HOLD
+%token K_TCHK_DELAY K_TCHK_WIDTH K_TCHK_PERIOD K_TCHK_SETUP K_TCHK_HOLD
 %token K_TCHK_RECOVERY K_TCHK_REMOVAL K_TCHK_RECREM
 %token K_TCHK_SETUPHOLD
 %token K_REFVAR K_THREAD K_TIMESCALE K_TRAN K_TRANIF0 K_TRANIF1 K_TRANVP
@@ -751,6 +751,8 @@ statement
   /* WIDTH/PERIOD limits use the recalled module's units. A qualified record
      carries its truth table and may also identify the source expression. */
 
+        | T_LABEL K_TCHK_DELAY symbol ';'
+                { compile_tchk_delay($1, $3); }
         | K_TCHK_WIDTH T_NUMBER T_NUMBER ',' T_STRING ',' symbol ',' T_REAL ',' T_REAL ',' T_SYMBOL ';'
                 { compile_tchk_width($2, $3, $5, $7, $9, $11, $13); }
         | K_TCHK_WIDTH T_NUMBER T_NUMBER ',' T_STRING ',' symbol ',' T_REAL ',' T_REAL ',' T_STRING ';'

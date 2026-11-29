@@ -2789,6 +2789,7 @@ class NetBUFZ  : public NetNode {
       unsigned width() const;
       bool transparent() const { return transparent_; }
       int port_info_index() const { return port_info_index_; }
+      NetNet* timing_source = nullptr;
 
       virtual void dump_node(std::ostream&, unsigned ind) const override;
       virtual bool emit_node(struct target_t*) const override;

@@ -834,6 +834,7 @@ bool dll_target::bufz(const NetBUFZ*net)
 
       assert(net->pin_count() == 2);
 
+      if (net->timing_source) obj->timing_source = find_signal(des_, net->timing_source);
       obj->type_ = net->transparent()? IVL_LO_BUFT : IVL_LO_BUFZ;
       obj->width_= net->width();
       obj->is_cassign = 0;

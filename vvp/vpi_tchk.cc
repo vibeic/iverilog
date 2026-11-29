@@ -566,7 +566,9 @@ void __vpiTchkSetupHold::vpi_put_delays(p_vpi_delay delays)
       const bool signed_hold = delays->time_type == _vpiTchkSignedHold;
       if (signed_hold) {
             if (schedule_simtime() != 0 || values[0] < values[1] ||
-                fun_->signed_data_history_)
+                fun_->signed_data_history_ ||
+                !vpip_tchk_signed_delay(fun_->delayed_data, fun_->delayed_reference,
+                                       values[1], values[0]))
                   return;
             fun_->signed_data_history_.reset(new std::deque<vvp_time64_t>);
       } else if (fun_->signed_data_history_) {

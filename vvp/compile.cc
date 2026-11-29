@@ -21,6 +21,8 @@
 # include  "config.h"
 # include  "delay.h"
 # include  "tchk.h"
+# include <map>
+# include <string>
 # include  "arith.h"
 # include  "compile.h"
 # include  "logic.h"
@@ -940,6 +942,29 @@ void compile_compiletf(struct __vpiSysTaskCall*obj)
  * the final stuff. Clean up deferred linking here.
  */
 
+static std::map<std::string, vvp_net_t*> timing_streams;
+
+static vvp_tchk_transport* timing_stream(const char* source)
+{
+      auto& net = timing_streams[source];
+      if (!net) {
+            net = new vvp_net_t;
+            net->fun = new vvp_tchk_transport(net);
+            input_connect(net, 0, strdup(source));
+      }
+      return static_cast<vvp_tchk_transport*>(net->fun);
+}
+
+void compile_tchk_delay(char* label, struct symb_s source)
+{
+      auto* terminal = new vvp_net_t;
+      terminal->fun = new vvp_fun_bufz;
+      timing_stream(source.text)->output->link(vvp_net_ptr_t(terminal, 0));
+      define_functor_symbol(label, terminal);
+      free(label);
+      free(source.text);
+}
+
 void compile_cleanup(void)
 {
       int lnerrs = -1;
@@ -975,6 +1000,7 @@ void compile_cleanup(void)
       } while (nerrs && !last);
 
       compile_errors += nerrs;
+      timing_streams.clear();
 
       compile_inout_port_buffers_resolve();
 
@@ -2467,6 +2493,8 @@ void compile_tchk_recrem(unsigned file_idx, unsigned lineno,
       obj->reference_condition_mode_ = reference_condition_value;
       obj->data_condition_mode_ = data_condition_value;
       fun->vpi_tchk = obj;
+      fun->delayed_reference = timing_stream(reference.text);
+      fun->delayed_data = timing_stream(data.text);
       input_connect(net, 0, strdup(reference.text));
       input_connect(net, 1, strdup(data.text));
       compile_vpi_lookup(&obj->reference_, reference.text);
@@ -2538,6 +2566,8 @@ void compile_tchk_setuphold(unsigned file_idx, unsigned lineno,
       obj->reference_condition_mode_ = reference_condition_value;
       obj->data_condition_mode_ = data_condition_value;
       fun->vpi_tchk = obj;
+      fun->delayed_reference = timing_stream(reference.text);
+      fun->delayed_data = timing_stream(data.text);
       input_connect(net, 0, strdup(reference.text));
       input_connect(net, 1, strdup(data.text));
       compile_vpi_lookup(&obj->reference_, reference.text);
