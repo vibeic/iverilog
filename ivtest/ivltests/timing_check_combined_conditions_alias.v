@@ -3,7 +3,7 @@
 //
 // An SDF terminal written as the indexed port D[2] must not annotate a check
 // on the escaped scalar \D[2] ; the escaped spelling D\[2\] must. The
-// conditioned check on the bit select is skipped (it is not executed).
+// two inputs switch together so only the annotated terminals can violate.
 `timescale 1ns/1ns
 module leaf(input C, input [3:0] D, input S, E);
   wire \D[2] = E;
@@ -21,7 +21,7 @@ module tb;
   leaf u(C,D,S,E);
   initial begin
     if ($value$plusargs("sdf=%s", sdf)) $sdf_annotate(sdf, u);
-    #100 E=1;
+    #100 begin E=1; D[2]=1; end
     #3 C=1;
     #2 $display("selected=%b escaped=%b escaped_c=%b other=%b",
                 u.selected, u.escaped, u.escaped_c, u.other);

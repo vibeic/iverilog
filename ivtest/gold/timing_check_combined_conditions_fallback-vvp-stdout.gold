@@ -1,2 +1,7 @@
-ran ntf=000000000000000000
+Timing violation: $setuphold setup at 103 (module units), interval=3 limit=10, ivltests/timing_check_combined_conditions_fallback.v:39, scope=tb.u
+Timing violation: $setuphold setup at 103 (module units), interval=3 limit=10, ivltests/timing_check_combined_conditions_fallback.v:31, scope=tb.u
+Timing violation: $setuphold setup at 103 (module units), interval=3 limit=10, ivltests/timing_check_combined_conditions_fallback.v:30, scope=tb.u
+Timing violation: $setuphold setup at 103 (module units), interval=3 limit=10, ivltests/timing_check_combined_conditions_fallback.v:25, scope=tb.u
+Timing violation: $recrem recovery at 103 (module units), interval=3 limit=10, ivltests/timing_check_combined_conditions_fallback.v:26, scope=tb.u
+ran ntf=110011000001000000
 copies=11111111111111111111111

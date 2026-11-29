@@ -1,5 +1,2 @@
-SDF ERROR: ivltests/timing_check_combined_conditions_alias_indexed.sdf: Too many errors: syntax error
-SDF ERROR: ivltests/timing_check_combined_conditions_alias_indexed.sdf:4: Syntax error in TIMINGCHECK SPEC
-SDF ERROR: ivltests/timing_check_combined_conditions_alias_indexed.sdf:3: Syntax error in CELL
-SDF ERROR: ivltests/timing_check_combined_conditions_alias_indexed.sdf:1: Invalid DELAYFILE format
-selected=0 escaped=0 escaped_c=0 other=0
+Timing violation: $setuphold setup at 103 (module units), interval=3 limit=10, ivltests/timing_check_combined_conditions_alias.v:12, scope=tb.u
+selected=1 escaped=0 escaped_c=0 other=0
