@@ -8725,9 +8725,10 @@ static const char* timing_check_packed_slice(Design*des, NetScope*scope,
 static bool timing_check_bits(Design*des, NetScope*scope,
                               const pform_name_t&name, const LineInfo&loc,
                               const char*kind, const char*role,
-                              timing_check_bits_t&bits)
+                              timing_check_bits_t&bits, bool diagnose = true)
 {
       auto reject = [&](const char*reason) {
+            if (!diagnose) return false;
             cerr << loc.get_fileline() << ": error: " << kind << " " << role
                  << " " << name << " " << reason << endl;
             des->errors += 1;
@@ -8918,7 +8919,7 @@ static bool timing_check_delayed_copy(Design*des, NetScope*scope,
             const netvector_t*vec = new netvector_t(source.sig->data_type(), wid-1, 0);
 
             NetNet*from = source_word;
-            if (wid != source_word->vector_width()) {
+            if (wid != source_word->vector_width() && !timing_source) {
                   auto*part = new NetPartSelect(source_word, source.offset + idx,
                                                 wid, NetPartSelect::VP);
                   part->set_line(loc);
@@ -8930,8 +8931,10 @@ static bool timing_check_delayed_copy(Design*des, NetScope*scope,
             }
 
             auto*copy = new NetBUFZ(scope, scope->local_symbol(), wid, false);
-            if (wid == 1 && source_word == timing_source)
+            if (wid == 1 && timing_source) {
                   copy->timing_source = timing_source;
+                  from = timing_source;
+            }
             copy->set_line(loc);
             des->add_node(copy);
             connect(copy->pin(1), from->pin(0));
@@ -8988,26 +8991,40 @@ static void skip_conditioned_timing_check(Design*des, NetScope*scope,
                                   data, delayed_data);
 }
 
-/* The one shape of timestamp/timecheck condition that is executed: a bare
- * name of a 1-bit logic or bit signal declared in this module, as the
- * standard-cell libraries write them. The check binds that signal itself;
- * nothing is synthesized or named. */
-static NetNet*combined_timing_condition(NetScope*scope, const PExpr*expr)
+static bool combined_timing_condition_supported(NetScope* scope, const PExpr* expr)
 {
-      NetNet*signal;
+      NetNet* signal;
       ivl_tchk_cond_t kind;
-      if (!timing_check_condition(scope, expr, false, signal, kind)
-          || kind != IVL_TCHK_COND_BARE) return nullptr;
-      return signal;
+      return timing_check_condition(scope, expr, true, signal, kind);
 }
 
-// A nonnegative number literal whose ticks vvp can represent.
-static bool combined_timing_literal(const Design*des, const NetScope*scope,
+static NetNet* combined_timing_condition(Design* des, NetScope* scope, PExpr* expr)
+{
+      if (!expr) return nullptr;
+      NetNet* signal;
+      ivl_tchk_cond_t kind;
+      if (!timing_check_condition(scope, expr, true, signal, kind)) return nullptr;
+      if (kind == IVL_TCHK_COND_BARE) return signal;
+      std::unique_ptr<NetExpr> test(elab_and_eval(des, scope, expr, -1));
+      return test ? test->synthesize(des, scope, test.get()) : nullptr;
+}
+
+static bool combined_timing_literal(Design*des, NetScope*scope,
                                     const PExpr*expr)
 {
       if (const auto* unary = dynamic_cast<const PEUnary*>(expr)) {
             if (unary->get_op() != '-') return false;
             expr = unary->get_expr();
+      }
+      if (const auto* id = dynamic_cast<const PEIdent*>(expr)) {
+            const auto& path = id->path();
+            if (path.package || path.name.size() != 1 ||
+                !path.name.front().index.empty()) return false;
+            ivl_type_t type;
+            const NetExpr* parameter = scope->get_parameter(des, path.name.front().name, type);
+            if (const auto* bits = dynamic_cast<const NetEConst*>(parameter))
+                  return bits->value().is_defined() && !bits->value().is_string();
+            return dynamic_cast<const NetECReal*>(parameter) != nullptr;
       }
       double value;
       if (const PENumber*number = dynamic_cast<const PENumber*>(expr)) {
@@ -9024,22 +9041,55 @@ static bool combined_timing_literal(const Design*des, const NetScope*scope,
                   scope->time_precision() - des->get_precision());
 }
 
-static bool combined_timing_event(NetScope*scope, const PTimingCheck::event_t&event)
+static bool combined_timing_bit(Design* des, NetScope* scope, const pform_name_t& name,
+                                const LineInfo& loc, timing_check_bits_t& bits, long& index)
+{
+      if (name.size() != 1 || name.front().index.size() != 1) return false;
+      const auto& select = name.front().index.front();
+      auto* signal = scope->find_signal(name.front().name);
+      return signal && signal->packed_dimensions() == 1 && signal->unpacked_dimensions() == 0
+          && select.sel == index_component_t::SEL_BIT
+          && timing_check_index(des, scope, select.msb, index)
+          && timing_check_bits(des, scope, name, loc, "", "", bits, false)
+          && bits.width == 1;
+}
+
+static NetNet* combined_timing_signal(Design* des, NetScope* scope, const pform_name_t& name,
+                                     const LineInfo& loc, const char* kind, const char* role)
+{
+      timing_check_bits_t bits;
+      long index;
+      if (!combined_timing_bit(des, scope, name, loc, bits, index))
+            return timing_check_signal(des, scope, name, loc, kind, false, role);
+      // Keep the source spelling for SDF and use the same projection for
+      // all checks and delayed terminals that name this bit.
+      const auto label = lex_strings.make(string(bits.sig->name()) + "[" + std::to_string(index) + "]");
+      if (auto* existing = scope->find_signal(label)) return existing;
+      auto* part = new NetPartSelect(bits.sig, bits.offset, 1, NetPartSelect::VP);
+      part->set_line(loc);
+      des->add_node(part);
+      auto* scalar = new NetNet(scope, label, NetNet::WIRE,
+                                new netvector_t(bits.sig->data_type(), 0, 0));
+      scalar->set_line(loc);
+      scalar->local_flag(true);
+      connect(part->pin(0), scalar->pin(0));
+      return scalar;
+}
+
+static bool combined_timing_event(Design* des, NetScope*scope, const PTimingCheck::event_t&event,
+                                  const LineInfo& loc)
 {
       NetNet*condition;
       ivl_tchk_cond_t kind;
+      timing_check_bits_t bits;
+      long index;
       return event.edges.empty() && !(event.posedge && event.negedge)
-          && timing_check_condition(scope, event.condition.get(), false,
-                                    condition, kind)
-          && timing_check_scalar(scope, event.name, false);
+          && timing_check_condition(scope, event.condition.get(), false, condition, kind)
+          && (timing_check_scalar(scope, event.name, false)
+              || combined_timing_bit(des, scope, event.name, loc, bits, index));
 }
 
-/* A combined check with timestamp/timecheck conditions is executed only when
- * every argument has a shape that the unconditioned path builds without a
- * diagnostic and each condition is a bare local scalar. Anything else keeps
- * the skip (warning, no check, delayed copies driven). This is the only place
- * that decides; it reports nothing and creates nothing. */
-static bool combined_timing_check_supported(const Design*des, NetScope*scope,
+static bool combined_timing_check_supported(Design*des, NetScope*scope, const LineInfo& loc,
                                             const PTimingCheck::event_t&reference,
                                             const PTimingCheck::event_t&data,
                                             const PExpr*limit1, const PExpr*limit2,
@@ -9047,20 +9097,20 @@ static bool combined_timing_check_supported(const Design*des, NetScope*scope,
                                             const PExpr*timestamp_cond,
                                             const PExpr*timecheck_cond)
 {
-      return combined_timing_event(scope, reference)
-          && combined_timing_event(scope, data)
+      return combined_timing_event(des, scope, reference, loc)
+          && combined_timing_event(des, scope, data, loc)
           && combined_timing_literal(des, scope, limit1)
           && combined_timing_literal(des, scope, limit2)
           && (!notifier || timing_check_scalar(scope, *notifier, true))
-          && (!timestamp_cond || combined_timing_condition(scope, timestamp_cond))
-          && (!timecheck_cond || combined_timing_condition(scope, timecheck_cond));
+          && combined_timing_condition_supported(scope, timestamp_cond)
+          && combined_timing_condition_supported(scope, timecheck_cond);
 }
 
 void PRecRem::elaborate(Design*des, NetScope*scope) const
 {
       if (gn_specify_blocks_flag) {
             if ((timestamp_cond_ || timecheck_cond_)
-                && !combined_timing_check_supported(des, scope, *reference_event_,
+                && !combined_timing_check_supported(des, scope, *this, *reference_event_,
                         *data_event_, setup_limit_.get(), hold_limit_.get(), notifier_.get(),
                         timestamp_cond_.get(), timecheck_cond_.get())) {
                   skip_conditioned_timing_check(des, scope, *this, "$recrem",
@@ -9077,10 +9127,10 @@ void PRecRem::elaborate(Design*des, NetScope*scope) const
                 !timing_check_event(des, scope, *this, *data_event_, "$recrem",
                                     "data", data_edge, data_condition,
                                     data_condition_kind)) return;
-            NetNet*reference = timing_check_signal(des, scope, reference_event_->name,
-                                                   *this, "$recrem", false);
-            NetNet*data = timing_check_signal(des, scope, data_event_->name,
-                                              *this, "$recrem", false, "data");
+            NetNet*reference = combined_timing_signal(des, scope, reference_event_->name,
+                                                      *this, "$recrem", "reference");
+            NetNet*data = combined_timing_signal(des, scope, data_event_->name,
+                                                 *this, "$recrem", "data");
             NetNet*notifier = notifier_ ? timing_check_signal(des, scope, *notifier_,
                                                              *this, "$recrem", true)
                                         : nullptr;
@@ -9097,8 +9147,8 @@ void PRecRem::elaborate(Design*des, NetScope*scope) const
                   data, notifier, reference_edge, data_edge, recovery_limit, removal_limit,
                   reference_condition, reference_condition_kind,
                   data_condition, data_condition_kind,
-                  combined_timing_condition(scope, timestamp_cond_.get()),
-                  combined_timing_condition(scope, timecheck_cond_.get())));
+                  combined_timing_condition(des, scope, timestamp_cond_.get()),
+                  combined_timing_condition(des, scope, timecheck_cond_.get())));
             check->set_line(*this);
             scope->add_recrem(std::move(check));
             return;
@@ -9115,7 +9165,7 @@ void PSetupHold::elaborate(Design*des, NetScope*scope) const
 {
       if (gn_specify_blocks_flag) {
             if ((timestamp_cond_ || timecheck_cond_)
-                && !combined_timing_check_supported(des, scope, *reference_event_,
+                && !combined_timing_check_supported(des, scope, *this, *reference_event_,
                         *data_event_, setup_limit_.get(), hold_limit_.get(), notifier_.get(),
                         timestamp_cond_.get(), timecheck_cond_.get())) {
                   skip_conditioned_timing_check(des, scope, *this, "$setuphold",
@@ -9132,10 +9182,10 @@ void PSetupHold::elaborate(Design*des, NetScope*scope) const
                 !timing_check_event(des, scope, *this, *data_event_, "$setuphold",
                                     "data", data_edge, data_condition,
                                     data_condition_kind)) return;
-            NetNet*reference = timing_check_signal(des, scope, reference_event_->name,
-                                                   *this, "$setuphold", false);
-            NetNet*data = timing_check_signal(des, scope, data_event_->name,
-                                              *this, "$setuphold", false, "data");
+            NetNet*reference = combined_timing_signal(des, scope, reference_event_->name,
+                                                      *this, "$setuphold", "reference");
+            NetNet*data = combined_timing_signal(des, scope, data_event_->name,
+                                                 *this, "$setuphold", "data");
             NetNet*notifier = notifier_ ? timing_check_signal(des, scope, *notifier_,
                                                              *this, "$setuphold", true)
                                         : nullptr;
@@ -9152,8 +9202,8 @@ void PSetupHold::elaborate(Design*des, NetScope*scope) const
                   data, notifier, reference_edge, data_edge, setup_limit, hold_limit,
                   reference_condition, reference_condition_kind,
                   data_condition, data_condition_kind,
-                  combined_timing_condition(scope, timestamp_cond_.get()),
-                  combined_timing_condition(scope, timecheck_cond_.get())));
+                  combined_timing_condition(des, scope, timestamp_cond_.get()),
+                  combined_timing_condition(des, scope, timecheck_cond_.get())));
             check->set_line(*this);
             scope->add_setuphold(std::move(check));
             return;

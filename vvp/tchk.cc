@@ -530,8 +530,6 @@ void vvp_fun_tchk_two_event::violation(vvp_time64_t now, vvp_time64_t interval)
 
 
 vvp_fun_tchk_recrem::vvp_fun_tchk_recrem(int reference_edge, int data_edge,
-                                               vvp_time64_t recovery_limit,
-                                               vvp_time64_t removal_limit,
                                                unsigned reference_condition_value,
                                                unsigned data_condition_value)
 : vpi_tchk(nullptr), previous_{BIT4_X, BIT4_X},
@@ -649,8 +647,6 @@ void vvp_fun_tchk_recrem::violation(vvp_time64_t now, bool recovery,
 
 
 vvp_fun_tchk_setuphold::vvp_fun_tchk_setuphold(int reference_edge, int data_edge,
-                                               vvp_time64_t setup_limit,
-                                               vvp_time64_t hold_limit,
                                                unsigned reference_condition_value,
                                                unsigned data_condition_value)
 : vpi_tchk(nullptr), previous_{BIT4_X, BIT4_X},
