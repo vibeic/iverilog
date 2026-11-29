@@ -19,6 +19,7 @@
  */
 
 # include "tchk.h"
+# include <cmath>
 # include "schedule.h"
 # include "vpi_priv.h"
 
@@ -412,6 +413,8 @@ int __vpiTchkRecRem::vpi_get(int code)
 {
       switch (code) {
           case vpiTchkType: return vpiRecrem;
+          case _vpiTchkSignedSetup: return fun_->window->negative < 0;
+          case _vpiTchkSignedHold: return fun_->window->negative > 0;
           case _vpiTchkLimitSupplied: return fun_->limit_supplied_;
           case vpiLineNo: return lineno_;
           default: return vpiUndefined;
@@ -440,42 +443,66 @@ vpiHandle __vpiTchkRecRem::vpi_handle(int code)
       }
 }
 
-void __vpiTchkRecRem::vpi_get_delays(p_vpi_delay delays)
+static void get_combined_delays(const vvp_tchk_window& window,
+                                __vpiScope* scope, p_vpi_delay delays)
 {
       if (!delays || delays->no_of_delays != 2 || !delays->da) return;
-      vvp_time64_t values[2] = {fun_->recovery_limit_, fun_->removal_limit_};
-      for (unsigned idx = 0; idx < 2; idx += 1) {
-            delays->da[idx].type = delays->time_type;
+      for (unsigned idx = 0; idx < 2; ++idx) {
+            auto& value = delays->da[idx];
+            const auto magnitude = idx == 0 ? window.before : window.after;
+            const bool negative = window.negative == (idx == 0 ? -1 : 1);
+            value.type = delays->time_type;
             if (delays->time_type == vpiScaledRealTime) {
-                  delays->da[idx].real = vpip_time_to_scaled_real(values[idx], scope_);
+                  value.real = vpip_time_to_scaled_real(magnitude, scope);
+                  if (negative) value.real = -value.real;
             } else if (delays->time_type == vpiSimTime) {
-                  delays->da[idx].high = values[idx] >> 32;
-                  delays->da[idx].low = values[idx] & 0xffffffff;
+                  const auto ticks = negative ? 0 : magnitude;
+                  value.high = ticks >> 32;
+                  value.low = ticks & 0xffffffff;
             }
       }
 }
 
-void __vpiTchkRecRem::vpi_put_delays(p_vpi_delay delays)
+static bool put_combined_delays(vvp_tchk_window& window, __vpiScope* scope,
+                               p_vpi_delay delays)
 {
       if (!delays || delays->no_of_delays != 2 || !delays->da ||
-          delays->mtm_flag || delays->append_flag || delays->pulsere_flag) return;
-      vvp_time64_t values[2];
-      for (unsigned idx = 0; idx < 2; idx += 1) {
+          delays->mtm_flag || delays->append_flag || delays->pulsere_flag) return false;
+      vvp_time64_t ticks[2];
+      int sign = 0;
+      for (unsigned idx = 0; idx < 2; ++idx) {
+            const auto& value = delays->da[idx];
+            const int side = idx == 0 ? -1 : 1;
             if (delays->time_type == vpiScaledRealTime) {
-                  if (!vpip_tchk_delay_to_ticks(delays->da[idx].real, scope_, values[idx])) {
-                        vpi_printf("VPI ERROR: invalid RECREM %s limit\n",
-                                   idx == 0 ? "recovery" : "removal");
-                        return;
+                  if (!vpip_tchk_delay_to_ticks(std::abs(value.real), scope, ticks[idx]))
+                        return false;
+                  if (value.real < 0 && ticks[idx] != 0) {
+                        if (sign) return false;
+                        sign = side;
                   }
-            } else if (delays->time_type == vpiSimTime) {
-                  values[idx] = ((vvp_time64_t) delays->da[idx].high << 32)
-                              | delays->da[idx].low;
-            } else return;
+            } else if (delays->time_type == vpiSimTime ||
+                       delays->time_type == _vpiTchkSignedHold ||
+                       delays->time_type == _vpiTchkSignedSetup) {
+                  ticks[idx] = ((vvp_time64_t)value.high << 32) | value.low;
+                  if (ticks[idx] && delays->time_type ==
+                      (idx == 0 ? _vpiTchkSignedSetup : _vpiTchkSignedHold))
+                        sign = side;
+            } else return false;
       }
-      // Validate both slots before writing either one.
-      fun_->recovery_limit_ = values[0];
-      fun_->removal_limit_ = values[1];
-      vpip_tchk_note_limit_update(fun_->limit_supplied_);
+      return window.set(ticks[0], ticks[1], sign);
+}
+
+void __vpiTchkRecRem::vpi_get_delays(p_vpi_delay delays)
+{
+      get_combined_delays(*fun_->window, scope_, delays);
+}
+
+void __vpiTchkRecRem::vpi_put_delays(p_vpi_delay delays)
+{
+      if (put_combined_delays(*fun_->window, scope_, delays))
+            vpip_tchk_note_limit_update(fun_->limit_supplied_);
+      else
+            vpi_printf("VPI ERROR: invalid or late RECREM limits\n");
 }
 
 
@@ -501,7 +528,8 @@ int __vpiTchkSetupHold::vpi_get(int code)
 {
       switch (code) {
           case vpiTchkType: return vpiSetupHold;
-          case _vpiTchkSignedHold: return fun_->signed_data_history_ != nullptr;
+          case _vpiTchkSignedSetup: return fun_->window->negative < 0;
+          case _vpiTchkSignedHold: return fun_->window->negative > 0;
           case _vpiTchkLimitSupplied: return fun_->limit_supplied_;
           case vpiLineNo: return lineno_;
           default: return vpiUndefined;
@@ -532,53 +560,17 @@ vpiHandle __vpiTchkSetupHold::vpi_handle(int code)
 
 void __vpiTchkSetupHold::vpi_get_delays(p_vpi_delay delays)
 {
-      if (!delays || delays->no_of_delays != 2 || !delays->da) return;
-      vvp_time64_t values[2] = {fun_->setup_limit_, fun_->hold_limit_};
-      for (unsigned idx = 0; idx < 2; idx += 1) {
-            delays->da[idx].type = delays->time_type;
-            if (delays->time_type == vpiScaledRealTime) {
-                  delays->da[idx].real = vpip_time_to_scaled_real(values[idx], scope_);
-            } else if (delays->time_type == vpiSimTime) {
-                  delays->da[idx].high = values[idx] >> 32;
-                  delays->da[idx].low = values[idx] & 0xffffffff;
-            }
-      }
+      get_combined_delays(*fun_->window, scope_, delays);
 }
 
 void __vpiTchkSetupHold::vpi_put_delays(p_vpi_delay delays)
 {
-      if (!delays || delays->no_of_delays != 2 || !delays->da ||
-          delays->mtm_flag || delays->append_flag || delays->pulsere_flag) return;
-      vvp_time64_t values[2];
-      for (unsigned idx = 0; idx < 2; idx += 1) {
-            if (delays->time_type == vpiScaledRealTime) {
-                  if (!vpip_tchk_delay_to_ticks(delays->da[idx].real, scope_, values[idx])) {
-                        vpi_printf("VPI ERROR: invalid SETUPHOLD %s limit\n",
-                                   idx == 0 ? "setup" : "hold");
-                        return;
-                  }
-            } else if (delays->time_type == vpiSimTime ||
-                       delays->time_type == _vpiTchkSignedHold) {
-                  values[idx] = ((vvp_time64_t) delays->da[idx].high << 32)
-                              | delays->da[idx].low;
-            } else return;
-      }
-      const bool signed_hold = delays->time_type == _vpiTchkSignedHold;
-      if (signed_hold) {
-            if (schedule_simtime() != 0 || values[0] < values[1] ||
-                fun_->signed_data_history_ ||
-                !vpip_tchk_signed_delay(fun_->delayed_data, fun_->delayed_reference,
-                                       values[1], values[0]))
-                  return;
-            fun_->signed_data_history_.reset(new std::deque<vvp_time64_t>);
-      } else if (fun_->signed_data_history_) {
-            vpi_printf("VPI ERROR: cannot overwrite a signed SETUPHOLD window\n");
-            return;
-      }
-      fun_->setup_limit_ = values[0];
-      fun_->hold_limit_ = values[1];
-      vpip_tchk_note_limit_update(fun_->limit_supplied_);
+      if (put_combined_delays(*fun_->window, scope_, delays))
+            vpip_tchk_note_limit_update(fun_->limit_supplied_);
+      else
+            vpi_printf("VPI ERROR: invalid or late SETUPHOLD limits\n");
 }
+
 
 /* vpiIntVal 0 disables violation reports (and notifier toggles) of a timing
  * check; any other value enables it again. A supplied limit re-enables it.

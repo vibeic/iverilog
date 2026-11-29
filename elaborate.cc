@@ -8269,13 +8269,6 @@ static bool timing_check_constant(Design*des, NetScope*scope, PExpr*expr,
 	    des->errors += 1;
 	    return false;
       }
-      if (value < 0.0) {
-            cerr << loc.get_fileline() << ": sorry: negative " << kind << " "
-                 << which << " in " << scope_path(scope) << " is not currently supported; using zero." << endl;
-            value = 0.0;
-      }
-      // The nonnegative VVP real grammar has no sign. IEEE negative zero
-      // is the same timing value as zero, so emit its canonical form.
       if (value == 0.0) value = 0.0;
       return true;
 }
@@ -9012,6 +9005,10 @@ static NetNet*combined_timing_condition(NetScope*scope, const PExpr*expr)
 static bool combined_timing_literal(const Design*des, const NetScope*scope,
                                     const PExpr*expr)
 {
+      if (const auto* unary = dynamic_cast<const PEUnary*>(expr)) {
+            if (unary->get_op() != '-') return false;
+            expr = unary->get_expr();
+      }
       double value;
       if (const PENumber*number = dynamic_cast<const PENumber*>(expr)) {
             const verinum&bits = number->value();
@@ -9022,7 +9019,7 @@ static bool combined_timing_literal(const Design*des, const NetScope*scope,
       } else {
             return false;
       }
-      return tchk_limit_representable(value,
+      return tchk_limit_representable(std::abs(value),
                   scope->time_unit() - scope->time_precision(),
                   scope->time_precision() - des->get_precision());
 }

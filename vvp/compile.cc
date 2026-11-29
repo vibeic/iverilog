@@ -21,6 +21,7 @@
 # include  "config.h"
 # include  "delay.h"
 # include  "tchk.h"
+# include <cmath>
 # include <map>
 # include <string>
 # include  "arith.h"
@@ -35,7 +36,6 @@
 # include  "vpi_priv.h"
 # include  "parse_misc.h"
 # include  "statistics.h"
-# include  "schedule.h"
 # include  <iostream>
 # include  <list>
 # include  <cstdlib>
@@ -943,6 +943,11 @@ void compile_compiletf(struct __vpiSysTaskCall*obj)
  */
 
 static std::map<std::string, vvp_net_t*> timing_streams;
+static std::vector<vvp_tchk_window*> timing_windows;
+
+struct timing_delay_resolution : vvp_gen_event_s {
+      void run_run() override { vpip_tchk_resolve_delays(timing_windows); }
+};
 
 static vvp_tchk_transport* timing_stream(const char* source)
 {
@@ -1001,6 +1006,8 @@ void compile_cleanup(void)
 
       compile_errors += nerrs;
       timing_streams.clear();
+      if (!timing_windows.empty())
+            schedule_generic(new timing_delay_resolution, 0, true, false, true);
 
       compile_inout_port_buffers_resolve();
 
@@ -2470,8 +2477,8 @@ void compile_tchk_recrem(unsigned file_idx, unsigned lineno,
       delete[] timecheck_condition;
       vvp_time64_t recovery_ticks, removal_ticks;
       if (!edges_valid || reference_condition_value > 2 || data_condition_value > 2
-          || !vpip_tchk_delay_to_ticks(recovery_limit, scope, recovery_ticks) ||
-          !vpip_tchk_delay_to_ticks(removal_limit, scope, removal_ticks)) {
+          || !vpip_tchk_delay_to_ticks(std::abs(recovery_limit), scope, recovery_ticks) ||
+          !vpip_tchk_delay_to_ticks(std::abs(removal_limit), scope, removal_ticks)) {
             yyerror("invalid RECREM edge or unrepresentable limits");
             free(reference.text);
             free(data.text);
@@ -2483,9 +2490,12 @@ void compile_tchk_recrem(unsigned file_idx, unsigned lineno,
             return;
       }
 
+      const bool negative_before = recovery_limit < 0 && recovery_ticks != 0;
+      const bool negative_after = removal_limit < 0 && removal_ticks != 0;
+      const int sign = negative_before ? -1 : negative_after ? 1 : 0;
       vvp_net_t* net = new vvp_net_t;
       vvp_fun_tchk_recrem* fun = new vvp_fun_tchk_recrem(
-            reference_edge, data_edge, recovery_ticks, removal_ticks,
+            reference_edge, data_edge,
             reference_condition_value == 0 ? 0 : 1,
             data_condition_value == 0 ? 0 : 1);
       net->fun = fun;
@@ -2493,8 +2503,17 @@ void compile_tchk_recrem(unsigned file_idx, unsigned lineno,
       obj->reference_condition_mode_ = reference_condition_value;
       obj->data_condition_mode_ = data_condition_value;
       fun->vpi_tchk = obj;
-      fun->delayed_reference = timing_stream(reference.text);
-      fun->delayed_data = timing_stream(data.text);
+      auto* delayed_ref = timing_stream(reference.text);
+      auto* delayed_data = timing_stream(data.text);
+      delayed_ref->output->link(vvp_net_ptr_t(net, 2));
+      delayed_data->output->link(vvp_net_ptr_t(net, 3));
+      fun->window.reset(new vvp_tchk_window(delayed_data, delayed_ref, recovery_ticks, removal_ticks));
+      if ((negative_before && negative_after) ||
+          !fun->window->set(recovery_ticks, removal_ticks, sign)) {
+            yyerror("invalid signed combined timing-check interval");
+            ++compile_errors;
+      }
+      timing_windows.push_back(fun->window.get());
       input_connect(net, 0, strdup(reference.text));
       input_connect(net, 1, strdup(data.text));
       compile_vpi_lookup(&obj->reference_, reference.text);
@@ -2544,8 +2563,8 @@ void compile_tchk_setuphold(unsigned file_idx, unsigned lineno,
       delete[] timecheck_condition;
       vvp_time64_t setup_ticks, hold_ticks;
       if (!edges_valid || reference_condition_value > 2 || data_condition_value > 2
-          || !vpip_tchk_delay_to_ticks(setup_limit, scope, setup_ticks) ||
-          !vpip_tchk_delay_to_ticks(hold_limit, scope, hold_ticks)) {
+          || !vpip_tchk_delay_to_ticks(std::abs(setup_limit), scope, setup_ticks) ||
+          !vpip_tchk_delay_to_ticks(std::abs(hold_limit), scope, hold_ticks)) {
             yyerror("invalid SETUPHOLD edge, condition mode or unrepresentable limit");
             free(reference.text);
             free(data.text);
@@ -2557,17 +2576,29 @@ void compile_tchk_setuphold(unsigned file_idx, unsigned lineno,
             return;
       }
 
+      const bool negative_before = setup_limit < 0 && setup_ticks != 0;
+      const bool negative_after = hold_limit < 0 && hold_ticks != 0;
+      const int sign = negative_before ? -1 : negative_after ? 1 : 0;
       vvp_net_t* net = new vvp_net_t;
       vvp_fun_tchk_setuphold* fun = new vvp_fun_tchk_setuphold(
-            reference_edge, data_edge, setup_ticks, hold_ticks,
+            reference_edge, data_edge,
             reference_condition_value != 0, data_condition_value != 0);
       net->fun = fun;
       __vpiTchkSetupHold* obj = new __vpiTchkSetupHold(scope, file_idx, lineno, fun);
       obj->reference_condition_mode_ = reference_condition_value;
       obj->data_condition_mode_ = data_condition_value;
       fun->vpi_tchk = obj;
-      fun->delayed_reference = timing_stream(reference.text);
-      fun->delayed_data = timing_stream(data.text);
+      auto* delayed_ref = timing_stream(reference.text);
+      auto* delayed_data = timing_stream(data.text);
+      delayed_ref->output->link(vvp_net_ptr_t(net, 2));
+      delayed_data->output->link(vvp_net_ptr_t(net, 3));
+      fun->window.reset(new vvp_tchk_window(delayed_ref, delayed_data, setup_ticks, hold_ticks));
+      if ((negative_before && negative_after) ||
+          !fun->window->set(setup_ticks, hold_ticks, sign)) {
+            yyerror("invalid signed combined timing-check interval");
+            ++compile_errors;
+      }
+      timing_windows.push_back(fun->window.get());
       input_connect(net, 0, strdup(reference.text));
       input_connect(net, 1, strdup(data.text));
       compile_vpi_lookup(&obj->reference_, reference.text);
