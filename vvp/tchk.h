@@ -185,6 +185,7 @@ class vvp_fun_tchk_setuphold : public vvp_net_fun_t {
       void process_events(bool reference_event, bool data_event,
                           bool stamp, bool check);
       void violation(vvp_time64_t now, bool setup, vvp_time64_t interval);
+      std::unique_ptr<std::deque<vvp_time64_t>> signed_data_history_;
       friend class __vpiTchkSetupHold;
 };
 

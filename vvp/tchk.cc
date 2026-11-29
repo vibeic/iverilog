@@ -590,6 +590,24 @@ void vvp_fun_tchk_setuphold::process_events(bool reference_event, bool data_even
                                           bool stamp, bool check)
 {
       vvp_time64_t now = schedule_simtime();
+      if (signed_data_history_) {
+            // A negative HOLD puts both endpoints before the reference edge.
+            // Keep all qualified edges in the window: an edge later than the
+            // hold cutoff must not mask an earlier edge that violated setup.
+            auto& history = *signed_data_history_;
+            while (!history.empty() && now - history.front() >= setup_limit_)
+                  history.pop_front();
+            if (data_event && stamp && (history.empty() || history.back() != now))
+                  history.push_back(now);
+            if (reference_event && check && !history.empty()) {
+                  record_timing_comparison(compared_);
+                  // The oldest surviving event is the farthest from reference.
+                  vvp_time64_t age = now - history.front();
+                  if (age > hold_limit_ && age < setup_limit_)
+                        violation(now, true, age);
+            }
+            return;
+      }
       if (reference_event && stamp) {
             reference_time_ = now;
             have_reference_ = true;

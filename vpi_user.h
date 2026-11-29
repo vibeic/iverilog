@@ -463,8 +463,8 @@ typedef struct t_vpi_delay  {
    declared notifier; vpi_put_value() with vpiScalarVal vpi0/vpi1 turns that
    off/on. The check still runs, prints and calls back. */
 #define _vpiTchkNotifierEnabled 0x100000b
-/* Internal SDF cross-mapping of a signed SETUPHOLD to a pair of standalone
-   checks. Both ticks are magnitudes: setup and the negative hold cutoff. */
+/* Internal signed SETUPHOLD annotation. Both ticks are magnitudes: setup
+   and the negative hold cutoff. */
 #define _vpiTchkSignedHold 0x100000c
 
 /* DELAY MODES */
