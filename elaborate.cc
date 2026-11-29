@@ -9055,11 +9055,12 @@ static bool combined_timing_bit(Design* des, NetScope* scope, const pform_name_t
 }
 
 static NetNet* combined_timing_signal(Design* des, NetScope* scope, const pform_name_t& name,
-                                     const LineInfo& loc, const char* kind, const char* role)
+                                     const LineInfo& loc, const char* kind, const char* role,
+                                     bool optional_conditions)
 {
       timing_check_bits_t bits;
       long index;
-      if (!combined_timing_bit(des, scope, name, loc, bits, index))
+      if (!optional_conditions || !combined_timing_bit(des, scope, name, loc, bits, index))
             return timing_check_signal(des, scope, name, loc, kind, false, role);
       // Keep the source spelling for SDF and use the same projection for
       // all checks and delayed terminals that name this bit.
@@ -9127,10 +9128,11 @@ void PRecRem::elaborate(Design*des, NetScope*scope) const
                 !timing_check_event(des, scope, *this, *data_event_, "$recrem",
                                     "data", data_edge, data_condition,
                                     data_condition_kind)) return;
+            const bool optional_conditions = timestamp_cond_ || timecheck_cond_;
             NetNet*reference = combined_timing_signal(des, scope, reference_event_->name,
-                                                      *this, "$recrem", "reference");
+                                                      *this, "$recrem", "reference", optional_conditions);
             NetNet*data = combined_timing_signal(des, scope, data_event_->name,
-                                                 *this, "$recrem", "data");
+                                                 *this, "$recrem", "data", optional_conditions);
             NetNet*notifier = notifier_ ? timing_check_signal(des, scope, *notifier_,
                                                              *this, "$recrem", true)
                                         : nullptr;
@@ -9182,10 +9184,11 @@ void PSetupHold::elaborate(Design*des, NetScope*scope) const
                 !timing_check_event(des, scope, *this, *data_event_, "$setuphold",
                                     "data", data_edge, data_condition,
                                     data_condition_kind)) return;
+            const bool optional_conditions = timestamp_cond_ || timecheck_cond_;
             NetNet*reference = combined_timing_signal(des, scope, reference_event_->name,
-                                                      *this, "$setuphold", "reference");
+                                                      *this, "$setuphold", "reference", optional_conditions);
             NetNet*data = combined_timing_signal(des, scope, data_event_->name,
-                                                 *this, "$setuphold", "data");
+                                                 *this, "$setuphold", "data", optional_conditions);
             NetNet*notifier = notifier_ ? timing_check_signal(des, scope, *notifier_,
                                                              *this, "$setuphold", true)
                                         : nullptr;
