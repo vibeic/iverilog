@@ -1,0 +1,2 @@
+Timing violation: $setuphold setup at 103 (module units), interval=3 limit=10, work/vlog95.v:66, scope=tb.u
+selected=1 escaped=0 escaped_c=0 other=0

@@ -204,11 +204,20 @@ static void save_net_constants(const ivl_scope_t scope, ivl_signal_t sig)
       }
 }
 
+/* Combined timing checks project a bit onto a named scalar for VVP and
+ * SDF. The separator cannot occur in a source Verilog identifier.
+ * Emit the original select in specify rather than declaring that scalar. */
+const char *timing_bit_select(ivl_signal_t sig)
+{
+      const char *separator = strchr(ivl_signal_basename(sig), ' ');
+      return separator && separator[1] == '[' ? separator : 0;
+}
+
 static void emit_net_def(ivl_scope_t scope, ivl_signal_t sig)
 {
       int msb, lsb;
       get_sig_msb_lsb(sig, &msb, &lsb);
-      if (ivl_signal_local(sig)) return;
+      if (ivl_signal_local(sig) || timing_bit_select(sig)) return;
       fprintf(vlog_out, "%*c", indent, ' ');
       if (ivl_signal_data_type(sig) == IVL_VT_REAL){
 	    fprintf(vlog_out, "wire ");
@@ -969,7 +978,19 @@ static void emit_simple_timing_event(ivl_signal_t signal, int edge)
 {
       if (edge == 1) fprintf(vlog_out, "posedge ");
       else if (edge == -1) fprintf(vlog_out, "negedge ");
-      emit_id(ivl_signal_basename(signal));
+      const char *name = ivl_signal_basename(signal);
+      const char *select = timing_bit_select(signal);
+      if (!select) {
+            emit_id(name);
+            return;
+      }
+      size_t length = select - name;
+      char *base = malloc(length + 1);
+      memcpy(base, name, length);
+      base[length] = '\0';
+      emit_id(base);
+      free(base);
+      fprintf(vlog_out, "%s", select + 1);
 }
 
 static void emit_setup_checks(ivl_scope_t scope)

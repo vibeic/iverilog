@@ -113,6 +113,7 @@ extern void emit_udp_list(void);
 extern void emit_sig_file_line(ivl_signal_t sig);
 
 extern void emit_id(const char *id);
+extern const char *timing_bit_select(ivl_signal_t sig);
 extern void emit_real_number(double value);
 extern void emit_number(const char *bits, unsigned nbits, unsigned is_signed,
                         const char *file, unsigned lineno);
