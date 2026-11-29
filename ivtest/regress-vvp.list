@@ -1702,6 +1702,7 @@ wild_cmp_delay			vvp_tests/wild_cmp_delay.json
 wreal				vvp_tests/wreal.json
 writemem-invalid		vvp_tests/writemem-invalid.json
 
+setuphold_sdf_selected_condition	vvp_tests/setuphold_sdf_selected_condition.json
 setuphold_sdf_signed_combined	vvp_tests/setuphold_sdf_signed_combined.json
 setuphold_sdf_signed_split	vvp_tests/setuphold_sdf_signed_split.json
 setuphold_sdf_signed_distinct_notifiers_prior_setup_disable_unsupplied	vvp_tests/setuphold_sdf_signed_distinct_notifiers_prior_setup_disable_unsupplied.json
