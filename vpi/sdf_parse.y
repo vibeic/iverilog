@@ -639,7 +639,7 @@ scalar_tchk_name
         if ($$) {
               size_t len = strlen($$);
               $$ = realloc($$, len + 32);
-              snprintf($$ + len, 32, "[%d]", $3);
+              snprintf($$ + len, 32, " [%d]", $3);
         }
       }
   ;

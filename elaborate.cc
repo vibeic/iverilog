@@ -9006,7 +9006,10 @@ static NetNet* combined_timing_condition(Design* des, NetScope* scope, PExpr* ex
       if (!timing_check_condition(scope, expr, true, signal, kind)) return nullptr;
       if (kind == IVL_TCHK_COND_BARE) return signal;
       std::unique_ptr<NetExpr> test(elab_and_eval(des, scope, expr, -1));
-      return test ? test->synthesize(des, scope, test.get()) : nullptr;
+      NetNet* result = test ? test->synthesize(des, scope, test.get()) : nullptr;
+      // VVP resolves timing qualifiers through their VPI signal handles.
+      if (result) result->local_flag(false);
+      return result;
 }
 
 static bool combined_timing_literal(Design*des, NetScope*scope,
@@ -9064,7 +9067,9 @@ static NetNet* combined_timing_signal(Design* des, NetScope* scope, const pform_
             return timing_check_signal(des, scope, name, loc, kind, false, role);
       // Keep the source spelling for SDF and use the same projection for
       // all checks and delayed terminals that name this bit.
-      const auto label = lex_strings.make(string(bits.sig->name()) + "[" + std::to_string(index) + "]");
+      // A space separates a selected bit from an escaped scalar such as
+      // \d[2], whose identifier can never include that separator.
+      const auto label = lex_strings.make(string(bits.sig->name()) + " [" + std::to_string(index) + "]");
       if (auto* existing = scope->find_signal(label)) return existing;
       auto* part = new NetPartSelect(bits.sig, bits.offset, 1, NetPartSelect::VP);
       part->set_line(loc);
@@ -9072,7 +9077,6 @@ static NetNet* combined_timing_signal(Design* des, NetScope* scope, const pform_
       auto* scalar = new NetNet(scope, label, NetNet::WIRE,
                                 new netvector_t(bits.sig->data_type(), 0, 0));
       scalar->set_line(loc);
-      scalar->local_flag(true);
       connect(part->pin(0), scalar->pin(0));
       return scalar;
 }

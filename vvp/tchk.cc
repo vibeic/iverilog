@@ -551,7 +551,9 @@ void vvp_fun_tchk_recrem::recv_vec4(vvp_net_ptr_t port,
       if (!window->usable || (window->shifted() && !window->before && !window->after)) return;
       unsigned index = port.port();
       const bool delayed = window->shifted();
-      if ((index >= 2) != delayed) return;
+      // Time-zero SDF can set the sign before the scheduler resolves the
+      // shared transports. Do not timestamp the raw inputs in that interval.
+      if ((window->negative && !delayed) || (index >= 2) != delayed) return;
       if (delayed) index -= 2;
       vvp_bit4_t next = value.value(0);
       __vpiSignal* reference = dynamic_cast<__vpiSignal*>(vpi_tchk->reference_);
@@ -668,7 +670,9 @@ void vvp_fun_tchk_setuphold::recv_vec4(vvp_net_ptr_t port,
       if (!window->usable || (window->shifted() && !window->before && !window->after)) return;
       unsigned index = port.port();
       const bool delayed = window->shifted();
-      if ((index >= 2) != delayed) return;
+      // Time-zero SDF can set the sign before the scheduler resolves the
+      // shared transports. Do not timestamp the raw inputs in that interval.
+      if ((window->negative && !delayed) || (index >= 2) != delayed) return;
       if (delayed) index -= 2;
       vvp_bit4_t next = value.value(0);
       __vpiSignal* reference = dynamic_cast<__vpiSignal*>(vpi_tchk->reference_);
