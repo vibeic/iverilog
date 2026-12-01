@@ -26,7 +26,10 @@
 # include "tchk_limit.h"
 # include <cmath>
 # include <cstdio>
+# include <cstdlib>
+# include <cstring>
 # include <map>
+# include <set>
 
 extern FILE* vpi_trace;
 
@@ -190,6 +193,11 @@ void vvp_fun_tchk_width::recv_vec4(vvp_net_ptr_t port,
       if (!timing_condition_satisfied(vpi_tchk->condition_, condition_reader_,
                                       condition_code_))
             return;
+      run(transition);
+}
+
+void vvp_fun_tchk_width::run(int transition)
+{
       if (transition == start_edge_) {
             opening_time_ = schedule_simtime();
             have_opening_ = true;
@@ -275,7 +283,11 @@ void vvp_fun_tchk_period::recv_vec4(vvp_net_ptr_t port,
           !timing_condition_satisfied(vpi_tchk->condition_, condition_reader_,
                                       condition_code_))
             return;
+      run();
+}
 
+void vvp_fun_tchk_period::run()
+{
       vvp_time64_t now = schedule_simtime();
       if (have_reference_) {
             if (enabled_) record_timing_comparison(compared_);
@@ -594,6 +606,139 @@ void vvp_fun_tchk_two_event::violation(vvp_time64_t now, vvp_time64_t interval)
                  vpi_get_str(vpiFullName, scope),
                  notifier_enabled_ ? "" : " (notifier off)");
       notify_timing_violation(vpi_tchk, vpi_tchk->notifier_, notifier_enabled_);
+}
+
+void vvp_fun_tchk_bundle::recv_vec4(vvp_net_ptr_t, const vvp_vector4_t& value,
+                                    vvp_context_t context)
+{
+      assert(value.size() == 1);
+      // A WIDTH or PERIOD check keeps only the previous value of its one
+      // input, which is this net, so one previous value serves them all.
+      int transition = edge(previous_, value.value(0));
+      previous_ = value.value(0);
+      for (member& cur : members) {
+            switch (cur.kind) {
+                case WIDTH:
+                case PERIOD:
+                  // As their recv_vec4(): an event they cannot act on has no
+                  // effect, and the condition is read before acting.
+                  if (transition == 0 || (transition != cur.edges[0] &&
+                                          transition != cur.edges[1]))
+                        break;
+                  if (!timing_condition_satisfied(cur.condition, cur.condition_reader,
+                                                  cur.condition_code))
+                        break;
+                  if (cur.kind == WIDTH)
+                        static_cast<vvp_fun_tchk_width*>(cur.fun)->run(transition);
+                  else
+                        static_cast<vvp_fun_tchk_period*>(cur.fun)->run();
+                  break;
+                case TWO_EVENT:
+                  // Keeps its own per-terminal history; a direct call.
+                  static_cast<vvp_fun_tchk_two_event*>(cur.fun)->vvp_fun_tchk_two_event::recv_vec4(
+                        vvp_net_ptr_t(cur.net, cur.port), value, context);
+                  break;
+            }
+      }
+}
+
+namespace {
+      struct tchk_input {
+            vvp_net_t* net;
+            unsigned port;
+            char* label;
+      };
+}
+static std::vector<tchk_input> tchk_inputs;
+
+void vpip_tchk_note_input(vvp_net_t* net, unsigned port, const char* label)
+{
+      tchk_inputs.push_back({net, port, strdup(label)});
+}
+
+// A member keeps nothing the bundle does not know: a WIDTH or PERIOD check
+// that has already seen a value (none has, before the simulation starts) is
+// left out.
+bool vvp_fun_tchk_bundle::make_member(vvp_net_ptr_t link, member& out)
+{
+      vvp_net_t* net = link.ptr();
+      out.port = link.port();
+      out.net = net;
+      out.fun = net->fun;
+      out.edges[0] = out.edges[1] = 0;
+      out.condition = nullptr;
+      out.condition_code = 0;
+      if (auto* width = dynamic_cast<vvp_fun_tchk_width*>(net->fun)) {
+            if (width->previous_ != BIT4_X) return false;
+            out.kind = WIDTH;
+            out.edges[0] = width->start_edge_;
+            out.edges[1] = width->close_edge_;
+            out.condition = width->vpi_tchk->condition_;
+            out.condition_code = width->condition_code_;
+      } else if (auto* period = dynamic_cast<vvp_fun_tchk_period*>(net->fun)) {
+            if (period->previous_ != BIT4_X) return false;
+            out.kind = PERIOD;
+            out.edges[0] = out.edges[1] = period->reference_edge_;
+            out.condition = period->vpi_tchk->condition_;
+            out.condition_code = period->condition_code_;
+      } else if (dynamic_cast<vvp_fun_tchk_two_event*>(net->fun)) {
+            out.kind = TWO_EVENT;
+      } else {
+            return false;
+      }
+      return true;
+}
+
+void vpip_tchk_bundle_inputs()
+{
+      std::vector<tchk_input> inputs;
+      inputs.swap(tchk_inputs);
+      // Without VPI_TRACE every condition read is invisible, so skipping a
+      // read that cannot change the outcome is unobservable. With it, keep
+      // the per-check functors and their reads.
+      if (!vpi_trace) {
+            std::set<std::pair<vvp_net_t*, unsigned>> candidates;
+            std::vector<vvp_net_t*> sources;
+            std::set<vvp_net_t*> seen;
+            for (const tchk_input& cur : inputs) {
+                  candidates.insert({cur.net, cur.port});
+                  vvp_net_t* source = vvp_net_lookup(cur.label);
+                  if (source && seen.insert(source).second)
+                        sources.push_back(source);
+            }
+            // Replace each run of two or more adjacent checks in a fanout
+            // list by one bundle at the place of the run.
+            std::vector<vvp_fun_tchk_bundle::member> run;
+            for (vvp_net_t* source : sources) {
+                  vvp_net_ptr_t* link = &source->out_;
+                  while (vvp_net_t* first = link->ptr()) {
+                        run.clear();
+                        vvp_net_ptr_t after = *link;
+                        while (after.ptr() && candidates.count({after.ptr(), after.port()})) {
+                              run.emplace_back();
+                              if (!vvp_fun_tchk_bundle::make_member(after, run.back())) {
+                                    run.pop_back();
+                                    break;
+                              }
+                              after = after.ptr()->port[after.port()];
+                        }
+                        if (run.size() < 2) {
+                              link = &first->port[link->port()];
+                              continue;
+                        }
+                        for (const auto& cur : run)
+                              cur.net->port[cur.port] = vvp_net_ptr_t(nullptr, 0);
+                        auto* bundle = new vvp_fun_tchk_bundle;
+                        bundle->members.swap(run);
+                        vvp_net_t* net = new vvp_net_t;
+                        net->fun = bundle;
+                        net->port[0] = after;
+                        *link = vvp_net_ptr_t(net, 0);
+                        link = &net->port[0];
+                  }
+            }
+      }
+      for (tchk_input& cur : inputs) free(cur.label);
 }
 
 

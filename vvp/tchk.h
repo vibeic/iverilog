@@ -73,6 +73,8 @@ class vvp_fun_tchk_width : public vvp_net_fun_t {
                          vvp_time64_t threshold, unsigned condition_code);
       void recv_vec4(vvp_net_ptr_t port, const vvp_vector4_t& value,
                      vvp_context_t) override;
+      // The event after its condition qualified it (see the check bundle).
+      void run(int transition);
       __vpiTchkWidth* vpi_tchk;
 
     private:
@@ -95,6 +97,7 @@ class vvp_fun_tchk_width : public vvp_net_fun_t {
       vvp_tchk_scalar condition_reader_;
       void violation(vvp_time64_t now, vvp_time64_t width);
       friend class __vpiTchkWidth;
+      friend class vvp_fun_tchk_bundle;
 };
 
 class vvp_fun_tchk_period : public vvp_net_fun_t {
@@ -103,6 +106,8 @@ class vvp_fun_tchk_period : public vvp_net_fun_t {
                           unsigned condition_code);
       void recv_vec4(vvp_net_ptr_t port, const vvp_vector4_t& value,
                      vvp_context_t) override;
+      // A reference edge after its condition qualified it.
+      void run();
       __vpiTchkPeriod* vpi_tchk;
 
     private:
@@ -123,6 +128,7 @@ class vvp_fun_tchk_period : public vvp_net_fun_t {
       vvp_tchk_scalar condition_reader_;
       void violation(vvp_time64_t now, vvp_time64_t period);
       friend class __vpiTchkPeriod;
+      friend class vvp_fun_tchk_bundle;
 };
 
 /* Standalone SETUP/HOLD and RECOVERY/REMOVAL share terminal/limit storage.
@@ -164,6 +170,44 @@ class vvp_fun_tchk_two_event : public vvp_net_fun_t {
       void violation(vvp_time64_t now, vvp_time64_t interval);
       friend class __vpiTchkTwoEvent;
 };
+
+/* Standalone WIDTH, PERIOD and SETUP/HOLD/RECOVERY/REMOVAL checks that sit
+ * next to each other in the fanout list of one net are replaced there by one
+ * bundle, which delivers each value to them in the same order. A library cell
+ * declares tens of such checks on its clock, most under conditions that are
+ * false at any one time; the bundle walks one compact list instead of a
+ * functor per check, computes the shared edge once, and reads a WIDTH or
+ * PERIOD condition only for an edge that check can act on. Every check is
+ * still called, in its own order, for every event it can act on. */
+class vvp_fun_tchk_bundle : public vvp_net_fun_t {
+    public:
+      enum kind_t { WIDTH, PERIOD, TWO_EVENT };
+      struct member {
+            kind_t kind;
+            unsigned port;
+            vvp_net_t* net;
+            vvp_net_fun_t* fun;
+            // The transitions a WIDTH or PERIOD check acts on.
+            int edges[2];
+            vpiHandle condition;
+            unsigned condition_code;
+            vvp_tchk_scalar condition_reader;
+      };
+      void recv_vec4(vvp_net_ptr_t port, const vvp_vector4_t& value,
+                     vvp_context_t context) override;
+      std::vector<member> members;
+      // Describe the check at link; false if the bundle cannot take it.
+      static bool make_member(vvp_net_ptr_t link, member& out);
+
+    private:
+      // Every member's previous value of the shared net.
+      vvp_bit4_t previous_ = BIT4_X;
+};
+
+// Called when a standalone check input is connected to a net label.
+void vpip_tchk_note_input(vvp_net_t* net, unsigned port, const char* label);
+// Called when the links are resolved, before the symbol tables are deleted.
+void vpip_tchk_bundle_inputs();
 
 // Named delay outputs share a transport stream for each raw scalar source.
 // Rising (index 0) and falling (index 1) transitions have separate delays.
