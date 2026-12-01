@@ -25,7 +25,10 @@
 # include "vvp_net_sig.h"
 # include "tchk_limit.h"
 # include <cmath>
+# include <cstdio>
 # include <map>
+
+extern FILE* vpi_trace;
 
 static unsigned checks_built = 0;
 static unsigned checks_executed = 0;
@@ -105,20 +108,64 @@ bool vpip_tchk_delay_to_ticks(double value, const __vpiScope* scope,
       return true;
 }
 
+int vvp_tchk_scalar::read(vpiHandle handle)
+{
+      if (handle != handle_) {
+            handle_ = handle;
+            signal_ = dynamic_cast<__vpiSignal*>(handle);
+            node_ = nullptr;
+      }
+      if (!signal_ || vpi_trace) {
+            s_vpi_value value;
+            value.format = vpiScalarVal;
+            vpi_get_value(handle, &value);
+            return value.value.scalar;
+      }
+      if (signal_->node != node_) {
+            node_ = signal_->node;
+            value_ = dynamic_cast<const vvp_signal_value*>(node_->fil);
+            assert(value_);
+      }
+      // As format_vpiScalarVal() for bit 0 of the signal.
+      if (value_->value_size() == 0) return vpiX;
+      switch (value_->value(0)) {
+          case BIT4_0: return vpi0;
+          case BIT4_1: return vpi1;
+          case BIT4_Z: return vpiZ;
+          case BIT4_X: break;
+      }
+      vvp_scalar_t strength = value_->scalar_value(0);
+      if (strength.strength0() == 1) return vpiH;
+      if (strength.strength1() == 1) return vpiL;
+      return vpiX;
+}
+
+// The terminals are deferred VPI lookups, complete before any event reaches a
+// check. Report whether both name one node.
+template <class T> static bool terminals_alias(const T* tchk,
+                                               vvp_tchk_terminals& terminals)
+{
+      if (!terminals.reference) {
+            terminals.reference = dynamic_cast<__vpiSignal*>(tchk->reference_);
+            terminals.data = dynamic_cast<__vpiSignal*>(tchk->data_);
+            assert(terminals.reference && terminals.data);
+      }
+      return terminals.reference->node == terminals.data->node;
+}
+
 // Sample the current scalar directly at a physical reference delivery. A
 // separately cached condition input would depend on fanout delivery order when
 // the condition aliases the reference, and condition changes are not events.
-static bool timing_condition_satisfied(vpiHandle condition, unsigned code)
+static bool timing_condition_satisfied(vpiHandle condition,
+                                       vvp_tchk_scalar& reader, unsigned code)
 {
       if (!condition) return true;
-      s_vpi_value value;
-      value.format = vpiScalarVal;
-      vpi_get_value(condition, &value);
+      int scalar = reader.read(condition);
       // Codes 2 and 3 also admit X/Z. Against a known bit, case inequality
       // is true for X/Z, and a logical comparison yields X and qualifies.
-      if (code >= 2 && (value.value.scalar == vpiX || value.value.scalar == vpiZ))
+      if (code >= 2 && (scalar == vpiX || scalar == vpiZ))
             return true;
-      return value.value.scalar == ((code & 1) ? vpi1 : vpi0);
+      return scalar == ((code & 1) ? vpi1 : vpi0);
 }
 
 vvp_fun_tchk_width::vvp_fun_tchk_width(int start_edge,
@@ -140,7 +187,8 @@ void vvp_fun_tchk_width::recv_vec4(vvp_net_ptr_t port,
       assert(port.port() == 0 && value.size() == 1);
       int transition = edge(previous_, value.value(0));
       previous_ = value.value(0);
-      if (!timing_condition_satisfied(vpi_tchk->condition_, condition_code_))
+      if (!timing_condition_satisfied(vpi_tchk->condition_, condition_reader_,
+                                      condition_code_))
             return;
       if (transition == start_edge_) {
             opening_time_ = schedule_simtime();
@@ -224,7 +272,8 @@ void vvp_fun_tchk_period::recv_vec4(vvp_net_ptr_t port,
       int transition = edge(previous_, value.value(0));
       previous_ = value.value(0);
       if (transition != reference_edge_ ||
-          !timing_condition_satisfied(vpi_tchk->condition_, condition_code_))
+          !timing_condition_satisfied(vpi_tchk->condition_, condition_reader_,
+                                      condition_code_))
             return;
 
       vvp_time64_t now = schedule_simtime();
@@ -275,23 +324,22 @@ vvp_fun_tchk_two_event::vvp_fun_tchk_two_event(int kind, int reference_edge,
 // Qualifiers do not have event inputs. Read the scalar at the physical event,
 // avoiding a separately cached condition whose value would depend on fanout
 // order when the qualifier aliases a terminal.
-static bool two_event_condition_satisfied(vpiHandle condition, unsigned wanted)
+static bool two_event_condition_satisfied(vpiHandle condition,
+                                          vvp_tchk_scalar& reader, unsigned wanted)
 {
       if (!condition) return true;
-      s_vpi_value value;
-      value.format = vpiScalarVal;
-      vpi_get_value(condition, &value);
-      return value.value.scalar == (wanted ? vpi1 : vpi0);
+      return reader.read(condition) == (wanted ? vpi1 : vpi0);
 }
 
 // A combined check's timestamp condition gates the events that start a window
 // and its timecheck condition the events that compare against one. Sample both
 // at the physical event, as for the event qualifiers.
-template <class T> static void combined_conditions(const T* tchk, bool& stamp,
-                                                   bool& check)
+template <class T> static void combined_conditions(const T* tchk,
+                                                   vvp_tchk_scalar* readers,
+                                                   bool& stamp, bool& check)
 {
-      stamp = two_event_condition_satisfied(tchk->timestamp_condition_, 1);
-      check = two_event_condition_satisfied(tchk->timecheck_condition_, 1);
+      stamp = two_event_condition_satisfied(tchk->timestamp_condition_, readers[2], 1);
+      check = two_event_condition_satisfied(tchk->timecheck_condition_, readers[3], 1);
 }
 
 const char* vvp_fun_tchk_two_event::name() const
@@ -454,22 +502,21 @@ void vvp_fun_tchk_two_event::recv_vec4(vvp_net_ptr_t port,
       assert(port.port() < 2 && value.size() == 1 && vpi_tchk);
       unsigned index = port.port();
       vvp_bit4_t next = value.value(0);
-      __vpiSignal* reference = dynamic_cast<__vpiSignal*>(vpi_tchk->reference_);
-      __vpiSignal* data = dynamic_cast<__vpiSignal*>(vpi_tchk->data_);
-      assert(reference && data);
 
       // If both terminals name the same signal, one physical delivery supplies
       // both roles. Do not let the duplicate fanout callbacks choose their order.
-      if (reference->node == data->node) {
+      if (terminals_alias(vpi_tchk, terminals_)) {
             if (index != 0) return;
             bool ref_event = tchk_event_matches(reference_edge_, previous_[0], next);
             bool data_event = tchk_event_matches(data_edge_, previous_[0], next);
             previous_[0] = previous_[1] = next;
             // Sample both roles before a comparison can change a notifier.
             ref_event = ref_event && two_event_condition_satisfied(
-                  vpi_tchk->reference_condition_, condition_values_[0]);
+                  vpi_tchk->reference_condition_, condition_readers_[0],
+                  condition_values_[0]);
             data_event = data_event && two_event_condition_satisfied(
-                  vpi_tchk->data_condition_, condition_values_[1]);
+                  vpi_tchk->data_condition_, condition_readers_[1],
+                  condition_values_[1]);
             process_events(ref_event, data_event);
             return;
       }
@@ -480,6 +527,7 @@ void vvp_fun_tchk_two_event::recv_vec4(vvp_net_ptr_t port,
       vpiHandle condition = index == 0 ? vpi_tchk->reference_condition_
                                       : vpi_tchk->data_condition_;
       matched = matched && two_event_condition_satisfied(condition,
+                                                         condition_readers_[index],
                                                          condition_values_[index]);
       if (matched) process_events(index == 0, index == 1);
 }
@@ -584,13 +632,10 @@ void vvp_fun_tchk_recrem::recv_vec4(vvp_net_ptr_t port,
       }
       if (delayed) index -= 2;
       vvp_bit4_t next = value.value(0);
-      __vpiSignal* reference = dynamic_cast<__vpiSignal*>(vpi_tchk->reference_);
-      __vpiSignal* data = dynamic_cast<__vpiSignal*>(vpi_tchk->data_);
-      assert(reference && data);
 
       // As in the standalone checks, aliases name one physical delivery.
       // Combine both roles before notifying, not two duplicate fanout visits.
-      if (reference->node == data->node) {
+      if (terminals_alias(vpi_tchk, terminals_)) {
             if (index != 0) return;
             bool ref_event = tchk_event_matches(reference_edge_, previous_[0], next);
             bool data_event = tchk_event_matches(data_edge_, previous_[0], next);
@@ -598,11 +643,13 @@ void vvp_fun_tchk_recrem::recv_vec4(vvp_net_ptr_t port,
             previous_[0] = previous_[1] = next;
             // Sample both roles before a comparison can change a notifier.
             ref_event = ref_event && two_event_condition_satisfied(
-                  vpi_tchk->reference_condition_, condition_values_[0]);
+                  vpi_tchk->reference_condition_, condition_readers_[0],
+                  condition_values_[0]);
             data_event = data_event && two_event_condition_satisfied(
-                  vpi_tchk->data_condition_, condition_values_[1]);
+                  vpi_tchk->data_condition_, condition_readers_[1],
+                  condition_values_[1]);
             bool stamp, check;
-            combined_conditions(vpi_tchk, stamp, check);
+            combined_conditions(vpi_tchk, condition_readers_, stamp, check);
             process_events(ref_event, data_event, stamp, check, shift_index);
             return;
       }
@@ -614,10 +661,11 @@ void vvp_fun_tchk_recrem::recv_vec4(vvp_net_ptr_t port,
       vpiHandle condition = index == 0 ? vpi_tchk->reference_condition_
                                       : vpi_tchk->data_condition_;
       matched = matched && two_event_condition_satisfied(condition,
+                                                         condition_readers_[index],
                                                          condition_values_[index]);
       if (!matched) return;
       bool stamp, check;
-      combined_conditions(vpi_tchk, stamp, check);
+      combined_conditions(vpi_tchk, condition_readers_, stamp, check);
       process_events(index == 0, index == 1, stamp, check, shift_index);
 }
 
@@ -719,13 +767,10 @@ void vvp_fun_tchk_setuphold::recv_vec4(vvp_net_ptr_t port,
       }
       if (delayed) index -= 2;
       vvp_bit4_t next = value.value(0);
-      __vpiSignal* reference = dynamic_cast<__vpiSignal*>(vpi_tchk->reference_);
-      __vpiSignal* data = dynamic_cast<__vpiSignal*>(vpi_tchk->data_);
-      assert(reference && data);
 
       // As in the standalone checks, aliases name one physical delivery.
       // Combine both roles before notifying, not two duplicate fanout visits.
-      if (reference->node == data->node) {
+      if (terminals_alias(vpi_tchk, terminals_)) {
             if (index != 0) return;
             bool ref_event = tchk_event_matches(reference_edge_, previous_[0], next);
             bool data_event = tchk_event_matches(data_edge_, previous_[0], next);
@@ -733,11 +778,13 @@ void vvp_fun_tchk_setuphold::recv_vec4(vvp_net_ptr_t port,
             previous_[0] = previous_[1] = next;
             // Sample both roles before a comparison can change a notifier.
             ref_event = ref_event && two_event_condition_satisfied(
-                  vpi_tchk->reference_condition_, condition_values_[0]);
+                  vpi_tchk->reference_condition_, condition_readers_[0],
+                  condition_values_[0]);
             data_event = data_event && two_event_condition_satisfied(
-                  vpi_tchk->data_condition_, condition_values_[1]);
+                  vpi_tchk->data_condition_, condition_readers_[1],
+                  condition_values_[1]);
             bool stamp, check;
-            combined_conditions(vpi_tchk, stamp, check);
+            combined_conditions(vpi_tchk, condition_readers_, stamp, check);
             process_events(ref_event, data_event, stamp, check, shift_index);
             return;
       }
@@ -749,10 +796,11 @@ void vvp_fun_tchk_setuphold::recv_vec4(vvp_net_ptr_t port,
       vpiHandle condition = index == 0 ? vpi_tchk->reference_condition_
                                       : vpi_tchk->data_condition_;
       matched = matched && two_event_condition_satisfied(condition,
+                                                         condition_readers_[index],
                                                          condition_values_[index]);
       if (!matched) return;
       bool stamp, check;
-      combined_conditions(vpi_tchk, stamp, check);
+      combined_conditions(vpi_tchk, condition_readers_, stamp, check);
       process_events(index == 0, index == 1, stamp, check, shift_index);
 }
 
