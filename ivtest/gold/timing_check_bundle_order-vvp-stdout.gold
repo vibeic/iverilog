@@ -1,0 +1,29 @@
+Timing violation: $recovery at 6.5 (module units), interval=1.5 limit=3, ivltests/timing_check_bundle_order.v:29, scope=tb.u
+6.500 notifier 1
+Timing violation: $period at 17.5 (module units), period=6 limit=12, ivltests/timing_check_bundle_order.v:28, scope=tb.u
+Timing violation: $width at 17.5 (module units), width=1 limit=4 threshold=0, ivltests/timing_check_bundle_order.v:19, scope=tb.u
+17.500 notifier 1
+Timing violation: $period at 18.5 (module units), period=2 limit=10, ivltests/timing_check_bundle_order.v:25, scope=tb.u
+Timing violation: $width at 18.5 (module units), width=1 limit=4 threshold=0, ivltests/timing_check_bundle_order.v:20, scope=tb.u
+18.500 notifier 1
+Timing violation: $period at 20.5 (module units), period=3 limit=12, ivltests/timing_check_bundle_order.v:28, scope=tb.u
+Timing violation: $width at 20.5 (module units), width=2 limit=4 threshold=0, ivltests/timing_check_bundle_order.v:19, scope=tb.u
+20.500 notifier 1
+Timing violation: $period at 26.5 (module units), period=8 limit=10, ivltests/timing_check_bundle_order.v:25, scope=tb.u
+26.500 notifier 0
+Timing violation: $width at 34.5 (module units), width=3 limit=6 threshold=0, ivltests/timing_check_bundle_order.v:24, scope=tb.u
+34.500 notifier 1
+Timing violation: $hold at 35 (module units), interval=0.5 limit=1, ivltests/timing_check_bundle_order.v:27, scope=tb.u
+35.000 notifier 0
+Timing violation: $recovery at 63.5 (module units), interval=1 limit=3, ivltests/timing_check_bundle_order.v:29, scope=tb.u
+Timing violation: $width at 63.5 (module units), width=3.5 limit=4 threshold=0, ivltests/timing_check_bundle_order.v:20, scope=tb.u
+63.500 notifier 0
+Timing violation: $period at 65.5 (module units), period=5.5 limit=12, ivltests/timing_check_bundle_order.v:28, scope=tb.u
+Timing violation: $width at 65.5 (module units), width=2 limit=4 threshold=0, ivltests/timing_check_bundle_order.v:19, scope=tb.u
+65.500 notifier 0
+Timing violation: $period at 66.5 (module units), period=3 limit=10, ivltests/timing_check_bundle_order.v:25, scope=tb.u
+Timing violation: $width at 66.5 (module units), width=1 limit=4 threshold=0, ivltests/timing_check_bundle_order.v:20, scope=tb.u
+66.500 notifier 0
+Timing violation: $period at 67.5 (module units), period=2 limit=12, ivltests/timing_check_bundle_order.v:28, scope=tb.u
+67.500 notifier 1
+78.500 done Q=0 n=1

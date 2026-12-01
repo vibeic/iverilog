@@ -1,0 +1,70 @@
+Timing violation: $width at 2 (module units), width=2 limit=5 threshold=0, ivltests/timing_check_bundle_reentry.v:15, scope=tb.u
+callback 1 at 2 drives 0
+2 notifier 1
+Timing violation: $period at 6 (module units), period=4 limit=9, ivltests/timing_check_bundle_reentry.v:18, scope=tb.u
+callback 2 at 6
+Timing violation: $period at 6 (module units), period=4 limit=20, ivltests/timing_check_bundle_reentry.v:14, scope=tb.u
+callback 3 at 6 drives 3
+Timing violation: $period at 6 (module units), period=4 limit=20, ivltests/timing_check_bundle_reentry.v:16, scope=tb.u
+callback 4 at 6
+Timing violation: $width at 6 (module units), width=4 limit=5 threshold=0, ivltests/timing_check_bundle_reentry.v:15, scope=tb.u
+callback 5 at 6 drives 0
+Timing violation: $period at 6 (module units), period=0 limit=20, ivltests/timing_check_bundle_reentry.v:16, scope=tb.u
+callback 6 at 6
+Timing violation: $width at 6 (module units), width=4 limit=5 threshold=0, ivltests/timing_check_bundle_reentry.v:13, scope=tb.u
+callback 7 at 6
+6 notifier 1
+Timing violation: $period at 10 (module units), period=4 limit=9, ivltests/timing_check_bundle_reentry.v:18, scope=tb.u
+callback 8 at 10
+Timing violation: $period at 10 (module units), period=4 limit=20, ivltests/timing_check_bundle_reentry.v:14, scope=tb.u
+callback 9 at 10
+10 notifier 1
+Timing violation: $period at 12 (module units), period=6 limit=20, ivltests/timing_check_bundle_reentry.v:16, scope=tb.u
+callback 10 at 12
+12 notifier 0
+Timing violation: $period at 14 (module units), period=4 limit=9, ivltests/timing_check_bundle_reentry.v:18, scope=tb.u
+callback 11 at 14
+Timing violation: $period at 14 (module units), period=4 limit=20, ivltests/timing_check_bundle_reentry.v:14, scope=tb.u
+callback 12 at 14
+Timing violation: $width at 14 (module units), width=2 limit=5 threshold=0, ivltests/timing_check_bundle_reentry.v:15, scope=tb.u
+callback 13 at 14
+14 notifier 1
+Timing violation: $period at 16 (module units), period=4 limit=20, ivltests/timing_check_bundle_reentry.v:16, scope=tb.u
+callback 14 at 16
+Timing violation: $width at 16 (module units), width=2 limit=3 threshold=0, ivltests/timing_check_bundle_reentry.v:17, scope=tb.u
+callback 15 at 16
+Timing violation: $width at 16 (module units), width=2 limit=5 threshold=0, ivltests/timing_check_bundle_reentry.v:13, scope=tb.u
+callback 16 at 16
+16 notifier 0
+Timing violation: $period at 18 (module units), period=4 limit=9, ivltests/timing_check_bundle_reentry.v:18, scope=tb.u
+callback 17 at 18
+Timing violation: $period at 18 (module units), period=4 limit=20, ivltests/timing_check_bundle_reentry.v:14, scope=tb.u
+callback 18 at 18
+Timing violation: $width at 18 (module units), width=2 limit=5 threshold=0, ivltests/timing_check_bundle_reentry.v:15, scope=tb.u
+callback 19 at 18
+18 notifier 1
+Timing violation: $period at 20 (module units), period=4 limit=20, ivltests/timing_check_bundle_reentry.v:16, scope=tb.u
+callback 20 at 20
+Timing violation: $width at 20 (module units), width=2 limit=3 threshold=0, ivltests/timing_check_bundle_reentry.v:17, scope=tb.u
+callback 21 at 20
+Timing violation: $width at 20 (module units), width=2 limit=5 threshold=0, ivltests/timing_check_bundle_reentry.v:13, scope=tb.u
+callback 22 at 20
+20 notifier 0
+Timing violation: $period at 22 (module units), period=4 limit=9, ivltests/timing_check_bundle_reentry.v:18, scope=tb.u
+callback 23 at 22
+Timing violation: $period at 22 (module units), period=4 limit=20, ivltests/timing_check_bundle_reentry.v:14, scope=tb.u
+callback 24 at 22
+Timing violation: $width at 22 (module units), width=2 limit=5 threshold=0, ivltests/timing_check_bundle_reentry.v:15, scope=tb.u
+callback 25 at 22
+22 notifier 1
+Timing violation: $period at 24 (module units), period=4 limit=20, ivltests/timing_check_bundle_reentry.v:16, scope=tb.u
+callback 26 at 24
+Timing violation: $width at 24 (module units), width=2 limit=3 threshold=0, ivltests/timing_check_bundle_reentry.v:17, scope=tb.u
+callback 27 at 24
+Timing violation: $width at 24 (module units), width=2 limit=5 threshold=0, ivltests/timing_check_bundle_reentry.v:13, scope=tb.u
+callback 28 at 24
+24 notifier 0
+Timing violation: $period at 34 (module units), period=12 limit=20, ivltests/timing_check_bundle_reentry.v:14, scope=tb.u
+callback 29 at 34
+34 notifier 1
+64 done n=1

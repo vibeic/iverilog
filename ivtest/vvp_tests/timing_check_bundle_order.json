@@ -1,0 +1,6 @@
+{
+    "type": "normal",
+    "source": "timing_check_bundle_order.v",
+    "gold": "timing_check_bundle_order",
+    "iverilog-args": ["-g2012", "-gspecify", "-s", "tb"]
+}
