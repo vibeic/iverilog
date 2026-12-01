@@ -176,9 +176,9 @@ class vvp_fun_tchk_two_event : public vvp_net_fun_t {
  * bundle, which delivers each value to them in the same order. A library cell
  * declares tens of such checks on its clock, most under conditions that are
  * false at any one time; the bundle walks one compact list instead of a
- * functor per check, computes the shared edge once, and reads a WIDTH or
- * PERIOD condition only for an edge that check can act on. Every check is
- * still called, in its own order, for every event it can act on. */
+ * functor per check and reads a WIDTH or PERIOD condition only for an edge
+ * that check can act on. Every check is still called, in its own order, for
+ * every event it can act on. */
 class vvp_fun_tchk_bundle : public vvp_net_fun_t {
     public:
       enum kind_t { WIDTH, PERIOD, TWO_EVENT };
@@ -187,8 +187,10 @@ class vvp_fun_tchk_bundle : public vvp_net_fun_t {
             unsigned port;
             vvp_net_t* net;
             vvp_net_fun_t* fun;
-            // The transitions a WIDTH or PERIOD check acts on.
+            // The transitions a WIDTH or PERIOD check acts on, and the
+            // previous value of its one input, kept here for it.
             int edges[2];
+            vvp_bit4_t previous;
             vpiHandle condition;
             unsigned condition_code;
             vvp_tchk_scalar condition_reader;
@@ -198,10 +200,6 @@ class vvp_fun_tchk_bundle : public vvp_net_fun_t {
       std::vector<member> members;
       // Describe the check at link; false if the bundle cannot take it.
       static bool make_member(vvp_net_ptr_t link, member& out);
-
-    private:
-      // Every member's previous value of the shared net.
-      vvp_bit4_t previous_ = BIT4_X;
 };
 
 // Called when a standalone check input is connected to a net label.

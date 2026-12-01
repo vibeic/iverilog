@@ -1,0 +1,7 @@
+{
+    "type": "normal",
+    "source": "timing_check_bundle_reentry.v",
+    "gold": "timing_check_bundle_reentry",
+    "iverilog-args": ["-g2012", "-gspecify", "-s", "tb"],
+    "vpi-sources": ["vpi/tchk_bundle_reentry.c"]
+}

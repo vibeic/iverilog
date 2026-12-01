@@ -612,14 +612,23 @@ void vvp_fun_tchk_bundle::recv_vec4(vvp_net_ptr_t, const vvp_vector4_t& value,
                                     vvp_context_t context)
 {
       assert(value.size() == 1);
-      // A WIDTH or PERIOD check keeps only the previous value of its one
-      // input, which is this net, so one previous value serves them all.
-      int transition = edge(previous_, value.value(0));
-      previous_ = value.value(0);
+      const vvp_bit4_t next = value.value(0);
+      // Each WIDTH or PERIOD member keeps its own previous value: a
+      // cbTchkViolation callback that drives this net re-enters here while
+      // later members have not seen the outer value yet. The members
+      // normally agree, so the edge is computed once while they do.
+      vvp_bit4_t edge_from = BIT4_X;
+      int edge_value = edge(edge_from, next);
       for (member& cur : members) {
             switch (cur.kind) {
                 case WIDTH:
-                case PERIOD:
+                case PERIOD: {
+                  if (cur.previous != edge_from) {
+                        edge_from = cur.previous;
+                        edge_value = edge(edge_from, next);
+                  }
+                  const int transition = edge_value;
+                  cur.previous = next;
                   // As their recv_vec4(): an event they cannot act on has no
                   // effect, and the condition is read before acting.
                   if (transition == 0 || (transition != cur.edges[0] &&
@@ -633,6 +642,7 @@ void vvp_fun_tchk_bundle::recv_vec4(vvp_net_ptr_t, const vvp_vector4_t& value,
                   else
                         static_cast<vvp_fun_tchk_period*>(cur.fun)->run();
                   break;
+                }
                 case TWO_EVENT:
                   // Keeps its own per-terminal history; a direct call.
                   static_cast<vvp_fun_tchk_two_event*>(cur.fun)->vvp_fun_tchk_two_event::recv_vec4(
@@ -656,9 +666,7 @@ void vpip_tchk_note_input(vvp_net_t* net, unsigned port, const char* label)
       tchk_inputs.push_back({net, port, strdup(label)});
 }
 
-// A member keeps nothing the bundle does not know: a WIDTH or PERIOD check
-// that has already seen a value (none has, before the simulation starts) is
-// left out.
+// A WIDTH or PERIOD member's previous value moves into the bundle with it.
 bool vvp_fun_tchk_bundle::make_member(vvp_net_ptr_t link, member& out)
 {
       vvp_net_t* net = link.ptr();
@@ -666,18 +674,19 @@ bool vvp_fun_tchk_bundle::make_member(vvp_net_ptr_t link, member& out)
       out.net = net;
       out.fun = net->fun;
       out.edges[0] = out.edges[1] = 0;
+      out.previous = BIT4_X;
       out.condition = nullptr;
       out.condition_code = 0;
       if (auto* width = dynamic_cast<vvp_fun_tchk_width*>(net->fun)) {
-            if (width->previous_ != BIT4_X) return false;
             out.kind = WIDTH;
+            out.previous = width->previous_;
             out.edges[0] = width->start_edge_;
             out.edges[1] = width->close_edge_;
             out.condition = width->vpi_tchk->condition_;
             out.condition_code = width->condition_code_;
       } else if (auto* period = dynamic_cast<vvp_fun_tchk_period*>(net->fun)) {
-            if (period->previous_ != BIT4_X) return false;
             out.kind = PERIOD;
+            out.previous = period->previous_;
             out.edges[0] = out.edges[1] = period->reference_edge_;
             out.condition = period->vpi_tchk->condition_;
             out.condition_code = period->condition_code_;
