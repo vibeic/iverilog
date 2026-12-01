@@ -26,6 +26,8 @@
 # include <memory>
 
 class __vpiScope;
+struct __vpiSignal;
+class vvp_signal_value;
 class __vpiTchkWidth;
 class __vpiTchkPeriod;
 class __vpiTchkTwoEvent;
@@ -39,6 +41,31 @@ bool vpip_tchk_delay_to_ticks(double value, const __vpiScope* scope,
 
 void vpip_tchk_report();
 void vpip_tchk_note_limit_update(bool& supplied);
+
+/* Reads a timing-check condition as vpi_get_value(vpiScalarVal) does, but
+ * without the VPI dispatch and the casts on every event. Conditions are
+ * deferred VPI lookups, so the handle is resolved at its first read and
+ * again if it ever changes. Handles that are not signals, and runs with
+ * VPI_TRACE, keep using vpi_get_value(). */
+class vvp_tchk_scalar {
+    public:
+      // vpi0, vpi1, vpiX, vpiZ, vpiH or vpiL.
+      int read(vpiHandle handle);
+    private:
+      vpiHandle handle_ = nullptr;
+      __vpiSignal* signal_ = nullptr;
+      // An SDF interconnect can move a signal to another node (its value
+      // filter moves along), so the node is compared on every read.
+      vvp_net_t* node_ = nullptr;
+      const vvp_signal_value* value_ = nullptr;
+};
+
+/* The signal terminals of a two-terminal check, cast once. Their nodes are
+ * compared on every event, as the node of a signal can move (see above). */
+struct vvp_tchk_terminals {
+      __vpiSignal* reference = nullptr;
+      __vpiSignal* data = nullptr;
+};
 
 class vvp_fun_tchk_width : public vvp_net_fun_t {
     public:
@@ -65,6 +92,7 @@ class vvp_fun_tchk_width : public vvp_net_fun_t {
       vvp_time64_t threshold_;
       vvp_time64_t opening_time_;
       bool have_opening_;
+      vvp_tchk_scalar condition_reader_;
       void violation(vvp_time64_t now, vvp_time64_t width);
       friend class __vpiTchkWidth;
 };
@@ -92,6 +120,7 @@ class vvp_fun_tchk_period : public vvp_net_fun_t {
       vvp_time64_t limit_;
       vvp_time64_t reference_time_;
       bool have_reference_;
+      vvp_tchk_scalar condition_reader_;
       void violation(vvp_time64_t now, vvp_time64_t period);
       friend class __vpiTchkPeriod;
 };
@@ -128,6 +157,9 @@ class vvp_fun_tchk_two_event : public vvp_net_fun_t {
       bool signed_hold_ = false;
       vvp_time64_t hold_cutoff_ = 0;
       std::unique_ptr<std::deque<vvp_time64_t>> data_history_;
+      vvp_tchk_terminals terminals_;
+      // Reference and data event conditions.
+      vvp_tchk_scalar condition_readers_[2];
       void process_events(bool reference_event, bool data_event);
       void violation(vvp_time64_t now, vvp_time64_t interval);
       friend class __vpiTchkTwoEvent;
@@ -201,6 +233,9 @@ class vvp_fun_tchk_recrem : public vvp_net_fun_t {
       bool have_reference_, have_data_;
       bool delayed_inputs_ = false;
       unsigned reference_shift_ = 0, data_shift_ = 0;
+      vvp_tchk_terminals terminals_;
+      // Reference, data, timestamp and timecheck conditions.
+      vvp_tchk_scalar condition_readers_[4];
       // Stamp and check are the timestamp/timecheck conditions at the event.
       void process_events(bool reference_event, bool data_event,
                           bool stamp, bool check, unsigned shift_index);
@@ -231,6 +266,9 @@ class vvp_fun_tchk_setuphold : public vvp_net_fun_t {
       bool have_reference_, have_data_;
       bool delayed_inputs_ = false;
       unsigned reference_shift_ = 0, data_shift_ = 0;
+      vvp_tchk_terminals terminals_;
+      // Reference, data, timestamp and timecheck conditions.
+      vvp_tchk_scalar condition_readers_[4];
       // Stamp and check are the timestamp/timecheck conditions at the event.
       void process_events(bool reference_event, bool data_event,
                           bool stamp, bool check, unsigned shift_index);
