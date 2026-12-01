@@ -176,9 +176,10 @@ class vvp_fun_tchk_two_event : public vvp_net_fun_t {
  * bundle, which delivers each value to them in the same order. A library cell
  * declares tens of such checks on its clock, most under conditions that are
  * false at any one time; the bundle walks one compact list instead of a
- * functor per check and reads a WIDTH or PERIOD condition only for an edge
- * that check can act on. Every check is still called, in its own order, for
- * every event it can act on. */
+ * functor per check, reads a WIDTH or PERIOD condition only for an edge that
+ * check can act on, and reads a condition shared by several of them once per
+ * delivery. Every check is still called, in its own order, for every event
+ * it can act on. */
 class vvp_fun_tchk_bundle : public vvp_net_fun_t {
     public:
       enum kind_t { WIDTH, PERIOD, TWO_EVENT };
@@ -193,13 +194,23 @@ class vvp_fun_tchk_bundle : public vvp_net_fun_t {
             vvp_bit4_t previous;
             vpiHandle condition;
             unsigned condition_code;
-            vvp_tchk_scalar condition_reader;
+            // Index of the condition in the bundle, -1 for none.
+            int condition_index;
       };
       void recv_vec4(vvp_net_ptr_t port, const vvp_vector4_t& value,
                      vvp_context_t context) override;
-      std::vector<member> members;
       // Describe the check at link; false if the bundle cannot take it.
       static bool make_member(vvp_net_ptr_t link, member& out);
+      // Take the members, in fanout order.
+      void set_members(std::vector<member>& run);
+
+    private:
+      std::vector<member> members_;
+      // The distinct WIDTH/PERIOD conditions, and the scalar read for each
+      // during one delivery (-1: not read yet).
+      std::vector<vpiHandle> conditions_;
+      std::vector<vvp_tchk_scalar> condition_readers_;
+      std::vector<int> condition_values_;
 };
 
 // Called when a standalone check input is connected to a net label.

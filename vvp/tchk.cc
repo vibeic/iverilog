@@ -24,6 +24,7 @@
 # include "vpi_priv.h"
 # include "vvp_net_sig.h"
 # include "tchk_limit.h"
+# include <algorithm>
 # include <cmath>
 # include <cstdio>
 # include <cstdlib>
@@ -159,16 +160,20 @@ template <class T> static bool terminals_alias(const T* tchk,
 // Sample the current scalar directly at a physical reference delivery. A
 // separately cached condition input would depend on fanout delivery order when
 // the condition aliases the reference, and condition changes are not events.
-static bool timing_condition_satisfied(vpiHandle condition,
-                                       vvp_tchk_scalar& reader, unsigned code)
+static bool timing_condition_qualifies(int scalar, unsigned code)
 {
-      if (!condition) return true;
-      int scalar = reader.read(condition);
       // Codes 2 and 3 also admit X/Z. Against a known bit, case inequality
       // is true for X/Z, and a logical comparison yields X and qualifies.
       if (code >= 2 && (scalar == vpiX || scalar == vpiZ))
             return true;
       return scalar == ((code & 1) ? vpi1 : vpi0);
+}
+
+static bool timing_condition_satisfied(vpiHandle condition,
+                                       vvp_tchk_scalar& reader, unsigned code)
+{
+      if (!condition) return true;
+      return timing_condition_qualifies(reader.read(condition), code);
 }
 
 vvp_fun_tchk_width::vvp_fun_tchk_width(int start_edge,
@@ -233,9 +238,14 @@ struct notifier_toggle_event : public vvp_gen_event_s {
 
 /* Timing checks deliver the declared notifier and actual timing callback.
  * Retain #999's notifier convention without making a notifier mandatory. */
+// Violations reported so far. A violation runs the cbTchkViolation
+// callbacks, which may change any net at once.
+static unsigned long violations_reported = 0;
+
 static void notify_timing_violation(vpiHandle check, vpiHandle notifier_handle,
                                     bool notifier_enabled = true)
 {
+      ++violations_reported;
       if (notifier_handle && notifier_enabled) {
             __vpiSignal* notifier = dynamic_cast<__vpiSignal*>(notifier_handle);
             assert(notifier);
@@ -619,7 +629,11 @@ void vvp_fun_tchk_bundle::recv_vec4(vvp_net_ptr_t, const vvp_vector4_t& value,
       // normally agree, so the edge is computed once while they do.
       vvp_bit4_t edge_from = BIT4_X;
       int edge_value = edge(edge_from, next);
-      for (member& cur : members) {
+      // Members sharing a condition read it once per delivery: nothing
+      // between their turns can change it, except a violation callback.
+      std::fill(condition_values_.begin(), condition_values_.end(), -1);
+      unsigned long violations = violations_reported;
+      for (member& cur : members_) {
             switch (cur.kind) {
                 case WIDTH:
                 case PERIOD: {
@@ -634,9 +648,19 @@ void vvp_fun_tchk_bundle::recv_vec4(vvp_net_ptr_t, const vvp_vector4_t& value,
                   if (transition == 0 || (transition != cur.edges[0] &&
                                           transition != cur.edges[1]))
                         break;
-                  if (!timing_condition_satisfied(cur.condition, cur.condition_reader,
-                                                  cur.condition_code))
-                        break;
+                  if (cur.condition_index >= 0) {
+                        if (violations != violations_reported) {
+                              violations = violations_reported;
+                              std::fill(condition_values_.begin(),
+                                        condition_values_.end(), -1);
+                        }
+                        int& scalar = condition_values_[cur.condition_index];
+                        if (scalar < 0)
+                              scalar = condition_readers_[cur.condition_index]
+                                    .read(conditions_[cur.condition_index]);
+                        if (!timing_condition_qualifies(scalar, cur.condition_code))
+                              break;
+                  }
                   if (cur.kind == WIDTH)
                         static_cast<vvp_fun_tchk_width*>(cur.fun)->run(transition);
                   else
@@ -677,6 +701,7 @@ bool vvp_fun_tchk_bundle::make_member(vvp_net_ptr_t link, member& out)
       out.previous = BIT4_X;
       out.condition = nullptr;
       out.condition_code = 0;
+      out.condition_index = -1;
       if (auto* width = dynamic_cast<vvp_fun_tchk_width*>(net->fun)) {
             out.kind = WIDTH;
             out.previous = width->previous_;
@@ -696,6 +721,19 @@ bool vvp_fun_tchk_bundle::make_member(vvp_net_ptr_t link, member& out)
             return false;
       }
       return true;
+}
+
+void vvp_fun_tchk_bundle::set_members(std::vector<member>& run)
+{
+      members_.swap(run);
+      for (member& cur : members_) {
+            if (cur.kind == TWO_EVENT || !cur.condition) continue;
+            auto found = std::find(conditions_.begin(), conditions_.end(), cur.condition);
+            cur.condition_index = found - conditions_.begin();
+            if (found == conditions_.end()) conditions_.push_back(cur.condition);
+      }
+      condition_readers_.resize(conditions_.size());
+      condition_values_.assign(conditions_.size(), -1);
 }
 
 void vpip_tchk_bundle_inputs()
@@ -738,7 +776,7 @@ void vpip_tchk_bundle_inputs()
                         for (const auto& cur : run)
                               cur.net->port[cur.port] = vvp_net_ptr_t(nullptr, 0);
                         auto* bundle = new vvp_fun_tchk_bundle;
-                        bundle->members.swap(run);
+                        bundle->set_members(run);
                         vvp_net_t* net = new vvp_net_t;
                         net->fun = bundle;
                         net->port[0] = after;
