@@ -150,6 +150,7 @@ br_gh1559			vvp_tests/br_gh1559.json
 br_gh1562			vvp_tests/br_gh1562.json
 br_gh1563			vvp_tests/br_gh1563.json
 br_gh1574			vvp_tests/br_gh1574a.json
+br_gh1574b			vvp_tests/br_gh1574b.json
 br_gh1588_fail			vvp_tests/br_gh1588_fail.json
 br_gh1591a			vvp_tests/br_gh1591a.json
 br_gh1591b			vvp_tests/br_gh1591b.json
@@ -171,6 +172,8 @@ br_gh1751			vvp_tests/br_gh1751.json
 br_gh1758			vvp_tests/br_gh1758.json
 br_gh1765			vvp_tests/br_gh1765.json
 br_gh1782			vvp_tests/br_gh1782.json
+br_gh1784			vvp_tests/br_gh1784.json
+br_gh1784b			vvp_tests/br_gh1784b.json
 br_gh1786			vvp_tests/br_gh1786.json
 br_gh1793a			vvp_tests/br_gh1793a.json
 br_gh1793b			vvp_tests/br_gh1793b.json
@@ -322,6 +325,7 @@ func_return_uarray		vvp_tests/func_return_uarray.json
 func_return_uarray_2d		vvp_tests/func_return_uarray_2d.json
 func_return_uarray_rt_fail	vvp_tests/func_return_uarray_rt_fail.json
 func_return_vpi_select		vvp_tests/func_return_vpi_select.json
+func_signed_dup		vvp_tests/func_signed_dup.json
 gate_instance_array_shadow_fail	vvp_tests/gate_instance_array_shadow_fail.json
 gate_instance_function_shadow_fail	vvp_tests/gate_instance_function_shadow_fail.json
 gate_instance_hierarchy_shadow_fail	vvp_tests/gate_instance_hierarchy_shadow_fail.json
@@ -1359,6 +1363,7 @@ sv_queue_ap_method		vvp_tests/sv_queue_ap_method.json
 sv_queue_assign_op		vvp_tests/sv_queue_assign_op.json
 sv_queue_dollar			vvp_tests/sv_queue_dollar.json
 sv_queue_dollar_fail		vvp_tests/sv_queue_dollar_fail.json
+sv_queue_empty_read		vvp_tests/sv_queue_empty_read.json
 sv_queue_find			vvp_tests/sv_queue_find.json
 sv_queue_find_locators_ext	vvp_tests/sv_queue_find_locators_ext.json
 sv_queue_find_with		vvp_tests/sv_queue_find_with.json
