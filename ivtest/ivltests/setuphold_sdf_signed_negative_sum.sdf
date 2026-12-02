@@ -1,0 +1,26 @@
+(DELAYFILE (SDFVERSION "3.0") (TIMESCALE 1ps)
+ (CELL (CELLTYPE "de_flop") (INSTANCE hold_first)
+  (TIMINGCHECK
+   (HOLD  (posedge de) (posedge clk) (-478))
+   (HOLD  (negedge de) (posedge clk) (-368))
+   (SETUP (posedge de) (posedge clk) (328))
+   (SETUP (negedge de) (posedge clk) (499))
+   (SETUPHOLD (posedge d) (posedge clk) (338) (-293))
+   (SETUPHOLD (negedge d) (posedge clk) (588) (-429))))
+ (CELL (CELLTYPE "de_flop") (INSTANCE setup_first)
+  (TIMINGCHECK
+   (SETUP (posedge de) (posedge clk) (328))
+   (SETUP (negedge de) (posedge clk) (499))
+   (HOLD  (posedge de) (posedge clk) (-478))
+   (HOLD  (negedge de) (posedge clk) (-368))
+   (SETUPHOLD (posedge d) (posedge clk) (338) (-293))
+   (SETUPHOLD (negedge d) (posedge clk) (588) (-429))))
+ (CELL (CELLTYPE "de_flop") (INSTANCE combined)
+  (TIMINGCHECK
+   (SETUPHOLD (posedge de) (posedge clk) (328) (-478))
+   (SETUPHOLD (negedge de) (posedge clk) (499) (-368))
+   (SETUPHOLD (posedge d) (posedge clk) (338) (-293))
+   (SETUPHOLD (negedge d) (posedge clk) (588) (-429))))
+ (CELL (CELLTYPE "rr_flop") (INSTANCE recrem)
+  (TIMINGCHECK
+   (RECREM (posedge r) (posedge clk) (100) (-150)))))
