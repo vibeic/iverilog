@@ -169,7 +169,11 @@ These flags affect the general behavior of the compiler.
     module are then delayed so that every check sees a nonnegative window;
     checks and delayed terminals that name the same signal share one delayed
     stream. If no such delays exist, an SDF error is reported and the signed
-    checks are disabled.
+    checks are disabled. When both SDF limits of one check are complete but
+    their sum is zero or negative at the simulation precision, no delays can
+    satisfy that check alone; as IEEE 1364-2005 15.5.1 specifies, its
+    negative limit is evaluated as 0, the other limit is kept, and an SDF
+    warning names the check, both SDF values and the limit set to 0.
 
     Later negative SDF components on combined checks are diagnosed and treated
     as zero. Standalone checks require nonnegative HDL limits. A negative SDF

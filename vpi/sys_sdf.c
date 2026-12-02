@@ -2152,6 +2152,53 @@ static void sdf_clear_combined_pairs(void)
       }
 }
 
+static PLI_UINT64 sdf_time_ticks(const s_vpi_time* time)
+{
+      return ((PLI_UINT64)time->high << 32) | time->low;
+}
+
+/* IEEE 1364-2005 15.3.3 requires setup + hold above the simulation precision
+ * when one limit is negative. A sum of zero ticks or less leaves no delayed
+ * reference and data signals that satisfy the window (15.5.1), and the signed
+ * window refuses such limits. */
+static bool sdf_negative_sum(const s_vpi_time values[2], bool negative_setup)
+{
+      const unsigned negative_slot = negative_setup ? 0 : 1;
+      return sdf_time_ticks(&values[!negative_slot]) <= sdf_time_ticks(&values[negative_slot]);
+}
+
+/* IEEE 1364-2005 15.5.1 resolves limits without a delayed-signal solution by
+ * changing the negative limit to 0, with a warning. That only widens the
+ * window; the other limit is evaluated unchanged. */
+static bool sdf_resolve_negative_sum(const struct sdf_combined_pair* pair,
+                                     vpiHandle scope, const char* kind,
+                                     const s_vpi_time limits[2], bool negative_setup)
+{
+      s_vpi_time values[2] = {limits[0], limits[1]};
+      const unsigned negative_slot = negative_setup ? 0 : 1;
+      values[negative_slot].high = values[negative_slot].low = 0;
+      s_vpi_delay delays = {.da = values, .no_of_delays = 2, .time_type = vpiSimTime};
+      vpi_put_delays(pair->check, &delays);
+      s_vpi_time applied[2] = {{0}};
+      s_vpi_delay readback = {.da = applied, .no_of_delays = 2, .time_type = vpiSimTime};
+      vpi_get_delays(pair->check, &readback);
+      if (vpi_get(_vpiTchkSignedSetup, pair->check) == 1 ||
+          vpi_get(_vpiTchkSignedHold, pair->check) == 1 ||
+          sdf_time_ticks(&applied[0]) != sdf_time_ticks(&values[0]) ||
+          sdf_time_ticks(&applied[1]) != sdf_time_ticks(&values[1]))
+            return false;
+      bool recrem = vpi_get(vpiTchkType, pair->check) == vpiRecrem;
+      const char* first = recrem ? "RECOVERY" : "SETUP";
+      const char* second = recrem ? "REMOVAL" : "HOLD";
+      vpi_printf("SDF WARNING: %s:%d: signed %s in %s (%s %g, %s %g) does not sum above "
+                 "the time precision, so no delayed-signal solution exists; %s evaluated as 0 "
+                 "(IEEE 1364-2005 15.5.1)\n",
+                 sdf_fname, pair->negative_line, kind, vpi_get_str(vpiFullName, scope),
+                 first, pair->setup, second, pair->hold,
+                 negative_setup ? first : second);
+      return true;
+}
+
 void sdf_finish_cell(void)
 {
       for (struct sdf_combined_pair* pair = sdf_combined_pairs; pair; pair = pair->next) {
@@ -2172,13 +2219,18 @@ void sdf_finish_cell(void)
                                         .time_type = signed_type};
                   sdf_tchk_limit_time(setup, scope, &values[0]);
                   sdf_tchk_limit_time(hold, scope, &values[1]);
-                  vpi_put_delays(pair->check, &delays);
-                  if (vpi_get(signed_type, pair->check) == 1) {
-                        if (sdf_flag_inform)
-                              vpi_printf("SDF INFO: %s:%d: signed combined %s annotated in %s\n",
-                                         sdf_fname, pair->negative_line, kind,
-                                         vpi_get_str(vpiFullName, scope));
-                        continue;
+                  if (sdf_negative_sum(values, negative_setup)) {
+                        if (sdf_resolve_negative_sum(pair, scope, kind, values, negative_setup))
+                              continue;
+                  } else {
+                        vpi_put_delays(pair->check, &delays);
+                        if (vpi_get(signed_type, pair->check) == 1) {
+                              if (sdf_flag_inform)
+                                    vpi_printf("SDF INFO: %s:%d: signed combined %s annotated in %s\n",
+                                               sdf_fname, pair->negative_line, kind,
+                                               vpi_get_str(vpiFullName, scope));
+                              continue;
+                        }
                   }
             }
             vpi_printf("SDF ERROR: %s:%d: cannot annotate incomplete, ambiguous or invalid signed %s in %s\n",
