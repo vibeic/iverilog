@@ -32,11 +32,11 @@ module tb;
     de_flop hold_first(clk, d, de);
     de_flop setup_first(clk, d, de);
     de_flop combined(clk, d, de);
-    rr_flop recrem(clk, r);
+    rr_flop reset_flop(clk, r);
 
     function automatic [3:0] notifiers();
         return {hold_first.notifier, setup_first.notifier,
-                combined.notifier, recrem.notifier};
+                combined.notifier, reset_flop.notifier};
     endfunction
 
     task automatic drive(input integer pin, input bit value);

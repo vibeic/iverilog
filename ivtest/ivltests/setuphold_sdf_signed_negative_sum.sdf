@@ -21,6 +21,6 @@
    (SETUPHOLD (negedge de) (posedge clk) (499) (-368))
    (SETUPHOLD (posedge d) (posedge clk) (338) (-293))
    (SETUPHOLD (negedge d) (posedge clk) (588) (-429))))
- (CELL (CELLTYPE "rr_flop") (INSTANCE recrem)
+ (CELL (CELLTYPE "rr_flop") (INSTANCE reset_flop)
   (TIMINGCHECK
    (RECREM (posedge r) (posedge clk) (100) (-150)))))
