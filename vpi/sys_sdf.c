@@ -638,6 +638,7 @@ static void sdf_put_path_delays(vpiHandle path,
 {
       s_vpi_delay delays;
       struct t_vpi_time delay_vals[12];
+      bool has_value = false;
       int idx;
 
       delays.da = delay_vals;
@@ -653,6 +654,7 @@ static void sdf_put_path_delays(vpiHandle path,
       for (idx = 0 ; idx < delval_list->count ; idx += 1) {
 	    delay_vals[idx].type = vpiScaledRealTime;
 	    if (delval_list->val[idx].defined) {
+		  has_value = true;
 		  double val = delval_list->val[idx].value
 		                * sdf_delay_scale(sdf_cur_cell);
 		  if (sdf_delay_increment)
@@ -662,7 +664,10 @@ static void sdf_put_path_delays(vpiHandle path,
 	    }
       }
 
-      vpi_put_delays(path, &delays);
+	/* An IOPATH that supplies no values leaves the path untouched: a
+	   short replacement would regenerate the X/Z delays even when its
+	   rise/fall values are unchanged. */
+      if (has_value) vpi_put_delays(path, &delays);
 }
 
 /*
