@@ -677,8 +677,39 @@ static void emit_pull_const(char value, unsigned width)
       }
 }
 
+/*
+ * A buffer with a timing source drives a delayed terminal of a timing
+ * check. When that terminal is named by a $setuphold of the same scope,
+ * re-emitting the $setuphold recreates the driver, so return the terminal
+ * and do not emit the buffer. Other such buffers (for example those of
+ * $recrem or of selected bits) are emitted as ordinary zero-delay copies.
+ */
+static ivl_signal_t timing_buffer_terminal(ivl_net_logic_t nlogic)
+{
+      if (!ivl_logic_timing_source(nlogic)) return 0;
+      ivl_scope_t scope = ivl_logic_scope(nlogic);
+      ivl_nexus_t output = ivl_logic_pin(nlogic, 0);
+      unsigned idx;
+      for (idx = 0; idx < ivl_scope_setupholds(scope); idx += 1) {
+            ivl_setuphold_t check = ivl_scope_setuphold(scope, idx);
+            ivl_signal_t terminal = ivl_setuphold_delayed_reference(check);
+            if (terminal && ivl_signal_nex(terminal, 0) == output) return terminal;
+            terminal = ivl_setuphold_delayed_data(check);
+            if (terminal && ivl_signal_nex(terminal, 0) == output) return terminal;
+      }
+      return 0;
+}
+
 static void emit_logic_as_ca(ivl_scope_t scope, ivl_net_logic_t nlogic)
 {
+      ivl_signal_t terminal = timing_buffer_terminal(nlogic);
+      if (terminal) {
+            // A hierarchical event control must watch the delivered terminal.
+            // Inlining this buffer's input would silently switch to the raw net.
+            emit_scope_call_path(scope, ivl_signal_scope(terminal));
+            emit_id(ivl_signal_basename(terminal));
+            return;
+      }
       unsigned inputs = ivl_logic_pins(nlogic) - 1;
       switch (ivl_logic_type(nlogic)) {
 	case IVL_LO_AND:
@@ -894,8 +925,9 @@ static ivl_signal_t nexus_is_signal(ivl_scope_t scope, ivl_nexus_t nex,
 	    }
 	    if (t_nlogic) {
 		  assert(! nlogic);
-		    /* The real signal could be hidden behind a BUFZ gate. */
-		  if (ivl_logic_type(t_nlogic) == IVL_LO_BUFZ) {
+		    /* The real signal could be hidden behind an ordinary BUFZ. */
+		  if (ivl_logic_type(t_nlogic) == IVL_LO_BUFZ &&
+		      !timing_buffer_terminal(t_nlogic)) {
 			assert(ivl_logic_pins(t_nlogic) == 2);
 			t_sig = nexus_is_signal(scope,
 			                        ivl_logic_pin(t_nlogic, 1),
@@ -1997,6 +2029,7 @@ static void emit_name_of_logic_nexus(ivl_scope_t scope, ivl_net_logic_t nlogic,
 
 void emit_logic(ivl_scope_t scope, ivl_net_logic_t nlogic)
 {
+      if (timing_buffer_terminal(nlogic)) return;
 // HERE: We need to investigate if this is really the base of a CA. A real
 //       gate only allows a signal or a signal bit select for the output(s)
 //       and a scalar expression for the input. We also need to modify the
@@ -2504,6 +2537,7 @@ void dump_nexus_information(ivl_scope_t scope, ivl_nexus_t nex)
 		      case IVL_VT_DARRAY:  fprintf(stderr, " dynamic array"); break;
 		      case IVL_VT_CLASS:   fprintf(stderr, " class"); break;
 		      case IVL_VT_QUEUE:   fprintf(stderr, " queue"); break;
+		      case IVL_VT_EVENT:   fprintf(stderr, " event"); break;
 		  }
 		  if (ivl_signal_signed(sig)) fprintf(stderr, " <signed>");
 	    } else fprintf(stderr, "Error: No/missing information!");

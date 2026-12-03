@@ -87,6 +87,8 @@ static double sdf_delay_scale(vpiHandle scope)
 static vpiHandle*sdf_cur_cells = NULL;
 static unsigned  sdf_cur_cells_cnt = 0;
 static unsigned  sdf_cur_cells_max = 0;
+  /* The current (CELL ...) entry is a wildcard (INSTANCE *). */
+static bool sdf_cur_wildcard = false;
 
 # define SDF_SCOPE_INDEX_BUCKETS 127
 
@@ -153,16 +155,22 @@ static void sdf_cells_add(vpiHandle cell)
  */
 static void sdf_collect_cells_of_type(vpiHandle scope, const char*celltype)
 {
-      vpiHandle idx = vpi_iterate(vpiModule, scope);
+      vpiHandle idx = vpi_iterate(vpiInternalScope, scope);
       if (idx == 0) return;
 
       vpiHandle cur;
       while ( (cur = vpi_scan(idx)) ) {
-	    const char*defname = vpi_get_str(vpiDefName, cur);
-	    if (defname && strcmp(defname, celltype) == 0)
-		  sdf_cells_add(cur);
+	    int type = vpi_get(vpiType, cur);
+	    if (type == vpiModule) {
+		  const char*defname = vpi_get_str(vpiDefName, cur);
+		  if (defname && strcmp(defname, celltype) == 0)
+			sdf_cells_add(cur);
+	    } else if (type != vpiGenScope) {
+		  continue;
+	    }
 	      /* Recurse regardless: a cell of this type may itself
-	         contain instances of the same type. */
+	         contain instances of the same type, and instances in
+	         generate blocks are in the annotation scope too. */
 	    sdf_collect_cells_of_type(cur, celltype);
       }
 }
@@ -299,8 +307,14 @@ void sdf_select_instance(const char*celltype, const char*cellinst, const int sdf
       sdf_cur_cell_type_matches = 0;
 
 	/* Test for wildcard character. The wildcard selects every
-	   instance of the celltype below the annotation scope. */
+	   instance of the celltype in the annotation scope, including
+	   the annotation scope itself. */
+      sdf_cur_wildcard = cellinst == NULL;
       if (cellinst == NULL) {
+	    const char*scope_def = vpi_get(vpiType, sdf_scope) == vpiModule
+	                           ? vpi_get_str(vpiDefName, sdf_scope) : 0;
+	    if (scope_def && strcmp(scope_def, celltype) == 0)
+		  sdf_cells_add(sdf_scope);
 	    sdf_collect_cells_of_type(sdf_scope, celltype);
 	    if (sdf_cur_cells_cnt == 0) {
 		  if (sdf_flag_warning) {
@@ -723,12 +737,22 @@ static void sdf_iopath_delays_one(int vpi_edge, const char*src, const char*dst,
  * That is one cell for an explicit instance path, and all instances of
  * the celltype for a wildcard (INSTANCE *).
  */
+/* An INCREMENT IOPATH is not applied to the cells of a wildcard instance. */
+static bool sdf_wildcard_increment_refused(int sdf_lineno)
+{
+      if (!sdf_cur_wildcard || !sdf_delay_increment) return false;
+      vpi_printf("SDF WARNING: %s:%d: INCREMENT IOPATH is not supported for a wildcard instance.\n",
+                 sdf_fname, sdf_lineno);
+      return true;
+}
+
 void sdf_iopath_delays(int vpi_edge, const char*src, const char*dst,
                        const struct sdf_delval_list_s*delval_list,
                        const int sdf_lineno)
 {
       unsigned idx;
 
+      if (sdf_wildcard_increment_refused(sdf_lineno)) return;
       for (idx = 0 ; idx < sdf_cur_cells_cnt ; idx += 1) {
 	    sdf_cur_cell = sdf_cur_cells[idx];
 	    sdf_iopath_delays_one(vpi_edge, src, dst, delval_list, sdf_lineno);
@@ -1278,11 +1302,13 @@ static void sdf_cond_iopath_delays_one(int vpi_edge, const char*src,
       pick = calloc(npaths, sizeof(int));
 
       if (cond == 0) {
-	      /* CONDELSE: the ifnone path(s), else the unconditional
-	         path(s). */
+	      /* CONDELSE: the ifnone path(s), else, on a state-dependent
+	         arc (one with if() paths), the unconditional path(s). An
+	         arc without if() paths has no default for CONDELSE. */
 	    enum sdf_path_kind_e want = n_ifnone ? SDF_PATH_IFNONE
 	                                         : SDF_PATH_PLAIN;
 	    for (idx = 0 ; idx < npaths ; idx += 1) {
+		  if (want == SDF_PATH_PLAIN && n_condit == 0) break;
 		  if (kind[idx] == want) {
 			pick[idx] = 1;
 			n_pick += 1;
@@ -1382,6 +1408,16 @@ static void sdf_cond_iopath_delays_one(int vpi_edge, const char*src,
 		             vpi_get_str(vpiFullName, sdf_cur_cell));
       }
 
+      if (n_pick == 0 && cond == 0) {
+	    vpi_printf("SDF ERROR: %s:%d: Unable to match CONDELSE ModPath %s%s -> %s in %s\n",
+	               sdf_fname, sdf_lineno, edge_str(vpi_edge), src, dst,
+	               vpi_get_str(vpiFullName, sdf_cur_cell));
+	    free(pick);
+	    free(kind);
+	    free(paths);
+	    return;
+      }
+
       if (n_pick == 0) {
 	    vpi_printf("SDF ERROR: %s:%d: Unable to match %s ModPath %s%s -> %s in %s"
 	               " (%s)\n",
@@ -1412,9 +1448,11 @@ void sdf_cond_iopath_delays(int vpi_edge, const char*src, const char*dst,
                             const int sdf_lineno, const char*cond_text,
                             const char*condition_key)
 {
-      const struct sdf_cond_fn_s*cond = cond_text ? sdf_cond_lookup(cond_text) : 0;
+      const struct sdf_cond_fn_s*cond;
       unsigned idx;
 
+      if (sdf_wildcard_increment_refused(sdf_lineno)) return;
+      cond = cond_text ? sdf_cond_lookup(cond_text) : 0;
       for (idx = 0 ; idx < sdf_cur_cells_cnt ; idx += 1) {
 	    sdf_cur_cell = sdf_cur_cells[idx];
 	    sdf_cond_iopath_delays_one(vpi_edge, src, dst, delval_list,
@@ -1765,7 +1803,7 @@ static void sdf_single_limit_one(int check_type, const char* check_name,
       int edge = event.port.vpi_edge;
       const char* reference = event.port.string_val;
       if (!reference || event.condition.kind == SDF_TCHK_COND_UNSUPPORTED) {
-            vpi_printf("SDF WARNING: %s:%d: conditional or hierarchical %s event not supported.\n",
+            vpi_printf("SDF WARNING: %s:%d: Unsupported event form for %s. Skipping this entry.\n",
                        sdf_fname, lineno, check_name);
             return;
       }
@@ -2242,6 +2280,41 @@ void sdf_finish_cell(void)
 /* SDF lists data before reference for SETUP, HOLD and SETUPHOLD.
  * Standard cross-mapping updates standalone checks and the corresponding
  * combined limit slots. An omitted slot retains the existing object value. */
+/* A negative HOLD with a SETUP larger than its magnitude needs a signed
+ * window, which can only start at time zero. An unconditioned combined
+ * SETUPHOLD that receives one later keeps its previous limit pair rather
+ * than a clamped approximation of the record. A pair without a solution
+ * (SETUP not larger than the HOLD magnitude) evaluates the negative HOLD
+ * as zero, as at time zero. */
+static bool sdf_late_signed_hold_retained(vpiHandle check, vpiHandle scope,
+                                          struct sdf_delay_s setup,
+                                          struct sdf_delay_s hold)
+{
+      if (!hold.defined || hold.value >= 0.0 || (setup.defined && setup.value < 0.0))
+            return false;
+      vpiHandle ref_term = vpi_handle(vpiTchkRefTerm, check);
+      vpiHandle data_term = vpi_handle(vpiTchkDataTerm, check);
+      if (!ref_term || !data_term || vpi_handle(vpiCondition, ref_term) ||
+          vpi_handle(vpiCondition, data_term))
+            return false;
+      double scale = sdf_delay_scale(scope);
+      double setup_limit;
+      if (setup.defined) {
+            setup_limit = setup.value * scale;
+      } else {
+            s_vpi_time values[2];
+            s_vpi_delay delays;
+            memset(values, 0, sizeof values);
+            memset(&delays, 0, sizeof delays);
+            delays.da = values;
+            delays.no_of_delays = 2;
+            delays.time_type = vpiScaledRealTime;
+            vpi_get_delays(check, &delays);
+            setup_limit = values[0].real;
+      }
+      return setup_limit > -hold.value * scale;
+}
+
 static void sdf_setup_hold_values_one(int check_type, struct sdf_tchk_port_s data,
                                   struct sdf_tchk_port_s reference,
                                   struct sdf_delay_s setup,
@@ -2321,6 +2394,14 @@ static void sdf_setup_hold_values_one(int check_type, struct sdf_tchk_port_s dat
                         continue;
                   }
             } else {
+                  if (target == vpiSetupHold &&
+                      sdf_late_signed_hold_retained(check, scope, setup, hold)) {
+                        vpi_printf("SDF ERROR: %s:%d: negative HOLD limit on combined "
+                                   "SETUPHOLD in %s can only be annotated at time zero; "
+                                   "keeping its previous limits.\n",
+                                   sdf_fname, lineno, vpi_get_str(vpiFullName, scope));
+                        continue;
+                  }
                   sdf_report_negative_limits(target, scope, lineno, setup.value,
                                              hold.value, &reported);
                   scaled_setup = fmax(0.0, setup.value) * scale;

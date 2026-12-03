@@ -186,10 +186,19 @@ br_gh1824			vvp_tests/br_gh1824.json
 br_gh1833			vvp_tests/br_gh1833.json
 br_gh1833b			vvp_tests/br_gh1833b.json
 br_gh1840			vvp_tests/br_gh1840.json
+br_gh1848			vvp_tests/br_gh1848.json
+br_gh1848b			vvp_tests/br_gh1848b.json
 br_gh1853			vvp_tests/br_gh1853.json
 br_gh1855			vvp_tests/br_gh1855.json
 br_gh1863			vvp_tests/br_gh1863.json
 br_gh1872			vvp_tests/br_gh1872.json
+br_gh1898_fail			vvp_tests/br_gh1898_fail.json
+br_gh1898a			vvp_tests/br_gh1898a.json
+br_gh1898b			vvp_tests/br_gh1898b.json
+br_gh1898c			vvp_tests/br_gh1898c.json
+br_gh1898d			vvp_tests/br_gh1898d.json
+br_gh1898e			vvp_tests/br_gh1898e.json
+br_gh1898g			vvp_tests/br_gh1898g.json
 ca_func2			vvp_tests/ca_func2.json
 ca_time_real			vvp_tests/ca_time_real.json
 case1				vvp_tests/case1.json
@@ -753,6 +762,8 @@ sdf_cond_reject			vvp_tests/sdf_cond_reject.json
 sdf_cond_scalar			vvp_tests/sdf_cond_scalar.json
 sdf_cond_scalar_2state		vvp_tests/sdf_cond_scalar_2state.json
 sdf_cond_vlog95			vvp_tests/sdf_cond_vlog95.json
+sdf_condelse	vvp_tests/sdf_condelse.json
+sdf_condelse_no_default	vvp_tests/sdf_condelse_no_default.json
 sdf_escaped_generate		vvp_tests/sdf_escaped_generate.json
 sdf_escaped_instance		vvp_tests/sdf_escaped_instance.json
 sdf_escaped_instance_slash	vvp_tests/sdf_escaped_instance_slash.json
@@ -762,6 +773,8 @@ sdf_escaped_local		vvp_tests/sdf_escaped_local.json
 sdf_escaped_missing		vvp_tests/sdf_escaped_missing.json
 sdf_header			vvp_tests/sdf_header.json
 sdf_header_sparse	vvp_tests/sdf_header_sparse.json
+sdf_instance_named	vvp_tests/sdf_instance_named.json
+sdf_instance_wildcard	vvp_tests/sdf_instance_wildcard.json
 sdf_interconnect1		vvp_tests/sdf_interconnect1.json
 sdf_interconnect2		vvp_tests/sdf_interconnect2.json
 sdf_interconnect3		vvp_tests/sdf_interconnect3.json
@@ -792,6 +805,7 @@ sdf_interconnect_scope_tail_us	vvp_tests/sdf_interconnect_scope_tail_us.json
 sdf_interconnect_scope_top_us	vvp_tests/sdf_interconnect_scope_top_us.json
 sdf_interconnect_scope_up_output	vvp_tests/sdf_interconnect_scope_up_output.json
 sdf_multidriver_readback	vvp_tests/sdf_multidriver_readback.json
+sdf_path_literal_brackets	vvp_tests/sdf_path_literal_brackets.json
 sdf_wildcard_ic_increment	vvp_tests/sdf_wildcard_ic_increment.json
 sdf_wildcard_tchk	vvp_tests/sdf_wildcard_tchk.json
 sdf_wildcard_two_event	vvp_tests/sdf_wildcard_two_event.json
@@ -850,6 +864,7 @@ setuphold_cond_timezero		vvp_tests/setuphold_cond_timezero.json
 setuphold_cond_transfer		vvp_tests/setuphold_cond_transfer.json
 setuphold_cond_truth		vvp_tests/setuphold_cond_truth.json
 setuphold_cond_zero		vvp_tests/setuphold_cond_zero.json
+setuphold_delayed_aliases	vvp_tests/setuphold_delayed_aliases.json
 setuphold_hdl_alias		vvp_tests/setuphold_hdl_alias.json
 setuphold_hdl_boundaries	vvp_tests/setuphold_hdl_boundaries.json
 setuphold_hdl_constants		vvp_tests/setuphold_hdl_constants.json
@@ -887,6 +902,9 @@ setuphold_sdf_cond_exact	vvp_tests/setuphold_sdf_cond_exact.json
 setuphold_sdf_cond_reject	vvp_tests/setuphold_sdf_cond_reject.json
 setuphold_sdf_cond_select	vvp_tests/setuphold_sdf_cond_select.json
 setuphold_sdf_cond_wildcard	vvp_tests/setuphold_sdf_cond_wildcard.json
+setuphold_sdf_implicit_startup	vvp_tests/setuphold_sdf_implicit_startup.json
+setuphold_sdf_startup_negative_hold	vvp_tests/setuphold_sdf_startup_negative_hold.json
+setuphold_shared_delayed_data	vvp_tests/setuphold_shared_delayed_data.json
 sf_countbits_fail		vvp_tests/sf_countbits_fail.json
 sf_countones_fail		vvp_tests/sf_countones_fail.json
 sf_isunknown_fail		vvp_tests/sf_isunknown_fail.json
@@ -1104,6 +1122,8 @@ sv_class_queue_prop_locators	vvp_tests/sv_class_queue_prop_locators.json
 sv_class_queue_prop_methods	vvp_tests/sv_class_queue_prop_methods.json
 sv_class_queue_prop_size_str_real	vvp_tests/sv_class_queue_prop_size_str_real.json
 sv_class_reduction_and_or_xor	vvp_tests/sv_class_reduction_and_or_xor.json
+sv_class_empty_array_reduction	vvp_tests/sv_class_empty_array_reduction.json
+sv_class_real_reduction		vvp_tests/sv_class_real_reduction.json
 sv_class_shallow_copy_arrays	vvp_tests/sv_class_shallow_copy_arrays.json
 sv_class_static_array		vvp_tests/sv_class_static_array.json
 sv_class_static_handle_method	vvp_tests/sv_class_static_handle_method.json
@@ -1634,6 +1654,11 @@ timing_check_delayed_selects_nospecify	vvp_tests/timing_check_delayed_selects_no
 timing_check_delayed_selects_pad	vvp_tests/timing_check_delayed_selects_pad.json
 timing_check_delayed_signals	vvp_tests/timing_check_delayed_signals.json
 timing_check_optional_conditions	vvp_tests/timing_check_optional_conditions.json
+timing_delayed_bit	vvp_tests/timing_delayed_bit.json
+timing_delayed_bit_index_fail	vvp_tests/timing_delayed_bit_index_fail.json
+timing_delayed_bit_signed	vvp_tests/timing_delayed_bit_signed.json
+timing_delayed_bit_source_fail	vvp_tests/timing_delayed_bit_source_fail.json
+timing_delayed_bit_wide_fail	vvp_tests/timing_delayed_bit_wide_fail.json
 timing_check_shared_copies	vvp_tests/timing_check_shared_copies.json
 timing_check_syntax		vvp_tests/timing_check_syntax.json
 uarray_ca_fail			vvp_tests/uarray_ca_fail.json

@@ -1135,6 +1135,9 @@ class NetSetupHold : public NetTwoEventCheck {
                          data_condition_kind), hold_limit_(hold_limit),
         timestamp_condition_(timestamp_condition),
         timecheck_condition_(timecheck_condition) { }
+      // Whole scalar nets named as the delayed terminals, if any.
+      NetNet*delayed_reference = nullptr;
+      NetNet*delayed_data = nullptr;
       double setup_limit() const { return limit(); }
       double hold_limit() const { return hold_limit_; }
       // Optional bare local scalar conditions; null means unconditioned.
@@ -4306,6 +4309,7 @@ class NetSTask  : public NetProc {
       virtual void nex_output(NexusSet&) override;
       virtual bool emit_proc(struct target_t*) const override;
       virtual void dump(std::ostream&, unsigned ind) const override;
+      virtual DelayType delay_type(bool print_delay=false) const override;
       virtual bool check_synth(ivl_process_type_t pr_type, const NetScope*scope) const override;
       virtual bool evaluate_function(const LineInfo&loc,
                                      std::map<perm_string,LocalVar>&ctx) const override;

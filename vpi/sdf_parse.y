@@ -552,8 +552,12 @@ del_def
       { vpi_printf("SDF ERROR: %s:%d: Invalid/malformed COND\n",
 	           sdf_parse_path, @2.first_line); }
   | '(' K_CONDELSE '(' K_IOPATH port_spec port_instance delval_list ')' ')'
-      { sdf_cond_iopath_delays($5.vpi_edge, $5.string_val, $6, &$7,
-                               @2.first_line, 0, 0);
+      { if (sdf_delay_increment)
+              vpi_printf("SDF WARNING: %s:%d: INCREMENT CONDELSE is not supported.\n",
+                         sdf_parse_path, @2.first_line);
+        else
+              sdf_cond_iopath_delays($5.vpi_edge, $5.string_val, $6, &$7,
+                                     @2.first_line, 0, 0);
 	free($5.string_val);
 	free($6);
       }

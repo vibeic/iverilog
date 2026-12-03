@@ -137,9 +137,10 @@ These flags affect the general behavior of the compiler.
     unconditional lists equivalent to ``posedge`` or ``negedge``. VVP runs
     these checks and vlog95 emits them. The stub target displays WIDTH for
     debugging. SDF annotation refusals are reported as
-    diagnostics and do not necessarily change the process exit code. Hot
-    reannotation and general four-state timing-check behavior are not qualified
-    by these finite implementations.
+    diagnostics and do not necessarily change the process exit code.
+    Changing a WIDTH or PERIOD limit through SDF between the two edges
+    of a measurement has not been verified.
+    General four-state timing-check behavior remains unverified.
 
     VVP also implements local scalar ``$setup``, ``$hold``, ``$setuphold``,
     ``$recovery``, ``$removal`` and ``$recrem`` checks with finite nonnegative
@@ -175,7 +176,10 @@ These flags affect the general behavior of the compiler.
     negative limit is evaluated as 0, the other limit is kept, and an SDF
     warning names the check, both SDF values and the limit set to 0.
 
-    Later negative SDF components on combined checks are diagnosed and treated
+    A later negative SDF HOLD on an unconditioned combined ``$setuphold``
+    whose SETUP is larger than its magnitude would need a signed window; it
+    reports an SDF error and the check keeps its previous limits. Other later
+    negative SDF components on combined checks are diagnosed and treated
     as zero. Standalone checks require nonnegative HDL limits. A negative SDF
     limit on a matching
     standalone check reports an SDF error and sets its limit to zero. An

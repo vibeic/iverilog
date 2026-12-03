@@ -106,6 +106,9 @@ static const struct opcode_table_s opcode_table[] = {
       { "%assign/ar",of_ASSIGN_AR,2,{OA_ARR_PTR,OA_BIT1,     OA_NONE} },
       { "%assign/ar/d",of_ASSIGN_ARD,2,{OA_ARR_PTR,OA_BIT1,  OA_NONE} },
       { "%assign/ar/e",of_ASSIGN_ARE,1,{OA_ARR_PTR,OA_NONE,  OA_NONE} },
+      { "%assign/obj",  of_ASSIGN_OBJ, 2,{OA_FUNC_PTR,OA_BIT1, OA_NONE} },
+      { "%assign/obj/d",of_ASSIGN_OBJD,2,{OA_FUNC_PTR,OA_BIT1, OA_NONE} },
+      { "%assign/obj/e",of_ASSIGN_OBJE,1,{OA_FUNC_PTR,OA_NONE, OA_NONE} },
       { "%assign/vec4",      of_ASSIGN_VEC4,       2, {OA_FUNC_PTR, OA_BIT1, OA_NONE} },
       { "%assign/vec4/a/d",  of_ASSIGN_VEC4_A_D,   3, {OA_ARR_PTR,  OA_BIT1, OA_BIT2} },
       { "%assign/vec4/a/e",  of_ASSIGN_VEC4_A_E,   2, {OA_ARR_PTR,  OA_BIT1, OA_NONE} },
@@ -188,6 +191,7 @@ static const struct opcode_table_s opcode_table[] = {
       { "%evctl/s",of_EVCTLS, 2,  {OA_WAIT_PTR, OA_BIT1,     OA_NONE} },
       { "%event",    of_EVENT,    1, {OA_FUNC_PTR, OA_NONE, OA_NONE} },
       { "%event/nb", of_EVENT_NB, 2, {OA_FUNC_PTR, OA_BIT1, OA_NONE} },
+      { "%event/obj",of_EVENT_OBJ,1, {OA_NUMBER,   OA_NONE, OA_NONE} },
       { "%flag_get/vec4", of_FLAG_GET_VEC4, 1, {OA_NUMBER, OA_NONE, OA_NONE} },
       { "%flag_inv",      of_FLAG_INV,      1, {OA_BIT1,   OA_NONE, OA_NONE} },
       { "%flag_mov",      of_FLAG_MOV,      2, {OA_BIT1,   OA_BIT2, OA_NONE} },
@@ -297,7 +301,7 @@ static const struct opcode_table_s opcode_table[] = {
       { "%qpop/prop/f/str", of_QPOP_PROP_F_STR, 1, {OA_NUMBER, OA_NONE, OA_NONE} },
       { "%qpop/prop/f/v",   of_QPOP_PROP_F_V,    2, {OA_NUMBER, OA_BIT1, OA_NONE} },
       { "%qslice", of_QSLICE, 0, {OA_NONE, OA_NONE, OA_NONE} },
-      { "%queue/append_word/v", of_QUEUE_APPEND_WORD_V, 1, {OA_BIT1, OA_NONE, OA_NONE} },
+      { "%queue/append_word", of_QUEUE_APPEND_WORD, 1, {OA_BIT1, OA_NONE, OA_NONE} },
       { "%queue/find/index/prop/v", of_QUEUE_FIND_INDEX_PROP_V, 2, {OA_NUMBER, OA_BIT1, OA_NONE} },
       { "%queue/find/index/v", of_QUEUE_FIND_INDEX_V, 2, {OA_FUNC_PTR, OA_BIT1, OA_NONE} },
       { "%queue/find/prop/v", of_QUEUE_FIND_PROP_V, 2, {OA_NUMBER, OA_BIT1, OA_NONE} },
@@ -408,13 +412,16 @@ static const struct opcode_table_s opcode_table[] = {
       { "%uparr/and/obj/v",      of_UPARR_AND_OBJ_V,      1, {OA_BIT1,     OA_NONE, OA_NONE} },
       { "%uparr/load/net",       of_UPARR_LOAD_NET,       1, {OA_FUNC_PTR, OA_NONE, OA_NONE} },
       { "%uparr/or/obj/v",       of_UPARR_OR_OBJ_V,       1, {OA_BIT1,     OA_NONE, OA_NONE} },
+      { "%uparr/product/obj/r",  of_UPARR_PRODUCT_OBJ_REAL, 0, {OA_NONE,   OA_NONE, OA_NONE} },
       { "%uparr/product/obj/v",  of_UPARR_PRODUCT_OBJ_V,  1, {OA_BIT1,     OA_NONE, OA_NONE} },
       { "%uparr/product/r",      of_UPARR_PRODUCT_REAL,   1, {OA_FUNC_PTR, OA_NONE, OA_NONE} },
+      { "%uparr/sum/obj/r",      of_UPARR_SUM_OBJ_REAL,    0, {OA_NONE,    OA_NONE, OA_NONE} },
       { "%uparr/sum/obj/v",      of_UPARR_SUM_OBJ_V,      1, {OA_BIT1,     OA_NONE, OA_NONE} },
       { "%uparr/sum/r",          of_UPARR_SUM_REAL,       1, {OA_FUNC_PTR, OA_NONE, OA_NONE} },
       { "%uparr/xor/obj/v",      of_UPARR_XOR_OBJ_V,      1, {OA_BIT1,     OA_NONE, OA_NONE} },
       { "%wait",   of_WAIT,   1,  {OA_WAIT_PTR, OA_NONE,     OA_NONE} },
       { "%wait/fork",of_WAIT_FORK,0,{OA_NONE,   OA_NONE,     OA_NONE} },
+      { "%wait/obj", of_WAIT_OBJ, 1,{OA_NUMBER, OA_NONE,     OA_NONE} },
       { "%xnor",   of_XNOR,   0,  {OA_NONE,     OA_NONE,     OA_NONE} },
       { "%xnor/r", of_XNORR,  0,  {OA_NONE,     OA_NONE,     OA_NONE} },
       { "%xor",    of_XOR,    0,  {OA_NONE,     OA_NONE,     OA_NONE} },
@@ -2611,6 +2618,7 @@ void compile_tchk_setuphold(unsigned file_idx, unsigned lineno,
           || !vpip_tchk_delay_to_ticks(std::abs(setup_limit), scope, setup_ticks) ||
           !vpip_tchk_delay_to_ticks(std::abs(hold_limit), scope, hold_ticks)) {
             yyerror("invalid SETUPHOLD edge, condition mode or unrepresentable limit");
+            compile_errors += 1;
             free(reference.text);
             free(data.text);
             free(notifier);

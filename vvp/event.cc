@@ -166,6 +166,25 @@ void schedule_evctl(vvp_array_t memory, unsigned index,
       event->last = &((*(event->last))->next);
 }
 
+evctl_object::evctl_object(vvp_net_ptr_t ptr, const vvp_object_t&value,
+                           uint64_t ecount)
+:evctl(ecount), ptr_(ptr), value_(value)
+{
+}
+
+void evctl_object::run_run()
+{
+      vvp_send_object(ptr_, value_, 0);
+}
+
+void schedule_evctl(vvp_net_ptr_t ptr, const vvp_object_t&value,
+                    waitable_hooks_s*event, uint64_t ecount)
+{
+	// Now add this call to the end of the event list.
+      *(event->last) = new evctl_object(ptr, value, ecount);
+      event->last = &((*(event->last))->next);
+}
+
 inline vvp_fun_edge::edge_t VVP_EDGE(vvp_bit4_t from, vvp_bit4_t to)
 {
       return 1 << ((from << 2) | to);
@@ -930,6 +949,39 @@ void vvp_named_event_aa::recv_vec4(vvp_net_ptr_t port, const vvp_vector4_t&bit,
       run_waiting_threads_(state->threads);
       vvp_net_t*net = port.ptr();
       net->send_vec4(bit, context);
+}
+
+vvp_event_object::vvp_event_object()
+: threads_(0)
+{
+}
+
+/*
+ * A thread that waits for the event holds a reference to it (see
+ * %wait/obj), so there are no live waiting threads by the time the
+ * event is deleted. The exception is the cleanup at the end of the
+ * simulation, which deletes the threads itself, so leave the list
+ * alone here.
+ */
+vvp_event_object::~vvp_event_object()
+{
+}
+
+vthread_t vvp_event_object::add_waiting_thread(vthread_t thread)
+{
+      vthread_t tmp = threads_;
+      threads_ = thread;
+
+      return tmp;
+}
+
+void vvp_event_object::trigger()
+{
+      vthread_t tmp = threads_;
+      if (tmp == 0) return;
+      threads_ = 0;
+
+      vthread_schedule_list(tmp);
 }
 
 /*
