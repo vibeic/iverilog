@@ -495,8 +495,12 @@ void vpip_tchk_resolve_delays(std::vector<vvp_tchk_window*>& windows)
                         changed |= raise(check->clock->shift[c], check->data->shift[d],
                                          check->before, check->negative < 0,
                                          check->negative != 0, valid);
+                        // For negative SETUPHOLD HOLD, put delayed data one tick
+                        // inside the signed window when an interior tick exists.
+                        const bool interior = check->hold_interior_tick && check->negative > 0 &&
+                                              check->before - check->after > 1;
                         changed |= raise(check->data->shift[d], check->clock->shift[c],
-                                         check->after, check->negative > 0,
+                                         check->after + interior, check->negative > 0,
                                          check->negative != 0, valid);
                   }
             }
@@ -960,9 +964,11 @@ void vvp_fun_tchk_setuphold::recv_vec4(vvp_net_ptr_t port,
       if (delayed) index -= 2;
       vvp_bit4_t next = value.value(0);
 
-      // As in the standalone checks, aliases name one physical delivery.
-      // Combine both roles before notifying, not two duplicate fanout visits.
-      if (terminals_alias(vpi_tchk, terminals_)) {
+      // Aliased raw inputs can still have distinct delayed deliveries.
+      // Combine roles only when both consume one physical delivery.
+      const bool aliased = delayed ? window->clock == window->data
+                                   : terminals_alias(vpi_tchk, terminals_);
+      if (aliased) {
             if (index != 0) return;
             bool ref_event = tchk_event_matches(reference_edge_, previous_[0], next);
             bool data_event = tchk_event_matches(data_edge_, previous_[0], next);

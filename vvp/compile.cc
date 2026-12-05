@@ -239,6 +239,7 @@ static const struct opcode_table_s opcode_table[] = {
       { "%load/stra",  of_LOAD_STRA, 2,{OA_ARR_PTR, OA_BIT1, OA_NONE} },
       { "%load/vec4",  of_LOAD_VEC4, 1,{OA_FUNC_PTR,OA_NONE,  OA_NONE} },
       { "%load/vec4a", of_LOAD_VEC4A,2,{OA_ARR_PTR, OA_BIT1, OA_NONE} },
+      { "%load/vif",   of_LOAD_VIF,  3,{OA_STRING,  OA_BIT1, OA_BIT2} },
       { "%max/wr", of_MAX_WR, 0,  {OA_NONE,     OA_NONE,     OA_NONE} },
       { "%min/wr", of_MIN_WR, 0,  {OA_NONE,     OA_NONE,     OA_NONE} },
       { "%mod",    of_MOD,    0,  {OA_NONE,     OA_NONE,     OA_NONE} },
@@ -320,7 +321,7 @@ static const struct opcode_table_s opcode_table[] = {
       { "%queue/min/obj/v", of_QUEUE_MIN_OBJ_V, 1, {OA_BIT1, OA_NONE, OA_NONE} },
       { "%queue/min/prop/v", of_QUEUE_MIN_PROP_V, 2, {OA_NUMBER, OA_BIT1, OA_NONE} },
       { "%queue/min/v", of_QUEUE_MIN_V, 2, {OA_FUNC_PTR, OA_BIT1, OA_NONE} },
-      { "%queue/new_empty/v", of_QUEUE_NEW_EMPTY_V, 1, {OA_BIT1, OA_NONE, OA_NONE} },
+      { "%queue/new_empty", of_QUEUE_NEW_EMPTY, 2, {OA_BIT1, OA_NUMBER, OA_NONE} },
       { "%queue/size/v", of_QUEUE_SIZE_V, 1, {OA_FUNC_PTR, OA_NONE, OA_NONE} },
       { "%queue/unique/index/obj/v", of_QUEUE_UNIQUE_INDEX_OBJ_V, 1, {OA_BIT1, OA_NONE, OA_NONE} },
       { "%queue/unique/index/prop/v", of_QUEUE_UNIQUE_INDEX_PROP_V, 2, {OA_NUMBER, OA_BIT1, OA_NONE} },
@@ -328,8 +329,8 @@ static const struct opcode_table_s opcode_table[] = {
       { "%queue/unique/obj/v", of_QUEUE_UNIQUE_OBJ_V, 1, {OA_BIT1, OA_NONE, OA_NONE} },
       { "%queue/unique/prop/v", of_QUEUE_UNIQUE_PROP_V, 2, {OA_NUMBER, OA_BIT1, OA_NONE} },
       { "%queue/unique/v", of_QUEUE_UNIQUE_V, 2, {OA_FUNC_PTR, OA_BIT1, OA_NONE} },
-      { "%queue/word/prop/v", of_QUEUE_WORD_PROP_V, 3, {OA_NUMBER, OA_BIT1, OA_BIT2} },
-      { "%queue/word/v", of_QUEUE_WORD_V, 3, {OA_FUNC_PTR, OA_BIT1, OA_BIT2} },
+      { "%queue/word", of_QUEUE_WORD, 3, {OA_FUNC_PTR, OA_BIT1, OA_BIT2} },
+      { "%queue/word/prop", of_QUEUE_WORD_PROP, 3, {OA_NUMBER, OA_BIT1, OA_BIT2} },
       { "%ref/bind", of_REF_BIND, 1,{OA_FUNC_PTR,OA_NONE,   OA_NONE} },
       { "%ref/get",  of_REF_GET,  1,{OA_FUNC_PTR,OA_NONE,   OA_NONE} },
       { "%ref/net",  of_REF_NET,  1,{OA_FUNC_PTR,OA_NONE,   OA_NONE} },
@@ -349,6 +350,7 @@ static const struct opcode_table_s opcode_table[] = {
       { "%reverse/prop/obj", of_REVERSE_PROP_OBJ, 1, {OA_NUMBER, OA_NONE, OA_NONE} },
       { "%rsort/obj", of_RSORT_OBJ, 1, {OA_FUNC_PTR, OA_NONE, OA_NONE} },
       { "%rsort/prop/obj", of_RSORT_PROP_OBJ, 1, {OA_NUMBER, OA_NONE, OA_NONE} },
+      { "%scope/vif", of_SCOPE_VIF, 1, {OA_VPI_PTR, OA_NONE, OA_NONE} },
       { "%scopy",  of_SCOPY,  0,  {OA_NONE,     OA_NONE,     OA_NONE} },
       { "%set/dar/obj/real",of_SET_DAR_OBJ_REAL,1,{OA_NUMBER,OA_NONE,OA_NONE} },
       { "%set/dar/obj/str", of_SET_DAR_OBJ_STR, 1,{OA_NUMBER,OA_NONE,OA_NONE} },
@@ -400,6 +402,7 @@ static const struct opcode_table_s opcode_table[] = {
       { "%store/stra",    of_STORE_STRA,    2, {OA_ARR_PTR, OA_BIT1, OA_NONE} },
       { "%store/vec4",    of_STORE_VEC4,    3, {OA_FUNC_PTR,OA_BIT1, OA_BIT2} },
       { "%store/vec4a",   of_STORE_VEC4A,   3, {OA_ARR_PTR, OA_BIT1, OA_BIT2} },
+      { "%store/vif",     of_STORE_VIF,     3, {OA_STRING,  OA_BIT1, OA_BIT2} },
       { "%sub",    of_SUB,    0,  {OA_NONE,     OA_NONE,     OA_NONE} },
       { "%sub/wr", of_SUB_WR, 0,  {OA_NONE,     OA_NONE,     OA_NONE} },
       { "%subi",   of_SUBI,   3,  {OA_BIT1,     OA_BIT2,     OA_NUMBER} },
@@ -2645,8 +2648,11 @@ void compile_tchk_setuphold(unsigned file_idx, unsigned lineno,
       auto* delayed_data = timing_stream(data.text);
       delayed_ref->output->link(vvp_net_ptr_t(net, 2));
       delayed_data->output->link(vvp_net_ptr_t(net, 3));
+      // If the simulation grid is finer than the cell grid, put a
+      // negative HOLD's delayed data one global tick inside the window.
+      const bool use_hold_interior_tick = scope->time_precision > vpip_get_time_precision();
       fun->window.reset(new vvp_tchk_window(delayed_ref, delayed_data, setup_ticks, hold_ticks,
-                                                reference_edge, data_edge));
+                                           reference_edge, data_edge, use_hold_interior_tick));
       if ((negative_before && negative_after) ||
           !fun->window->set(setup_ticks, hold_ticks, sign)) {
             yyerror("invalid signed combined timing-check interval");

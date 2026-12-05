@@ -2186,6 +2186,17 @@ static void sdf_record_combined_pair(vpiHandle check, struct sdf_delay_s setup,
       }
 }
 
+static void sdf_forget_combined_pair(vpiHandle check)
+{
+      struct sdf_combined_pair** link = &sdf_combined_pairs;
+      while (*link && (*link)->check != check) link = &(*link)->next;
+      if (*link) {
+            struct sdf_combined_pair* pair = *link;
+            *link = pair->next;
+            free(pair);
+      }
+}
+
 static void sdf_clear_combined_pairs(void)
 {
       while (sdf_combined_pairs) {
@@ -2210,6 +2221,13 @@ static bool sdf_negative_sum(const s_vpi_time values[2], bool negative_setup)
       return sdf_time_ticks(&values[!negative_slot]) <= sdf_time_ticks(&values[negative_slot]);
 }
 
+static void sdf_report_nonpositive_setuphold(vpiHandle scope, int lineno)
+{
+      vpi_printf("SDF ERROR: %s:%d: nonpositive SETUPHOLD window in %s; "
+                 "negative HOLD must be zero.\n", sdf_fname, lineno,
+                 vpi_get_str(vpiFullName, scope));
+}
+
 /* IEEE 1364-2005 15.5.1 resolves limits without a delayed-signal solution by
  * changing the negative limit to 0, with a warning. That only widens the
  * window; the other limit is evaluated unchanged. */
@@ -2231,6 +2249,10 @@ static bool sdf_resolve_negative_sum(const struct sdf_combined_pair* pair,
           sdf_time_ticks(&applied[1]) != sdf_time_ticks(&values[1]))
             return false;
       bool recrem = vpi_get(vpiTchkType, pair->check) == vpiRecrem;
+      if (!recrem && !negative_setup) {
+            sdf_report_nonpositive_setuphold(scope, pair->negative_line);
+            return true;
+      }
       const char* first = recrem ? "RECOVERY" : "SETUP";
       const char* second = recrem ? "REMOVAL" : "HOLD";
       vpi_printf("SDF WARNING: %s:%d: signed %s in %s (%s %g, %s %g) does not sum above "
@@ -2239,6 +2261,70 @@ static bool sdf_resolve_negative_sum(const struct sdf_combined_pair* pair,
                  sdf_fname, pair->negative_line, kind, vpi_get_str(vpiFullName, scope),
                  first, pair->setup, second, pair->hold,
                  negative_setup ? first : second);
+      return true;
+}
+
+/* Apply a complete SETUPHOLD or revise an active signed window. Separate
+ * initial signed records still use the cell's order-independent pairing. */
+static bool sdf_put_setuphold_pair(vpiHandle check, vpiHandle scope,
+                                  struct sdf_delay_s setup, struct sdf_delay_s hold,
+                                  int lineno)
+{
+      s_vpi_time values[2] = {{0}};
+      bool negative_setup = vpi_get(_vpiTchkSignedSetup, check) == 1;
+      bool negative_hold = vpi_get(_vpiTchkSignedHold, check) == 1;
+      s_vpi_delay delays = {.da = values, .no_of_delays = 2,
+          .time_type = negative_setup ? _vpiTchkSignedSetup :
+                       negative_hold ? _vpiTchkSignedHold : vpiSimTime};
+      vpi_get_delays(check, &delays);
+      double scale = sdf_delay_scale(scope);
+      if (setup.defined) {
+            sdf_tchk_limit_time(fabs(setup.value) * scale, scope, &values[0]);
+            negative_setup = setup.value < 0 && sdf_time_ticks(&values[0]);
+      }
+      if (hold.defined) {
+            sdf_tchk_limit_time(fabs(hold.value) * scale, scope, &values[1]);
+            negative_hold = hold.value < 0 && sdf_time_ticks(&values[1]);
+      }
+      if (negative_setup && negative_hold) {
+            vpi_printf("SDF ERROR: %s:%d: cannot annotate two negative SETUPHOLD limits in %s\n",
+                       sdf_fname, lineno, vpi_get_str(vpiFullName, scope));
+            return false;
+      }
+      if ((negative_setup || negative_hold) && sdf_negative_sum(values, negative_setup)) {
+            const unsigned slot = negative_setup ? 0 : 1;
+            if (negative_hold) {
+                  sdf_report_nonpositive_setuphold(scope, lineno);
+            } else {
+                  vpi_printf("SDF WARNING: %s:%d: nonpositive SETUPHOLD window in %s; "
+                             "negative SETUP evaluated as 0 (IEEE 1364-2005 15.5.1)\n",
+                             sdf_fname, lineno, vpi_get_str(vpiFullName, scope));
+            }
+            values[slot].high = values[slot].low = 0;
+            negative_setup = negative_hold = false;
+      }
+      const PLI_UINT64 before = sdf_time_ticks(&values[0]);
+      const PLI_UINT64 after = sdf_time_ticks(&values[1]);
+      if (!before && !after)
+            vpi_printf("SDF WARNING: %s:%d: both SETUPHOLD limits in %s are zero; "
+                       "these limits cannot trigger a violation.\n",
+                       sdf_fname, lineno, vpi_get_str(vpiFullName, scope));
+      else if ((negative_setup && after - before == 1) ||
+               (negative_hold && before - after == 1))
+            vpi_printf("SDF WARNING: %s:%d: SETUPHOLD window in %s contains "
+                       "no simulation tick; these limits cannot trigger a violation.\n",
+                       sdf_fname, lineno, vpi_get_str(vpiFullName, scope));
+      delays.time_type = negative_setup ? _vpiTchkSignedSetup :
+                         negative_hold ? _vpiTchkSignedHold : vpiSimTime;
+      vpi_put_delays(check, &delays);
+      vpi_get_delays(check, &delays);
+      if (sdf_time_ticks(&values[0]) != before || sdf_time_ticks(&values[1]) != after ||
+          (vpi_get(_vpiTchkSignedSetup, check) == 1) != negative_setup ||
+          (vpi_get(_vpiTchkSignedHold, check) == 1) != negative_hold) {
+            vpi_printf("SDF ERROR: %s:%d: SETUPHOLD limit update did not take effect in %s.\n",
+                       sdf_fname, lineno, vpi_get_str(vpiFullName, scope));
+            return false;
+      }
       return true;
 }
 
@@ -2386,6 +2472,20 @@ static void sdf_setup_hold_values_one(int check_type, struct sdf_tchk_port_s dat
             }
             bool negative = (setup.defined && setup.value < 0.0) ||
                             (hold.defined && hold.value < 0.0);
+            if (target == vpiSetupHold && can_pair &&
+                ((negative && setup.defined && hold.defined) ||
+                 vpi_get(_vpiTchkSignedSetup, check) == 1 ||
+                 vpi_get(_vpiTchkSignedHold, check) == 1)) {
+                  if (sdf_put_setuphold_pair(check, scope, setup, hold, lineno)) {
+                        sdf_forget_combined_pair(check);
+                        if (sdf_flag_inform)
+                              vpi_printf("SDF INFO: %s:%d: SETUPHOLD %s -> %s annotated\n",
+                                         sdf_fname, lineno, data.port.string_val,
+                                         reference.port.string_val);
+                  }
+                  deferred_signed_hold = true;
+                  continue;
+            }
             if (target == vpiSetupHold && (can_pair || !negative)) {
                   if (can_pair) sdf_record_combined_pair(check, setup, hold, lineno);
                   if (negative) {
@@ -2426,6 +2526,11 @@ static void sdf_setup_hold_values_one(int check_type, struct sdf_tchk_port_s dat
                         sdf_tchk_limit_time(scaled_setup, scope, &values[0]);
                   if (hold.defined)
                         sdf_tchk_limit_time(scaled_hold, scope, &values[1]);
+                  if (setup.defined && hold.defined &&
+                      !sdf_time_ticks(&values[0]) && !sdf_time_ticks(&values[1]))
+                        vpi_printf("SDF WARNING: %s:%d: both SETUPHOLD limits in %s are zero; "
+                                   "these limits cannot trigger a violation.\n",
+                                   sdf_fname, lineno, vpi_get_str(vpiFullName, scope));
             } else {
                   values[0].type = vpiScaledRealTime;
                   values[0].real = target == vpiSetup ? scaled_setup : scaled_hold;

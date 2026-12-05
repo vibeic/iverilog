@@ -246,15 +246,16 @@ struct vvp_tchk_window {
       vvp_time64_t before;
       vvp_time64_t after;
       bool usable = true;
+      const bool hold_interior_tick;
       int negative = 0; // -1: before (setup/recovery); +1: after (hold/removal).
       // Selected edges (1 posedge, -1 negedge, 0 any) of clock and data.
       int clock_edge = 0, data_edge = 0;
 
       vvp_tchk_window(vvp_tchk_transport* clk, vvp_tchk_transport* dat,
                       vvp_time64_t lim_before, vvp_time64_t lim_after,
-                      int clk_edge, int dat_edge)
+                      int clk_edge, int dat_edge, bool use_hold_interior_tick = false)
             : clock(clk), data(dat), before(lim_before), after(lim_after),
-              clock_edge(clk_edge), data_edge(dat_edge) {}
+              hold_interior_tick(use_hold_interior_tick), clock_edge(clk_edge), data_edge(dat_edge) {}
       bool shifted() const { return clock->shifted() || data->shifted(); }
       // Indexes select the rise/fall shifts of the compared transitions.
       vvp_time64_t adjusted(bool before_side, unsigned clock_index,

@@ -174,7 +174,19 @@ These flags affect the general behavior of the compiler.
     their sum is zero or negative at the simulation precision, no delays can
     satisfy that check alone; as IEEE 1364-2005 15.5.1 specifies, its
     negative limit is evaluated as 0, the other limit is kept, and an SDF
-    warning names the check, both SDF values and the limit set to 0.
+    diagnostic identifies the check and the limit set to 0.
+
+    A nonpositive HDL SETUPHOLD window with a nonnegative SETUP and a
+    negative HOLD is diagnosed at elaboration and evaluated with HOLD set
+    to zero. Limits are rounded at the module precision. The endpoints of
+    a signed window are excluded, so a window one simulation tick wide
+    cannot trigger a violation. When the simulation grid is finer than
+    the cell precision and the window admits an interior tick, negative HOLD
+    shifts delayed data one simulation tick beyond the hold magnitude.
+    When both precisions are equal, the shift starts at the hold magnitude.
+    If an SDF record changes an already signed SETUPHOLD window at time
+    zero, an omitted component retains its current value. When the updated
+    window has no solution, the negative component is evaluated as zero.
 
     A later negative SDF HOLD on an unconditioned combined ``$setuphold``
     whose SETUP is larger than its magnitude would need a signed window; it

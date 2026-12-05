@@ -455,8 +455,11 @@ static void get_combined_delays(const vvp_tchk_window& window,
             if (delays->time_type == vpiScaledRealTime) {
                   value.real = vpip_time_to_scaled_real(magnitude, scope);
                   if (negative) value.real = -value.real;
-            } else if (delays->time_type == vpiSimTime) {
-                  const auto ticks = negative ? 0 : magnitude;
+            } else if (delays->time_type == vpiSimTime ||
+                       delays->time_type == _vpiTchkSignedSetup ||
+                       delays->time_type == _vpiTchkSignedHold) {
+                  const int signed_type = idx == 0 ? _vpiTchkSignedSetup : _vpiTchkSignedHold;
+                  const auto ticks = negative && delays->time_type != signed_type ? 0 : magnitude;
                   value.high = ticks >> 32;
                   value.low = ticks & 0xffffffff;
             }
